@@ -904,8 +904,12 @@ const createExtras = function createExtras(ctx) {
         const targetType = targetUser ? "user" : "role";
         const targetId = targetUser ? targetUser.id : targetRole.id;
 
-        // Build the list only from panels stored under THIS guild ID.
-        // Never use the owner's global script list here: that can expose scripts from other servers.
+        // Refresh website scripts for this Discord server's owner, then intersect them
+        // with panels stored under THIS guild ID. This keeps the server-owner rule and
+        // prevents scripts/panels from other servers from appearing in this picker.
+        const serverOwnerId = String(interaction.guild.ownerId);
+        const ownerScripts = await getScriptsByOwner(serverOwnerId, { bypassCache: true });
+        const ownerScriptsById = new Map(ownerScripts.map(script => [String(script.id), script]));
         const guildConfig = readConfig()[interaction.guildId] || {};
         const currentGuildScriptIds = new Set();
         if (guildConfig.panels && typeof guildConfig.panels === "object") {
@@ -917,15 +921,25 @@ const createExtras = function createExtras(ctx) {
         for (const scriptId of currentGuildScriptIds) {
           const panel = findPanelForScript(scriptId, interaction.guildId);
           if (!panel || !panel.channelId) continue;
+          const info = ownerScriptsById.get(String(scriptId));
+          if (!info) continue;
           const panelChannel = await interaction.guild.channels.fetch(String(panel.channelId)).catch(() => null);
           if (!panelChannel || String(panelChannel.guild?.id) !== String(interaction.guildId)) continue;
-          const info = await fetchScriptById(scriptId);
-          if (info && String(info.ownerId) === String(interaction.guild.ownerId)) candidates.push(info);
+          candidates.push(info);
         }
 
         if (candidates.length === 0) {
+          let reason;
+          if (ownerScripts.length === 0) {
+            reason = `I couldn't find a website script uploaded by this Discord server's owner (<@${serverOwnerId}>). Log in to the website using the server owner's Discord account, upload the script there, then run /setuppanel in this server.`;
+          } else if (currentGuildScriptIds.size === 0) {
+            const names = ownerScripts.slice(0, 5).map(s => `**${String(s.name || "Unnamed script").replace(/[@`*_~|]/g, "").slice(0, 80)}**`).join(", ");
+            reason = `I found your website script${ownerScripts.length === 1 ? "" : "s"} (${names}) but no access panel is configured in this server. Run /setuppanel here as the Discord server owner, choose the script, then run /whitelist again.`;
+          } else {
+            reason = `I found ${ownerScripts.length} website script${ownerScripts.length === 1 ? "" : "s"}, but none has a working panel in this server. Re-run /setuppanel here for the uploaded script and make sure the bot can view the panel channel, then try /whitelist again.`;
+          }
           await interaction.editReply({
-            content: "❌ No scripts with a panel found.\nUpload a script on the website, then run `/setuppanel` for it before using `/whitelist`."
+            content: `❌ ${reason}`
           }).catch(() => {});
           return true;
         }
