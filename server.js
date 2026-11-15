@@ -1031,7 +1031,7 @@ function scrambleBuffer(buf, key, seed) {
 const OBF_MODES = {
   kingmor: {
     id: "kingmor",
-    name: "THE LAB Obf",
+    name: "LABMOUR Obf",
     desc: "Default — custom VM + multi-layer encrypt (strongest menu option)",
   },
   light: {
@@ -1047,7 +1047,7 @@ const OBF_MODES = {
   strong: {
     id: "strong",
     name: "Strong",
-    desc: "THE LAB Obf + extra decoy padding (larger file, harder static skim)",
+    desc: "LABMOUR Obf + extra decoy padding (larger file, harder static skim)",
   },
 };
 
@@ -1236,7 +1236,7 @@ function obfuscateByMode(source, mode) {
     const first = obfuscateLua(source);
     return Buffer.byteLength(first, "utf8") <= 320 * 1024 ? obfuscateLua(first) : first;
   }
-  // default: THE LAB Obf
+  // default: LABMOUR Obf
   return obfuscateLua(source);
 }
 
@@ -1972,6 +1972,122 @@ body{background:#030914;color:#eaf6ff;background-image:radial-gradient(900px 520
 .foot{border-top-color:rgba(116,196,255,.13)}.foot-in{font-size:11px;font-family:var(--mono);text-transform:uppercase;letter-spacing:.6px}.foot-in a:hover{color:#7de0ff}
 @media(max-width:860px){.nav-in{height:74px}.nav-links{margin-left:0}.hero{grid-template-columns:1fr;gap:42px;padding-top:82px}.hero h1{font-size:clamp(44px,12vw,68px)}.term{transform:none}.split{gap:38px}.brand:after{display:none}}
 @media(max-width:560px){.nav-right .badge,.nav-right .avatar{display:none}.hero-stats{display:grid;grid-template-columns:1fr 1fr;gap:16px}.hero-stats>div{border-right:0;margin:0;padding:0}.hero{padding-bottom:58px}.section{padding:64px 0}}
+
+/* ===== LABMOUR Gold & Chrome visual system ===== */
+:root{
+  --bg:#08090b;--bg2:#0e1013;--panel:#121418;--panel2:#1a1d22;
+  --line:rgba(200,205,213,.13);--line2:rgba(200,205,213,.27);
+  --gold:#d2ad63;--amber:#edcf8b;--chrome:#c8cdd5;
+  --violet:#8b6b34;--violet2:#e4c16f;--cyan:#c8cdd5;
+  --ink:#f4f1e9;--mute:#a5a7ab;--mute2:#777c83;
+  --shadow-md:0 24px 72px rgba(0,0,0,.52);--shadow-glow:0 0 68px rgba(210,173,99,.12);
+  --grad-gold:linear-gradient(112deg,#fff0c6 0%,#d2ad63 28%,#f4dfa9 52%,#9b7738 76%,#ead195 100%);
+  --grad-violet:linear-gradient(120deg,#25282d,#777d85 48%,#d7dbe0);
+  --grad-mesh:radial-gradient(900px 520px at 83% -12%,rgba(210,173,99,.12),transparent 62%),radial-gradient(780px 520px at -12% 24%,rgba(200,205,213,.07),transparent 62%);
+}
+html{scroll-padding-top:88px}
+body{background-color:var(--bg);color:var(--ink);background-image:var(--grad-mesh),linear-gradient(90deg,rgba(200,205,213,.018) 1px,transparent 1px),linear-gradient(rgba(200,205,213,.018) 1px,transparent 1px);background-size:auto,64px 64px,64px 64px}
+::selection{background:rgba(210,173,99,.35);color:#fff}
+:focus-visible{outline-color:var(--amber)}
+.wrap{width:min(1220px,calc(100% - 40px))}
+.nav{background:rgba(8,9,11,.88);border-bottom:1px solid rgba(200,205,213,.15);box-shadow:0 12px 35px rgba(0,0,0,.22)}
+.nav-in{height:76px;gap:24px}
+.brand{font-family:'Sora',sans-serif;letter-spacing:1.4px}
+.brand-logo{height:52px;max-width:min(210px,34vw);filter:drop-shadow(0 3px 15px rgba(210,173,99,.11))}
+.nav-links{gap:5px;margin-left:12px}
+.nav-links a{padding:9px 12px;border-radius:8px;color:#a7a9ad;font-size:12px;font-weight:700;letter-spacing:.55px;text-transform:uppercase}
+.nav-links a:hover{color:#fff;background:rgba(210,173,99,.08)}
+.nav-links a.on{color:var(--amber);border:1px solid rgba(210,173,99,.2);background:rgba(210,173,99,.08);box-shadow:inset 0 -2px 0 var(--gold)}
+.nav-right .badge{font:700 10px var(--mono);letter-spacing:.5px;text-transform:uppercase}
+.nav-right .avatar{border-color:rgba(210,173,99,.55)}
+.burger{border-color:var(--line2);color:var(--chrome)}
+.burger:hover{border-color:var(--gold)}
+.btn{border-radius:9px;letter-spacing:.12px}
+.btn-gold{background:var(--grad-gold);color:#17120a;border:1px solid rgba(255,239,196,.62);box-shadow:0 9px 28px rgba(210,173,99,.2),inset 0 1px 0 rgba(255,255,255,.72);text-shadow:0 1px rgba(255,255,255,.18)}
+.btn-gold:hover{filter:brightness(1.06);box-shadow:0 13px 34px rgba(210,173,99,.3),inset 0 1px 0 rgba(255,255,255,.8)}
+.btn-ghost{background:linear-gradient(145deg,rgba(200,205,213,.08),rgba(255,255,255,.025));border-color:rgba(200,205,213,.24);color:#e3e5e8}
+.btn-ghost:hover{background:rgba(200,205,213,.11);border-color:rgba(210,173,99,.5);color:#fff}
+.btn-discord{background:#5865f2;color:#fff;box-shadow:0 9px 24px rgba(88,101,242,.22)}
+.badge.prem{background:var(--grad-gold);color:#1a1409;box-shadow:0 4px 14px rgba(210,173,99,.18)}
+.badge.free{background:rgba(200,205,213,.045);border-color:rgba(200,205,213,.22);color:#b7bac0}
+.hero{padding:100px 0 78px;grid-template-columns:minmax(0,1.04fr) minmax(340px,.96fr);gap:64px}
+.hero:before{content:'LABMOUR / SECURE DELIVERY';top:34px;right:0;left:auto;color:rgba(210,173,99,.62);font-size:10px;letter-spacing:2px}
+.hero h1,.page-head h1{font-family:'Sora',sans-serif;font-weight:800;letter-spacing:-2.2px}
+.hero h1{font-size:clamp(44px,6vw,76px);line-height:1.01}
+.hero h1 em{background:linear-gradient(105deg,#f1dba7 0%,#d2ad63 38%,#d8dce1 72%,#f8f8f7 100%);-webkit-background-clip:text;background-clip:text;color:transparent}
+.hero p.lead{color:#a6a7aa;font-size:16px;max-width:600px}
+.hero-stats{border-top:1px solid rgba(200,205,213,.17);padding-top:20px;gap:0}
+.hero-stats>div{min-width:112px;padding-right:18px;margin-right:18px;border-right:1px solid rgba(200,205,213,.13)}
+.hero-stats>div:last-child{border:0}
+.hero-stats b{font-size:24px;background:linear-gradient(120deg,#fff,#d3d6da 55%,#c9a75d);-webkit-background-clip:text;background-clip:text;color:transparent}
+.hero-stats span{font:600 10px var(--mono);text-transform:uppercase;letter-spacing:.8px;color:#85888e}
+.term{border-radius:12px;background:linear-gradient(145deg,#17191d,#0b0c0e 72%);border:1px solid rgba(200,205,213,.34);box-shadow:var(--shadow-md),0 0 46px rgba(210,173,99,.09);transform:rotate(.7deg)}
+.term::before{background:linear-gradient(145deg,rgba(210,173,99,.1),transparent 43%)}
+.term-bar{height:44px;background:linear-gradient(90deg,#24272c,#15171a);border-bottom-color:rgba(200,205,213,.14)}
+.term-bar s{background:linear-gradient(135deg,#f0d99f,#8e703d)}
+.term-bar span{color:#aaaeb4}
+.term-body{color:#d8d9db}
+.term-body .c{color:#777c84}.term-body .k{color:#e3c37d}.term-body .s{color:#d8dce2}.term-body .ok{color:#69d39a}
+.section{padding:84px 0;border-top-color:rgba(200,205,213,.12)}
+.section h2{font-family:'Sora',sans-serif;letter-spacing:-1.4px}
+.section .sub,.rows p{color:#a0a2a6}
+.rows>div{border-bottom-color:rgba(200,205,213,.12)}
+.rows h3::before{background:var(--grad-gold);box-shadow:0 0 14px rgba(210,173,99,.38)}
+.steps>div{border-radius:13px;border-color:rgba(200,205,213,.16);background:linear-gradient(150deg,rgba(27,29,33,.96),rgba(14,15,17,.98));box-shadow:inset 0 1px rgba(255,255,255,.035)}
+.steps>div:hover{border-color:rgba(210,173,99,.42);box-shadow:0 18px 45px rgba(0,0,0,.3)}
+.steps>div::before{border-radius:8px;background:var(--grad-gold);color:#17120a;box-shadow:0 5px 16px rgba(210,173,99,.17)}
+.cta-band{border-radius:16px;border-color:rgba(210,173,99,.3);background:linear-gradient(120deg,rgba(210,173,99,.11),rgba(200,205,213,.035) 62%,rgba(255,255,255,.015));box-shadow:inset 0 1px rgba(255,255,255,.04)}
+.cta-band::before{background:radial-gradient(circle,rgba(210,173,99,.13),transparent 70%)}
+.page-head{padding-top:66px}
+.page-head h1{font-size:clamp(38px,5vw,60px)}
+.page-head p{color:#a4a6aa}
+.plan,.box,.card,.workspace-panel,.stat,.form,.sc{background:linear-gradient(150deg,rgba(25,27,31,.97),rgba(13,14,16,.98));border-color:rgba(200,205,213,.16);box-shadow:0 15px 42px rgba(0,0,0,.2)}
+.plan{border-radius:15px}
+.plan:hover{border-color:rgba(200,205,213,.34);box-shadow:0 18px 50px rgba(0,0,0,.28)}
+.plan.prem{border-color:rgba(210,173,99,.5);background:linear-gradient(150deg,rgba(56,43,22,.88),rgba(19,17,14,.98) 66%);box-shadow:0 0 52px rgba(210,173,99,.08)}
+.plan code,.code{background:rgba(210,173,99,.09);border-color:rgba(210,173,99,.25);color:#e7cb8a}
+.plan li{border-bottom-color:rgba(200,205,213,.07)}
+.plan li::before{color:#71d69b}
+.price{background:linear-gradient(110deg,#fff,#d4d7dc 58%,#d2ad63);-webkit-background-clip:text;background-clip:text;color:transparent}
+.box{border-radius:14px}
+.faq summary:hover,.foot-in a:hover{color:var(--amber)}
+.stats{gap:14px}
+.stat{border-radius:12px}
+.stat:hover,.sc:hover{border-color:rgba(210,173,99,.36);box-shadow:0 16px 40px rgba(0,0,0,.28)}
+.stat b{background:linear-gradient(105deg,#fff,#d7dadf 58%,#d2ad63);-webkit-background-clip:text;background-clip:text;color:transparent}
+.meter{background:rgba(200,205,213,.12)}.meter i{background:var(--grad-gold)}
+.h-row{margin-top:46px}.h-row h2{font-size:17px;color:#dadde1;letter-spacing:1px;text-transform:uppercase}.h-row .ln{background:rgba(200,205,213,.16)}
+.form{border-radius:15px}
+input,textarea,select{background:#0d0e10!important;color:var(--ink)!important;border-color:rgba(200,205,213,.24)!important;border-radius:9px!important}
+input:focus,textarea:focus,select:focus{border-color:var(--gold)!important;box-shadow:0 0 0 3px rgba(210,173,99,.12)!important}
+input::placeholder,textarea::placeholder{color:#72767d}
+.sc{border-radius:12px;min-height:90px}.sc-ic{background:var(--grad-gold);color:#211a0d;box-shadow:0 6px 18px rgba(210,173,99,.18)}
+.sc-name{font-family:'Sora',sans-serif}
+.dots{border-color:rgba(200,205,213,.23);color:var(--chrome)}.dots:hover{background:rgba(210,173,99,.1);border-color:rgba(210,173,99,.45);color:var(--amber)}
+.menu{background:#1a1c20;border-color:rgba(200,205,213,.28)}.menu button:hover{background:rgba(210,173,99,.1);color:var(--amber)}
+.empty{border-color:rgba(200,205,213,.27);color:#a2a4a9}
+.center{min-height:calc(100vh - 76px)}
+.card{border-radius:16px;box-shadow:0 28px 85px rgba(0,0,0,.42)}
+.card::before{background:var(--grad-gold);opacity:.76}
+.card::after{background:radial-gradient(circle,rgba(210,173,99,.1),transparent 70%)}
+.card h1{font-family:'Sora',sans-serif}
+.kv{border-color:rgba(200,205,213,.17)}.kv div{border-bottom-color:rgba(200,205,213,.12)}
+.foot{border-top-color:rgba(200,205,213,.14)}
+.foot-in{color:#898c91}
+.alert.gold{border-color:rgba(210,173,99,.34);background:rgba(210,173,99,.07)}
+.bot-row{border-color:rgba(200,205,213,.18)!important;background:linear-gradient(145deg,rgba(28,30,34,.95),rgba(13,14,16,.95))!important}
+.bot-row:hover,.bot-row.selected{border-color:rgba(210,173,99,.55)!important;background:linear-gradient(145deg,rgba(68,52,27,.5),rgba(20,18,15,.94))!important}
+.bot-avatar{border-color:rgba(210,173,99,.35)!important}.bot-select{background:rgba(210,173,99,.08)!important}
+.invite-note{border-color:rgba(210,173,99,.18)!important;background:rgba(210,173,99,.055)!important}
+.guide-dot.selected{background:var(--gold)!important;color:var(--gold)!important}
+@media(max-width:860px){
+  .wrap{width:min(100% - 28px,1220px)}.nav-in{height:70px}.brand-logo{height:42px}.nav-links{top:70px;background:#111316;border-bottom-color:rgba(200,205,213,.17)}
+  .hero{grid-template-columns:1fr;gap:38px;padding:82px 0 62px}.hero:before{top:28px;right:0}.hero h1{font-size:clamp(42px,10vw,66px)}.term{transform:none}.hero-stats>div{min-width:100px;padding-right:12px;margin-right:12px}.split{grid-template-columns:1fr;gap:32px}.workspace-grid{grid-template-columns:1fr}.invite-guide{position:static}
+}
+@media(max-width:560px){
+  .wrap{width:calc(100% - 24px)}.nav-in{gap:10px}.brand-logo{height:36px;max-width:168px}.nav-right .badge,.nav-right .avatar{display:none}.hero{padding-top:72px}.hero:before{font-size:8px;letter-spacing:1.3px}.hero h1{font-size:clamp(40px,12vw,56px);letter-spacing:-1.8px}.hero p.lead{font-size:15px}.hero-cta{gap:9px}.hero-cta .btn{padding:11px 14px;font-size:12px}.hero-stats{grid-template-columns:1fr 1fr;gap:18px}.hero-stats>div{border:0;margin:0;padding:0}.hero-stats b{font-size:22px}.section{padding:62px 0}.steps{grid-template-columns:1fr}.plan,.box,.workspace-panel{padding:20px}.form{padding:18px}.foot-in nav{gap:12px;flex-wrap:wrap}.foot-in{font-size:10px}
+}
+@media(prefers-reduced-motion:reduce){html{scroll-behavior:auto}.btn,.sc,.stat,.steps>div{transition:none}}
 `;
 
 const SHARED_JS = `
@@ -2069,8 +2185,8 @@ function planCards(currentUser) {
     </ul>
     ${premBtn}
   </div>
-  <div class="plan prem" style="border-color:rgba(168,85,247,.55);box-shadow:0 0 0 1px rgba(168,85,247,.25)">
-    <h3>Ultra Premium <span class="badge prem" style="background:linear-gradient(135deg,#c084fc,#7c3aed)">⚡</span></h3>
+  <div class="plan prem" style="border-color:rgba(200,205,213,.42);box-shadow:0 0 0 1px rgba(200,205,213,.12),0 0 28px rgba(200,205,213,.07)">
+    <h3>Ultra Premium <span class="badge prem" style="background:linear-gradient(125deg,#f1f2f3,#aeb4bc 48%,#eef0f2);color:#17181b">⚡</span></h3>
     <div class="price">${ULTRA_PRICE_IDR} <small>/ ${ULTRA_PRICE_USD}</small></div>
     <div class="note">Unlimited everything — scripts, panels, OBF.</div>
     <ul>
@@ -2164,10 +2280,10 @@ app.get("/select-bot", (req, res) => {
   } catch (e) {
     console.error("getBotCatalog failed:", e);
     catalog = [
-      { id: "1", name: "THE LAB", tag: "THE LAB#0001", avatar: "/labmour-icon-192.png", invite: BOT_INVITE, clientId: BOT_1_CLIENT_ID, full: true },
-      { id: "2", name: "THE LAB Bot 2", tag: "THE LAB#0002", avatar: "/labmour-icon-192.png", invite: BOT_INVITE_2, clientId: BOT_2_CLIENT_ID, full: !!BOT_2_CLIENT_ID },
-      { id: "3", name: "THE LAB Bot 3", tag: "THE LAB#0003", avatar: "/labmour-icon-192.png", invite: BOT_INVITE_3, clientId: BOT_3_CLIENT_ID, full: !!BOT_3_CLIENT_ID },
-      { id: "4", name: "THE LAB Bot 4", tag: "THE LAB#0004", avatar: "/labmour-icon-192.png", invite: BOT_INVITE_4, clientId: BOT_4_CLIENT_ID, full: !!BOT_4_CLIENT_ID },
+      { id: "1", name: "LABMOUR", tag: "LABMOUR#0001", avatar: "/labmour-icon-192.png", invite: BOT_INVITE, clientId: BOT_1_CLIENT_ID, full: true },
+      { id: "2", name: "LABMOUR Bot 2", tag: "LABMOUR#0002", avatar: "/labmour-icon-192.png", invite: BOT_INVITE_2, clientId: BOT_2_CLIENT_ID, full: !!BOT_2_CLIENT_ID },
+      { id: "3", name: "LABMOUR Bot 3", tag: "LABMOUR#0003", avatar: "/labmour-icon-192.png", invite: BOT_INVITE_3, clientId: BOT_3_CLIENT_ID, full: !!BOT_3_CLIENT_ID },
+      { id: "4", name: "LABMOUR Bot 4", tag: "LABMOUR#0004", avatar: "/labmour-icon-192.png", invite: BOT_INVITE_4, clientId: BOT_4_CLIENT_ID, full: !!BOT_4_CLIENT_ID },
     ];
   }
   const rows = catalog.map((b) => {
@@ -2205,8 +2321,8 @@ app.get("/select-bot", (req, res) => {
     </div>
     <aside class="workspace-panel invite-guide">
       <div class="panel-kicker">INVITE DIRECTORY</div>
-      <h2>Connect THE LAB</h2>
-      <p class="panel-copy">Need to add a bot to another server? Use the Invite button on the matching card. Your current workspace is highlighted in blue.</p>
+      <h2>Connect LABMOUR</h2>
+      <p class="panel-copy">Need to add a bot to another server? Use the Invite button on the matching card. Your current workspace is highlighted in gold.</p>
       <div class="invite-guide-list">
         <div><span class="guide-dot ready"></span><span><b>Ready</b><small>Configured and online</small></span></div>
         <div><span class="guide-dot available"></span><span><b>Available</b><small>Needs a Discord client ID</small></span></div>
@@ -2219,10 +2335,17 @@ app.get("/select-bot", (req, res) => {
 
 <style>
 .bot-list{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:13px;margin-top:26px}
-.bot-row{display:grid;grid-template-columns:auto 1fr;grid-template-rows:auto auto;align-items:center;column-gap:12px;row-gap:12px;padding:16px;border-radius:16px;border:1px solid var(--line2);background:rgba(5,20,36,.72);cursor:pointer;transition:border-color .18s,background .18s,transform .18s,box-shadow .18s}
-.bot-row:hover{border-color:rgba(99,199,255,.55);background:rgba(12,45,76,.8);transform:translateY(-2px);box-shadow:0 14px 32px rgba(0,0,0,.22)}
-.bot-row.selected{border-color:rgba(99,199,255,.8);background:linear-gradient(145deg,rgba(48,137,221,.2),rgba(12,44,76,.82));box-shadow:0 0 0 1px rgba(99,199,255,.28),0 14px 36px rgba(0,0,0,.2)}
-.bot-avatar{width:46px;height:46px;border-radius:14px;border:1px solid var(--line2);object-fit:cover;grid-row:1/2}.bot-meta{min-width:0}.bot-tag{font-weight:800;font-size:14px;letter-spacing:-.2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.bot-status{font-size:11px;margin-top:4px;color:var(--mute);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.bot-status.ready{color:var(--ok)}.bot-status.available{color:var(--gold)}.bot-status b{color:var(--ink);font-weight:700}.bot-actions{grid-column:1/-1;display:flex;gap:8px}.bot-actions .btn{flex:1}.bot-invite{flex-shrink:0}.bot-select{background:rgba(99,199,255,.08)}.bot-hint{text-align:center;color:var(--mute);font-size:13px;margin-top:18px}.invite-guide{position:sticky;top:96px}.invite-guide-list{display:grid;gap:13px;margin:24px 0}.invite-guide-list>div{display:flex;align-items:flex-start;gap:10px}.invite-guide-list b{display:block;font-size:13px}.invite-guide-list small{display:block;color:var(--mute);font-size:11px;margin-top:2px}.guide-dot{width:9px;height:9px;border-radius:50%;margin-top:5px;box-shadow:0 0 12px currentColor}.guide-dot.ready{background:var(--ok);color:var(--ok)}.guide-dot.available{background:var(--gold);color:var(--gold)}.guide-dot.selected{background:var(--cyan);color:var(--cyan)}.invite-note{display:flex;gap:10px;padding:13px;border:1px solid rgba(99,199,255,.18);border-radius:13px;background:rgba(99,199,255,.06);color:var(--mute);font-size:12px;line-height:1.5}.invite-note span{color:var(--cyan);font-size:18px}.invite-note p{margin:0}@media(max-width:760px){.bot-list{grid-template-columns:1fr}.invite-guide{position:static}}
+.bot-row{display:grid;grid-template-columns:auto 1fr;grid-template-rows:auto auto;align-items:center;column-gap:12px;row-gap:12px;padding:16px;border-radius:14px;border:1px solid var(--line2);background:rgba(22,23,25,.86);cursor:pointer;transition:border-color .18s,background .18s,transform .18s,box-shadow .18s}
+.bot-row:hover{border-color:rgba(210,173,99,.55);background:rgba(50,41,26,.8);transform:translateY(-2px);box-shadow:0 14px 32px rgba(0,0,0,.22)}
+.bot-row.selected{border-color:rgba(210,173,99,.8);background:linear-gradient(145deg,rgba(73,56,28,.48),rgba(20,19,17,.92));box-shadow:0 0 0 1px rgba(210,173,99,.23),0 14px 36px rgba(0,0,0,.2)}
+.bot-avatar{width:46px;height:46px;border-radius:14px;border:1px solid rgba(210,173,99,.38);object-fit:cover;grid-row:1/2}
+.bot-meta{min-width:0}.bot-tag{font-weight:800;font-size:14px;letter-spacing:-.2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.bot-status{font-size:11px;margin-top:4px;color:var(--mute);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.bot-status.ready{color:var(--ok)}.bot-status.available{color:var(--gold)}.bot-status b{color:var(--ink);font-weight:700}
+.bot-actions{grid-column:1/-1;display:flex;gap:8px}.bot-actions .btn{flex:1}.bot-invite{flex-shrink:0}.bot-select{background:rgba(210,173,99,.08)}.bot-hint{text-align:center;color:var(--mute);font-size:13px;margin-top:18px}
+.invite-guide{position:sticky;top:96px}.invite-guide-list{display:grid;gap:13px;margin:24px 0}.invite-guide-list>div{display:flex;align-items:flex-start;gap:10px}.invite-guide-list b{display:block;font-size:13px}.invite-guide-list small{display:block;color:var(--mute);font-size:11px;margin-top:2px}
+.guide-dot{width:9px;height:9px;border-radius:50%;margin-top:5px;box-shadow:0 0 12px currentColor}.guide-dot.ready{background:var(--ok);color:var(--ok)}.guide-dot.available{background:var(--gold);color:var(--gold)}.guide-dot.selected{background:var(--gold);color:var(--gold)}
+.invite-note{display:flex;gap:10px;padding:13px;border:1px solid rgba(210,173,99,.18);border-radius:13px;background:rgba(210,173,99,.06);color:var(--mute);font-size:12px;line-height:1.5}.invite-note span{color:var(--gold);font-size:18px}.invite-note p{margin:0}
+@media(max-width:760px){.bot-list{grid-template-columns:1fr}.invite-guide{position:static}}
 </style>
 `;
 
@@ -2716,7 +2839,7 @@ app.post("/api/premium/redeem", requireAuth, (req, res) => {
   };
 
   if (!/^(?:THELAB|KINGMOR)-[0-9A-F]{6}-[0-9A-F]{6}-[0-9A-F]{6}$/.test(raw)) {
-    return fail(400, "Invalid key format. New THE LAB premium keys look like THELAB-XXXXXX-XXXXXX-XXXXXX.");
+    return fail(400, "Invalid key format. New LABMOUR premium keys look like THELAB-XXXXXX-XXXXXX-XXXXXX.");
   }
 
   const keys = readPremiumKeys();
@@ -3430,7 +3553,7 @@ app.get("/", (req, res) => {
 <main class="wrap">
   <section class="hero">
     <div>
-      <div class="badge free" style="margin-bottom:18px;border-color:rgba(99,199,255,.34);color:var(--gold)">SYSTEM ONLINE · LUA PROTECTION WORKSPACE</div>
+      <div class="badge free" style="margin-bottom:18px;border-color:rgba(210,173,99,.34);color:var(--gold)">SYSTEM ONLINE · LUA PROTECTION WORKSPACE</div>
       <h1>Protect the code.<br><em>Control the delivery.</em></h1>
       <p class="lead">LABMOUR is a command center for Lua sellers: encrypted source storage, device-bound access, Discord operations, and a protection lab that tells you what to fix before you ship.</p>
       <div class="hero-cta">
@@ -3451,7 +3574,7 @@ app.get("/", (req, res) => {
         <span class="ln"><span class="c">-- buyer-side loader</span></span>
         <span class="ln"><span class="k">script_key</span> = <span class="s">"YOUR_KEY"</span></span>
         <span class="ln"><span class="k">loadstring</span>(game:<span class="k">HttpGet</span>(<span class="s">"${escapeHtml(base)}/api/loader/3fa9…e1.lua"</span>))()</span>
-        <span class="ln"><span class="c">-- THE LAB verification pipeline</span></span>
+        <span class="ln"><span class="c">-- LABMOUR verification pipeline</span></span>
         <span class="ln"><span class="ok">✓</span> key valid, not expired</span>
         <span class="ln"><span class="ok">✓</span> HWID matches the bound device</span>
         <span class="ln"><span class="ok">✓</span> source delivered, webhook sent</span>
@@ -3546,7 +3669,7 @@ app.get("/redeem", requireAuth, (req, res) => {
   const body = `
 <main class="wrap center"><div class="card">
   <h1>Redeem Premium key</h1>
-  <p>Enter the key you received from THE LAB staff. Duration is added to your account right away.</p>
+  <p>Enter the key you received from LABMOUR staff. Duration is added to your account right away.</p>
   <div class="kv">
     <div><span>Account</span><b>${escapeHtml(user.username)}</b></div>
     <div><span>Current plan</span><b>${escapeHtml(planRow)}</b></div>
@@ -3624,10 +3747,10 @@ app.get("/obf", requireAuth, (req, res) => {
     </select>
     <label class="l" for="obfMode" style="margin-top:12px">Engine mode</label>
     <select id="obfMode" style="width:100%;padding:12px 14px;border-radius:12px;border:1px solid var(--line2);background:var(--panel);color:var(--ink);font:inherit;margin-bottom:8px">
-      <option value="kingmor" selected>THE LAB Obf (default)</option>
+      <option value="kingmor" selected>LABMOUR Obf (default)</option>
       <option value="luau51">Luau / Lua 5.1</option>
       <option value="light">Light (max compatibility)</option>
-      <option value="strong">Strong (THE LAB + heavier look)</option>
+      <option value="strong">Strong (LABMOUR + heavier output)</option>
     </select>
     <p id="obfModeDesc" style="color:var(--mute);font-size:13px;margin:0 0 14px">Default — custom VM + multi-layer encrypt (strongest menu option)</p>
     <div style="display:flex;gap:18px;flex-wrap:wrap;align-items:center;margin:2px 0 12px">
@@ -3667,7 +3790,7 @@ var MODE_DESC={
   kingmor:'Default — custom VM + multi-layer encrypt (strongest menu option)',
   luau51:'Portable Lua 5.1 & Luau safe — no getfenv, no bit32, stable on Roblox',
   light:'Minimal XOR + base64 — max compatibility, Lua 5.1 / Luau / all executors',
-  strong:'THE LAB Obf + extra decoy padding (larger file, harder static skim)'
+  strong:'LABMOUR Obf + extra decoy padding (larger file, harder static skim)'
 };
 (function(){
   var sel=$('obfMode'); var desc=$('obfModeDesc');
@@ -3687,7 +3810,7 @@ function renderAnalysis(data, copilotText){
   var a=data.analysis||data; var fs=a.findings||[];
   var rows=fs.length?fs.map(function(f){return '<div style="padding:11px 0;border-bottom:1px solid var(--line)"><b style="color:'+(f.severity==='warning'?'var(--gold)':f.severity==='error'?'var(--bad)':'var(--cyan)')+'">'+f.severity.toUpperCase()+' · '+f.title+'</b><div style="color:var(--mute);font-size:13px;margin-top:3px">'+f.detail+'</div>'+(f.fix?'<div style="color:var(--ink);font-size:12px;margin-top:4px">Next: '+f.fix+'</div>':'')+'</div>';}).join(''):'<div style="color:var(--ok)">No high-risk patterns detected.</div>';
   panel.style.display='block';
-  panel.innerHTML='<div class="panel-kicker">LAB / ANALYSIS</div><h3 style="margin:0 0 5px">Protection score '+a.score+'/100 · Grade '+a.grade+'</h3><p class="panel-copy">'+a.summary+'</p>'+(copilotText?'<div style="margin-top:14px;padding:13px;border:1px solid rgba(99,199,255,.25);border-radius:12px;background:rgba(99,199,255,.06)"><b>Lua Copilot</b><div style="color:var(--mute);font-size:13px;margin-top:5px;white-space:pre-wrap">'+copilotText+'</div></div>':'')+'<div style="margin-top:14px">'+rows+'</div>';
+  panel.innerHTML='<div class="panel-kicker">LABMOUR / ANALYSIS</div><h3 style="margin:0 0 5px">Protection score '+a.score+'/100 · Grade '+a.grade+'</h3><p class="panel-copy">'+a.summary+'</p>'+(copilotText?'<div style="margin-top:14px;padding:13px;border:1px solid rgba(210,173,99,.25);border-radius:12px;background:rgba(210,173,99,.06)"><b>Lua Copilot</b><div style="color:var(--mute);font-size:13px;margin-top:5px;white-space:pre-wrap">'+copilotText+'</div></div>':'')+'<div style="margin-top:14px">'+rows+'</div>';
 }
 async function analyzeLua(){
   var source=$('obfSource').value; if(!source.trim()){toast('Add Lua source first','err');return;}
@@ -4240,7 +4363,7 @@ app.get("/admin/premium-keys", isAdmin, (req, res) => {
     <div class="workspace-panel page-head">
       <div class="panel-kicker">OWNER TOOL / PREMIUM KEYS</div>
       <h1>Create Premium keys</h1>
-      <p>Generate redeemable THE LAB keys from the website. This area is restricted to the owner account.</p>
+      <p>Generate redeemable LABMOUR keys from the website. This area is restricted to the owner account.</p>
     </div>
     <section class="workspace-grid" style="margin-top:18px">
       <div class="workspace-panel">
@@ -4345,7 +4468,7 @@ app.get("/health", (req, res) => {
 async function startServer() {
   // Listen first so Railway does not show 502 while DB is connecting
   app.listen(PORT, () => {
-    console.log(`THE LAB running on port ${PORT}`);
+    console.log(`LABMOUR running on port ${PORT}`);
     console.log(`API_SECRET loaded: ${API_SECRET ? "yes (" + API_SECRET.length + " chars)" : "NO"}`);
     console.log(`Premium price: ${PREMIUM_PRICE_IDR} / ${PREMIUM_PRICE_USD}`);
     console.log(`Script limits: free ${SCRIPT_LIMIT.free}, premium ${SCRIPT_LIMIT.premium}`);
