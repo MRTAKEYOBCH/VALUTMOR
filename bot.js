@@ -1023,7 +1023,8 @@ const commands = [
     .addIntegerOption(o => o.setName("amount").setDescription("Number of keys (1-500)").setMinValue(1).setMaxValue(500).setRequired(true)),
   new SlashCommandBuilder()
     .setName("keydrop")
-    .setDescription("Post script access keys to a channel, one every five seconds")
+    .setDescription("Post script-access, Premium, or Ultra keys to a channel")
+    .addStringOption(o => o.setName("type").setDescription("Kind of key to drop").setRequired(true).addChoices({ name: "Script Access", value: "script" }, { name: "Premium", value: "premium" }, { name: "Ultra Premium", value: "ultra" }))
     .addIntegerOption(o => o.setName("amount").setDescription("Number of keys (1-50)").setMinValue(1).setMaxValue(50).setRequired(true))
     .addChannelOption(o => o.setName("channel").setDescription("Channel where each key will be posted").addChannelTypes(ChannelType.GuildText, ChannelType.GuildAnnouncement).setRequired(true))
     .addIntegerOption(o => o.setName("days").setDescription("Validity in days (0 = lifetime; default 0)").setMinValue(0).setMaxValue(3650).setRequired(false)),
@@ -1201,6 +1202,32 @@ async function validateKeyDropChannel(interaction, channel) {
     return "❌ I need View Channel and Send Messages in the selected channel.";
   }
   return null;
+}
+
+async function publishKeyDrop(interaction, { channel, keys, label, fileName, messageForKey }) {
+  await interaction.editReply({
+    content: `⏳ Posting **${keys.length} ${label} key(s)** in <#${channel.id}>. The first key posts now; later keys are spaced 5 seconds apart.`,
+    components: []
+  }).catch(() => {});
+
+  let sent = 0;
+  try {
+    for (let i = 0; i < keys.length; i++) {
+      if (i > 0) await new Promise(resolve => setTimeout(resolve, 5000));
+      await channel.send({ content: messageForKey(keys[i]), allowedMentions: { parse: [] } });
+      sent++;
+    }
+  } catch (err) {
+    console.error(`❌ ${label} key drop failed after ${sent}/${keys.length} messages:`, describeAxiosError(err));
+    const unsent = keys.slice(sent);
+    const file = new AttachmentBuilder(Buffer.from(unsent.join("\n") + "\n", "utf8"), { name: fileName });
+    return interaction.editReply({
+      content: `⚠️ The drop stopped after **${sent}/${keys.length}** messages. Remaining valid, unused keys are attached privately so you can save or post them manually.`,
+      files: [file]
+    }).catch(() => {});
+  }
+
+  return interaction.editReply({ content: `✅ Key drop complete: **${sent}/${keys.length}** ${label} key(s) posted in <#${channel.id}>.` }).catch(() => {});
 }
 
 // ==================== INTERACTION HANDLER ====================
@@ -1909,31 +1936,13 @@ async function handleInteraction(interaction) {
           await writeKeys(existingKeys);
 
           const durationLabel = days === 0 ? "Lifetime" : `${days} day(s)`;
-          await interaction.editReply({
-            content: `⏳ Starting a ${amount}-key drop for **${script.name}** in <#${selectedChannel.id}>. The first key posts now; the rest will be spaced 5 seconds apart.`,
-            components: []
-          }).catch(() => {});
-
-          let sent = 0;
-          try {
-            for (let i = 0; i < generated.length; i++) {
-              if (i > 0) await new Promise(resolve => setTimeout(resolve, 5000));
-              await selectedChannel.send({
-                content: `🎁 Key drop for **${script.name}**\nScript ID: \`${script.id}\`\nKey: \`${generated[i]}\`\nDuration: ${durationLabel}\nRedeem in <#${panelInfo.channelId}>.`,
-                allowedMentions: { parse: [] }
-              });
-              sent++;
-            }
-            return interaction.editReply({ content: `✅ Key drop complete: **${sent}/${amount}** keys posted for **${script.name}** in <#${selectedChannel.id}>.` }).catch(() => {});
-          } catch (err) {
-            console.error(`❌ keydrop delivery failed after ${sent}/${amount} messages:`, describeAxiosError(err));
-            const unsent = generated.slice(sent);
-            const file = new AttachmentBuilder(Buffer.from(unsent.join("\n") + "\n", "utf8"), { name: `keydrop-unsent-${script.id}.txt` });
-            return interaction.editReply({
-              content: `⚠️ The drop stopped after **${sent}/${amount}** messages. The remaining valid, unused keys are attached privately so you can save or post them manually.`,
-              files: [file]
-            }).catch(() => {});
-          }
+          return publishKeyDrop(interaction, {
+            channel: selectedChannel,
+            keys: generated,
+            label: `Script Access for ${script.name}`,
+            fileName: `keydrop-unsent-${script.id}.txt`,
+            messageForKey: key => `🎁 Key drop for **${script.name}**\nScript ID: \`${script.id}\`\nKey: \`${key}\`\nDuration: ${durationLabel}\nRedeem in <#${panelInfo.channelId}>.`
+          });
         } catch (err) {
           console.error("keydrop selection failed:", describeAxiosError(err));
           return interaction.editReply({ content: "❌ Failed to prepare the key drop. Check the bot logs and try again.", components: [] }).catch(() => {});
@@ -2833,7 +2842,14 @@ async function handleInteraction(interaction) {
 
       if (commandName === "keydrop") {
         if (!interaction.guild) return interaction.reply({ content: "❌ Use this command in a server.", ephemeral: true }).catch(() => {});
-        if (!hasPermission(interaction.member, interaction.guildId)) {
+        const type = interaction.options.getString("type", true);
+        if (!["script", "premium", "ultra"].includes(type)) {
+          return interaction.reply({ content: "❌ Choose Script Access, Premium, or Ultra Premium.", ephemeral: true }).catch(() => {});
+        }
+        const authorized = type === "script"
+          ? hasPermission(interaction.member, interaction.guildId)
+          : isOwnerId(interaction.user.id);
+        if (!authorized) {
           return interaction.reply({ content: "❌ No permission.", ephemeral: true }).catch(() => {});
         }
         await interaction.deferReply({ ephemeral: true }).catch(() => {});
@@ -2847,6 +2863,30 @@ async function handleInteraction(interaction) {
           const channelError = await validateKeyDropChannel(interaction, channel);
           if (channelError) return interaction.editReply({ content: channelError }).catch(() => {});
 
+          if (type !== "script") {
+            const plan = type === "ultra" ? "ultra" : "premium";
+            const planLabel = plan === "ultra" ? "Ultra Premium" : "Premium";
+            const durationMs = days === 0 ? null : days * 86400000;
+            const response = await axios.post(`${CONFIG.apiBase}/api/premiumkey/create`, {
+              durationMs,
+              amount,
+              createdBy: interaction.user.id,
+              plan
+            }, { headers: internalHeaders, timeout: 8000 });
+            const generated = Array.isArray(response.data?.keys) ? response.data.keys : [];
+            if (generated.length !== amount) {
+              return interaction.editReply({ content: "❌ The server did not return the requested Premium key count." }).catch(() => {});
+            }
+            const durationLabel = days === 0 ? "Lifetime" : `${days} day(s)`;
+            return publishKeyDrop(interaction, {
+              channel,
+              keys: generated,
+              label: planLabel,
+              fileName: `keydrop-unsent-${plan}.txt`,
+              messageForKey: key => `🎁 **${planLabel} key drop**\nKey: \`${key}\`\nDuration: ${durationLabel}\nRedeem at ${CONFIG.apiBase}/redeem`
+            });
+          }
+
           const myScripts = await getScriptsByOwner(interaction.user.id, { bypassCache: true });
           if (myScripts.length === 0) return interaction.editReply({ content: "❌ You don't have any scripts yet." }).catch(() => {});
           const select = new StringSelectMenuBuilder()
@@ -2854,7 +2894,7 @@ async function handleInteraction(interaction) {
             .setPlaceholder("Select the script for these keys...")
             .addOptions(scriptSelectOptions(myScripts));
           return interaction.editReply({
-            content: `Select a script for **${amount}** key(s). They will be posted publicly in <#${channel.id}>, one every 5 seconds. Duration: **${days === 0 ? "Lifetime" : `${days} day(s)`}**.`,
+            content: `Select a script for **${amount}** access key(s). They will be posted publicly in <#${channel.id}>, one every 5 seconds. Duration: **${days === 0 ? "Lifetime" : `${days} day(s)}`}**.`,
             components: [new ActionRowBuilder().addComponents(select)]
           }).catch(() => {});
         } catch (err) {
