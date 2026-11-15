@@ -32,8 +32,8 @@ function botInviteUrl(clientId) {
   return `https://discord.com/oauth2/authorize?client_id=${clientId}&permissions=${DEFAULT_BOT_PERMS}&integration_type=0&scope=bot`;
 }
 
-const BOT_1_CLIENT_ID = process.env.DISCORD_CLIENT_ID_1 || process.env.DISCORD_CLIENT_ID || "1545625902585487370";
-const BOT_2_CLIENT_ID = process.env.DISCORD_CLIENT_ID_2 || "1570961960961572914";
+const BOT_1_CLIENT_ID = process.env.DISCORD_CLIENT_ID_1 || process.env.DISCORD_CLIENT_ID || "";
+const BOT_2_CLIENT_ID = process.env.DISCORD_CLIENT_ID_2 || "";
 const BOT_3_CLIENT_ID = process.env.DISCORD_CLIENT_ID_3 || "";
 const BOT_4_CLIENT_ID = process.env.DISCORD_CLIENT_ID_4 || "";
 
@@ -164,7 +164,7 @@ for (const file of faviconFallbacks) {
   });
 }
 
-const DISCORD_CLIENT_ID = process.env.DISCORD_CLIENT_ID || "1545625902585487370";
+const DISCORD_CLIENT_ID = process.env.DISCORD_CLIENT_ID || "";
 const DISCORD_CLIENT_SECRET = process.env.DISCORD_CLIENT_SECRET || "REPLACE_WITH_CLIENT_SECRET";
 const PUBLIC_ORIGIN = String(process.env.PUBLIC_URL || process.env.API_BASE || "https://lualab.up.railway.app").replace(/\/+$/, "");
 const DISCORD_REDIRECT_URI = process.env.DISCORD_REDIRECT_URI || `${PUBLIC_ORIGIN}/auth/discord/callback`;
