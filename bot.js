@@ -14,7 +14,8 @@ const {
   PermissionFlagsBits,
   StringSelectMenuBuilder,
   StringSelectMenuOptionBuilder,
-  AttachmentBuilder
+  AttachmentBuilder,
+  ChannelType
 } = require("discord.js");
 
 const fs = require("fs");
@@ -1021,6 +1022,12 @@ const commands = [
     .addIntegerOption(o => o.setName("days").setDescription("Duration in days (0=lifetime)").setRequired(true))
     .addIntegerOption(o => o.setName("amount").setDescription("Number of keys (1-500)").setMinValue(1).setMaxValue(500).setRequired(true)),
   new SlashCommandBuilder()
+    .setName("keydrop")
+    .setDescription("Post script access keys to a channel, one every five seconds")
+    .addIntegerOption(o => o.setName("amount").setDescription("Number of keys (1-50)").setMinValue(1).setMaxValue(50).setRequired(true))
+    .addChannelOption(o => o.setName("channel").setDescription("Channel where each key will be posted").addChannelTypes(ChannelType.GuildText, ChannelType.GuildAnnouncement).setRequired(true))
+    .addIntegerOption(o => o.setName("days").setDescription("Validity in days (0 = lifetime; default 0)").setMinValue(0).setMaxValue(3650).setRequired(false)),
+  new SlashCommandBuilder()
     .setName("setbuyerrole")
     .setDescription("Set the buyer role for your script")
     .addRoleOption(o => o.setName("role").setDescription("Role given to users with a key").setRequired(true)),
@@ -1072,7 +1079,7 @@ const commands = [
   new SlashCommandBuilder()
     .setName("premiumwhitelist")
     .setDescription("[OWNER ONLY] Grant or revoke Premium access")
-    .addSubcommand(sub => sub.setName("add").setDescription("Grant Premium access to a user").addUserOption(o => o.setName("user").setDescription("User to grant Premium").setRequired(true)).addStringOption(o => o.setName("duration").setDescription("Duration (e.g. 7d, 30d, 1y, lifetime)").setRequired(true)))
+    .addSubcommand(sub => sub.setName("add").setDescription("Grant Premium or Ultra access to a user").addUserOption(o => o.setName("user").setDescription("User to grant access").setRequired(true)).addStringOption(o => o.setName("plan").setDescription("Plan to grant").setRequired(true).addChoices({ name: "Premium", value: "premium" }, { name: "Ultra Premium", value: "ultra" })).addStringOption(o => o.setName("duration").setDescription("Duration (e.g. 7d, 30d, 1y, lifetime)").setRequired(true)))
     .addSubcommand(sub => sub.setName("remove").setDescription("Revoke Premium access from a user").addUserOption(o => o.setName("user").setDescription("User to revoke Premium").setRequired(true)))
     .addSubcommand(sub => sub.setName("list").setDescription("List all Premium users"))
     .addSubcommand(sub => sub.setName("check").setDescription("Check Premium status").addUserOption(o => o.setName("user").setDescription("User to check").setRequired(true))),
@@ -1177,6 +1184,23 @@ function scriptSelectOptions(scripts) {
       .setLabel(s.name.length > 50 ? s.name.slice(0, 47) + "..." : s.name)
       .setValue(s.id)
   );
+}
+
+async function validateKeyDropChannel(interaction, channel) {
+  if (!interaction.guild || !channel || ![ChannelType.GuildText, ChannelType.GuildAnnouncement].includes(channel.type) || String(channel.guildId) !== String(interaction.guildId)) {
+    return "❌ Choose a text or announcement channel in this server.";
+  }
+  const botMember = interaction.guild.members.me || await interaction.guild.members.fetchMe().catch(() => null);
+  const requester = await interaction.guild.members.fetch(interaction.user.id).catch(() => null);
+  const botPerms = botMember && channel.permissionsFor(botMember);
+  const requesterPerms = requester && channel.permissionsFor(requester);
+  if (!requesterPerms?.has(PermissionFlagsBits.ViewChannel) || !requesterPerms?.has(PermissionFlagsBits.SendMessages)) {
+    return "❌ You need View Channel and Send Messages in the selected channel.";
+  }
+  if (!botPerms?.has(PermissionFlagsBits.ViewChannel) || !botPerms?.has(PermissionFlagsBits.SendMessages)) {
+    return "❌ I need View Channel and Send Messages in the selected channel.";
+  }
+  return null;
 }
 
 // ==================== INTERACTION HANDLER ====================
@@ -1839,6 +1863,83 @@ async function handleInteraction(interaction) {
         }
       }
 
+      if (interaction.customId.startsWith("keydrop_pick:")) {
+        await interaction.deferReply({ ephemeral: true }).catch(() => {});
+        try {
+          const [, amountText, daysText, channelId, ownerId] = interaction.customId.split(":");
+          const amount = Number(amountText);
+          const days = Number(daysText);
+          if (!interaction.guild || String(ownerId) !== String(interaction.user.id) || !hasPermission(interaction.member, interaction.guildId)) {
+            return interaction.editReply({ content: "❌ This key-drop selection is not yours or you no longer have permission.", components: [] }).catch(() => {});
+          }
+          if (!Number.isInteger(amount) || amount < 1 || amount > 50 || !Number.isInteger(days) || days < 0 || days > 3650) {
+            return interaction.editReply({ content: "❌ This key-drop request is invalid. Run `/keydrop` again.", components: [] }).catch(() => {});
+          }
+
+          const selectedChannel = await interaction.guild.channels.fetch(channelId).catch(() => null);
+          const channelError = await validateKeyDropChannel(interaction, selectedChannel);
+          if (channelError) return interaction.editReply({ content: channelError, components: [] }).catch(() => {});
+
+          const myScripts = await getScriptsByOwner(ownerId, { bypassCache: true });
+          const scriptId = interaction.values[0];
+          const script = myScripts.find(s => String(s.id) === String(scriptId));
+          if (!script) return interaction.editReply({ content: "❌ That script is not owned by you or is no longer available.", components: [] }).catch(() => {});
+
+          const panelInfo = findPanelForScript(script.id, interaction.guildId);
+          if (!panelInfo?.channelId) {
+            return interaction.editReply({ content: `❌ **${script.name}** has no access panel in this server. Run \/setuppanel first.`, components: [] }).catch(() => {});
+          }
+          const panelChannel = await interaction.guild.channels.fetch(String(panelInfo.channelId)).catch(() => null);
+          if (!panelChannel || String(panelChannel.guildId) !== String(interaction.guildId)) {
+            return interaction.editReply({ content: `❌ The panel for **${script.name}** is missing from this server. Run \/setuppanel again.`, components: [] }).catch(() => {});
+          }
+
+          const existingKeys = readKeys();
+          const knownKeys = new Set(existingKeys.map(k => String(k.key || "").toLowerCase()));
+          const expiry = days === 0 ? null : new Date(Date.now() + days * 86400000).toISOString();
+          const generated = [];
+          const createdAt = new Date().toISOString();
+          for (let i = 0; i < amount; i++) {
+            let key;
+            do { key = generateKey(); } while (knownKeys.has(key.toLowerCase()));
+            knownKeys.add(key.toLowerCase());
+            existingKeys.push({ key, hwid: null, userId: null, username: null, scriptId: script.id, redeemedAt: null, expiry, createdAt, createdBy: ownerId });
+            generated.push(key);
+          }
+          await writeKeys(existingKeys);
+
+          const durationLabel = days === 0 ? "Lifetime" : `${days} day(s)`;
+          await interaction.editReply({
+            content: `⏳ Starting a ${amount}-key drop for **${script.name}** in <#${selectedChannel.id}>. The first key posts now; the rest will be spaced 5 seconds apart.`,
+            components: []
+          }).catch(() => {});
+
+          let sent = 0;
+          try {
+            for (let i = 0; i < generated.length; i++) {
+              if (i > 0) await new Promise(resolve => setTimeout(resolve, 5000));
+              await selectedChannel.send({
+                content: `🎁 Key drop for **${script.name}**\nScript ID: \`${script.id}\`\nKey: \`${generated[i]}\`\nDuration: ${durationLabel}\nRedeem in <#${panelInfo.channelId}>.`,
+                allowedMentions: { parse: [] }
+              });
+              sent++;
+            }
+            return interaction.editReply({ content: `✅ Key drop complete: **${sent}/${amount}** keys posted for **${script.name}** in <#${selectedChannel.id}>.` }).catch(() => {});
+          } catch (err) {
+            console.error(`❌ keydrop delivery failed after ${sent}/${amount} messages:`, describeAxiosError(err));
+            const unsent = generated.slice(sent);
+            const file = new AttachmentBuilder(Buffer.from(unsent.join("\n") + "\n", "utf8"), { name: `keydrop-unsent-${script.id}.txt` });
+            return interaction.editReply({
+              content: `⚠️ The drop stopped after **${sent}/${amount}** messages. The remaining valid, unused keys are attached privately so you can save or post them manually.`,
+              files: [file]
+            }).catch(() => {});
+          }
+        } catch (err) {
+          console.error("keydrop selection failed:", describeAxiosError(err));
+          return interaction.editReply({ content: "❌ Failed to prepare the key drop. Check the bot logs and try again.", components: [] }).catch(() => {});
+        }
+      }
+
       if (interaction.customId.startsWith("genkey_select:")) {
         await interaction.deferReply({ ephemeral: true }).catch(() => {});
         try {
@@ -1895,6 +1996,7 @@ async function handleInteraction(interaction) {
         try {
           if (sub === "add") {
             const targetUser = interaction.options.getUser("user");
+            const plan = interaction.options.getString("plan") === "ultra" ? "ultra" : "premium";
             const durationInput = interaction.options.getString("duration").trim().toLowerCase();
 
             let expiry = null;
@@ -1921,6 +2023,7 @@ async function handleInteraction(interaction) {
             const premium = readPremium();
             const isNew = !premium[String(targetUser.id)];
             premium[String(targetUser.id)] = {
+              plan,
               expiry,
               since: premium[String(targetUser.id)]?.since || new Date().toISOString(),
               updatedAt: new Date().toISOString(),
@@ -1931,22 +2034,25 @@ async function handleInteraction(interaction) {
             try {
               await axios.post(`${CONFIG.apiBase}/api/premium/set`, {
                 userId: targetUser.id,
-                expiry
+                expiry,
+                plan
               }, { headers: internalHeaders, timeout: 8000 });
             } catch (err) {
               console.error(`⚠️ Failed to sync premium to server: ${describeAxiosError(err)}`);
             }
 
+            const planLabel = plan === "ultra" ? "Ultra Premium" : "Premium";
             const embed = new EmbedBuilder()
-              .setTitle("👑 Premium Granted")
-              .setDescription(`<@${targetUser.id}> has been granted **THE LAB Premium**!`)
-              .setColor(0xFFD700)
+              .setTitle(`${plan === "ultra" ? "⚡" : "👑"} ${planLabel} Granted`)
+              .setDescription(`<@${targetUser.id}> has been granted **THE LAB ${planLabel}**!`)
+              .setColor(plan === "ultra" ? 0xA855F7 : 0xFFD700)
               .addFields(
                 { name: "👤 User", value: `<@${targetUser.id}>`, inline: true },
                 { name: "🆔 ID", value: targetUser.id, inline: true },
+                { name: "💎 Plan", value: planLabel, inline: true },
                 { name: "⏱️ Duration", value: durationLabel, inline: true },
                 { name: "📅 Expiry", value: expiry ? new Date(expiry).toLocaleString() : "♾️ Lifetime", inline: false },
-                { name: "🔄 Status", value: isNew ? "🆕 New Premium" : "🔁 Extended", inline: true }
+                { name: "🔄 Status", value: isNew ? "🆕 New grant" : "🔁 Updated", inline: true }
               )
               .setFooter({ text: "THE LAB ✦" })
               .setTimestamp();
@@ -2013,7 +2119,8 @@ async function handleInteraction(interaction) {
                 : "♾️ Lifetime";
 
               list += `${statusIcon} <@${userId}>\n`;
-              list += `   └ \`${userId}\` • ${expiryText}\n\n`;
+              const planLabel = data.plan === "ultra" ? "⚡ Ultra Premium" : "👑 Premium";
+              list += `   └ ${planLabel} • \`${userId}\` • ${expiryText}\n\n`;
             }
 
             list += `📊 **Total**: ${entries.length} | ✅ Active: ${activeCount} | ❌ Expired: ${expiredCount}`;
@@ -2037,11 +2144,12 @@ async function handleInteraction(interaction) {
             const isExpired = entry.expiry && new Date(entry.expiry) < new Date();
 
             const embed = new EmbedBuilder()
-              .setTitle("👑 Premium Status")
-              .setColor(isExpired ? 0xFF4D4D : 0xFFD700)
+              .setTitle(entry.plan === "ultra" ? "⚡ Ultra Premium Status" : "👑 Premium Status")
+              .setColor(isExpired ? 0xFF4D4D : entry.plan === "ultra" ? 0xA855F7 : 0xFFD700)
               .addFields(
                 { name: "👤 User", value: `<@${targetUser.id}>`, inline: true },
                 { name: "🆔 ID", value: targetUser.id, inline: true },
+                { name: "💎 Plan", value: entry.plan === "ultra" ? "Ultra Premium" : "Premium", inline: true },
                 { name: "📊 Status", value: isExpired ? "❌ Expired" : "✅ Active", inline: true },
                 { name: "📅 Since", value: entry.since ? new Date(entry.since).toLocaleString() : "Unknown", inline: false },
                 { name: "⏱️ Expiry", value: entry.expiry ? new Date(entry.expiry).toLocaleString() : "♾️ Lifetime", inline: false }
@@ -2720,6 +2828,38 @@ async function handleInteraction(interaction) {
         } catch (err) {
           console.error("unblacklist error:", err);
           return interaction.editReply({ content: "❌ Failed to unblacklist the user." }).catch(() => {});
+        }
+      }
+
+      if (commandName === "keydrop") {
+        if (!interaction.guild) return interaction.reply({ content: "❌ Use this command in a server.", ephemeral: true }).catch(() => {});
+        if (!hasPermission(interaction.member, interaction.guildId)) {
+          return interaction.reply({ content: "❌ No permission.", ephemeral: true }).catch(() => {});
+        }
+        await interaction.deferReply({ ephemeral: true }).catch(() => {});
+        try {
+          const amount = interaction.options.getInteger("amount", true);
+          const days = interaction.options.getInteger("days") ?? 0;
+          const channel = interaction.options.getChannel("channel", true);
+          if (!Number.isInteger(amount) || amount < 1 || amount > 50 || !Number.isInteger(days) || days < 0 || days > 3650) {
+            return interaction.editReply({ content: "❌ Choose 1–50 keys and a duration from 0–3650 days." }).catch(() => {});
+          }
+          const channelError = await validateKeyDropChannel(interaction, channel);
+          if (channelError) return interaction.editReply({ content: channelError }).catch(() => {});
+
+          const myScripts = await getScriptsByOwner(interaction.user.id, { bypassCache: true });
+          if (myScripts.length === 0) return interaction.editReply({ content: "❌ You don't have any scripts yet." }).catch(() => {});
+          const select = new StringSelectMenuBuilder()
+            .setCustomId(`keydrop_pick:${amount}:${days}:${channel.id}:${interaction.user.id}`)
+            .setPlaceholder("Select the script for these keys...")
+            .addOptions(scriptSelectOptions(myScripts));
+          return interaction.editReply({
+            content: `Select a script for **${amount}** key(s). They will be posted publicly in <#${channel.id}>, one every 5 seconds. Duration: **${days === 0 ? "Lifetime" : `${days} day(s)`}**.`,
+            components: [new ActionRowBuilder().addComponents(select)]
+          }).catch(() => {});
+        } catch (err) {
+          console.error("keydrop setup failed:", describeAxiosError(err));
+          return interaction.editReply({ content: "❌ Failed to prepare the key drop." }).catch(() => {});
         }
       }
 
