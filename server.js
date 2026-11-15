@@ -2620,9 +2620,49 @@ app.get("/api/premium/info", (req, res) => {
   });
 });
 
+async function notifyPremiumKeyDropClaim(keyEntry, user) {
+  const drop = keyEntry && keyEntry.keyDrop;
+  if (!drop?.channelId || !drop?.guildId || !user?.id) return;
+  const tokens = [...new Set([
+    process.env.BOT_TOKEN,
+    process.env.BOT_TOKEN_1,
+    process.env.BOT_TOKEN_2,
+    process.env.BOT_TOKEN_3,
+    process.env.BOT_TOKEN_4,
+  ].filter(Boolean))];
+  if (tokens.length === 0) {
+    console.warn("⚠️ Premium keydrop was redeemed, but no Discord bot token is configured on the website service.");
+    return;
+  }
+
+  const planLabel = String(keyEntry.plan || "premium").toLowerCase() === "ultra" ? "Ultra Premium" : "Premium";
+  const payload = {
+    content: `<@${String(user.id)}> has claimed an **${planLabel}** key.`,
+    allowed_mentions: { parse: [], users: [String(user.id)] },
+  };
+  for (const token of tokens) {
+    try {
+      await axios.post(`https://discord.com/api/v10/channels/${encodeURIComponent(String(drop.channelId))}/messages`, payload, {
+        headers: { Authorization: `Bot ${token}` },
+        timeout: 7000,
+      });
+      return;
+    } catch (err) {
+      console.warn(`⚠️ Could not post ${planLabel} keydrop claim notice with one configured bot:`, err.response?.status || err.code || err.message);
+    }
+  }
+}
+
 app.post("/api/premiumkey/create", requireInternalSecret, (req, res) => {
   const { durationMs, amount, createdBy } = req.body;
   const plan = String(req.body.plan || "premium").toLowerCase() === "ultra" ? "ultra" : "premium";
+  const channelId = req.body.keyDropChannelId == null ? "" : String(req.body.keyDropChannelId);
+  const guildId = req.body.keyDropGuildId == null ? "" : String(req.body.keyDropGuildId);
+  const hasDropMetadata = Boolean(channelId || guildId);
+  if (hasDropMetadata && (!/^\d{17,20}$/.test(channelId) || !/^\d{17,20}$/.test(guildId))) {
+    return res.status(400).json({ error: "Valid key-drop channel and server IDs are required." });
+  }
+  const keyDrop = hasDropMetadata ? { channelId, guildId } : null;
   const isLifetime = durationMs === null || durationMs === undefined;
   if (!isLifetime && (typeof durationMs !== "number" || durationMs < 60 * 1000)) {
     return res.status(400).json({ error: "durationMs must be null (lifetime) or a number >= 60000" });
@@ -2641,6 +2681,7 @@ app.post("/api/premiumkey/create", requireInternalSecret, (req, res) => {
       createdAt: new Date().toISOString(),
       redeemedBy: null,
       redeemedAt: null,
+      ...(keyDrop ? { keyDrop } : {}),
     });
     created.push(key);
   }
@@ -2716,6 +2757,12 @@ app.post("/api/premium/redeem", requireAuth, (req, res) => {
   entry.redeemedByUsername = user.username;
   entry.redeemedAt = new Date().toISOString();
   writePremiumKeys(keys);
+
+  if (entry.keyDrop) {
+    void notifyPremiumKeyDropClaim(entry, user).catch((err) => {
+      console.warn("⚠️ Premium keydrop claim notice failed:", err?.message || err);
+    });
+  }
 
   console.log(`👑 ${finalPlan} key redeemed by ${userId} (${user.username}) → expiry: ${newExpiry || "lifetime"}`);
   res.json({

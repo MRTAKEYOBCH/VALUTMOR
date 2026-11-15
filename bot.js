@@ -96,7 +96,7 @@ if (!fs.existsSync(DATA_DIR)) fs.mkdirSync(DATA_DIR, { recursive: true });
 
 // ==================== PREMIUM HELPERS ====================
 const PREMIUM_INFO = {
-  discord: "https://discord.gg/cerbBxxbKk",
+  discord: "https://discord.gg/jGsVEZRAXt",
   priceIDR: "Rp 20.000",
   priceUSD: "$2",
   ultraPriceIDR: "Rp 50.000",
@@ -1506,6 +1506,7 @@ async function handleInteraction(interaction) {
           return interaction.editReply({ content: "❌ This key is already used by another user." }).catch(() => {});
         }
 
+        const isFirstRedemption = !keyData.userId && !keyData.redeemedAt;
         keyData.userId = String(interaction.user.id);
         keyData.username = interaction.user.username;
         keyData.redeemedAt = new Date().toISOString();
@@ -1520,6 +1521,21 @@ async function handleInteraction(interaction) {
             const member = await interaction.guild.members.fetch(interaction.user.id);
             await member.roles.add(buyerRoleId);
           } catch {}
+        }
+
+        if (isFirstRedemption && keyData.keyDrop?.channelId && keyData.keyDrop?.guildId) {
+          try {
+            const dropChannel = await interaction.client.channels.fetch(String(keyData.keyDrop.channelId)).catch(() => null);
+            if (dropChannel && String(dropChannel.guildId) === String(keyData.keyDrop.guildId) && typeof dropChannel.send === "function") {
+              const scriptName = String(keyData.keyDrop.scriptName || "the script").replace(/[@`*_~|]/g, "").slice(0, 100);
+              await dropChannel.send({
+                content: `<@${interaction.user.id}> has claimed a **Script Access** key for **${scriptName}**.`,
+                allowedMentions: { parse: [], users: [String(interaction.user.id)] }
+              });
+            }
+          } catch (noticeError) {
+            console.warn("⚠️ Could not post script keydrop claim notice:", noticeError?.message || noticeError);
+          }
         }
 
         return interaction.editReply({ content: "✅ Key redeemed successfully!" }).catch(() => {});
@@ -1930,7 +1946,18 @@ async function handleInteraction(interaction) {
             let key;
             do { key = generateKey(); } while (knownKeys.has(key.toLowerCase()));
             knownKeys.add(key.toLowerCase());
-            existingKeys.push({ key, hwid: null, userId: null, username: null, scriptId: script.id, redeemedAt: null, expiry, createdAt, createdBy: ownerId });
+            existingKeys.push({
+              key,
+              hwid: null,
+              userId: null,
+              username: null,
+              scriptId: script.id,
+              redeemedAt: null,
+              expiry,
+              createdAt,
+              createdBy: ownerId,
+              keyDrop: { channelId: String(selectedChannel.id), guildId: String(interaction.guildId), scriptName: String(script.name) }
+            });
             generated.push(key);
           }
           await writeKeys(existingKeys);
@@ -2871,7 +2898,9 @@ async function handleInteraction(interaction) {
               durationMs,
               amount,
               createdBy: interaction.user.id,
-              plan
+              plan,
+              keyDropChannelId: String(channel.id),
+              keyDropGuildId: String(interaction.guildId)
             }, { headers: internalHeaders, timeout: 8000 });
             const generated = Array.isArray(response.data?.keys) ? response.data.keys : [];
             if (generated.length !== amount) {
