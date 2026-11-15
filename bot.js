@@ -30,7 +30,7 @@ if (process.env.BOT_TOKEN || process.env.BOT_TOKEN_1) {
     id: "1",
     name: "Bot-1",
     token: process.env.BOT_TOKEN || process.env.BOT_TOKEN_1,
-    clientId: process.env.DISCORD_CLIENT_ID_1 || process.env.DISCORD_CLIENT_ID || "1545625902585487370"
+    clientId: process.env.DISCORD_CLIENT_ID_1 || process.env.DISCORD_CLIENT_ID || ""
   });
 }
 if (process.env.BOT_TOKEN_2) {
@@ -38,7 +38,7 @@ if (process.env.BOT_TOKEN_2) {
     id: "2",
     name: "Bot-2",
     token: process.env.BOT_TOKEN_2,
-    clientId: process.env.DISCORD_CLIENT_ID_2 || "1570961960961572914"
+    clientId: process.env.DISCORD_CLIENT_ID_2 || ""
   });
 }
 if (process.env.BOT_TOKEN_3) {
