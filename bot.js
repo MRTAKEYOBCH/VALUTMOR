@@ -483,6 +483,25 @@ function findPanelForScript(scriptId, guildIdFilter = null) {
   return null;
 }
 
+/** Fetch only scripts whose access panels are configured in the given Discord server. */
+async function getPanelScriptsForGuild(guild) {
+  if (!guild?.id) return [];
+  const guildConfig = readConfig()[String(guild.id)] || {};
+  const scriptIds = new Set(Object.keys(guildConfig.panels || {}));
+  if (guildConfig.panelScriptId) scriptIds.add(String(guildConfig.panelScriptId));
+
+  const results = [];
+  for (const scriptId of scriptIds) {
+    const panel = findPanelForScript(scriptId, String(guild.id));
+    if (!panel?.channelId) continue;
+    const channel = await guild.channels.fetch(String(panel.channelId)).catch(() => null);
+    if (!channel || String(channel.guild?.id) !== String(guild.id)) continue;
+    const script = await fetchScriptById(scriptId);
+    if (script) results.push({ script, panel, channel });
+  }
+  return results.sort((a, b) => String(a.script.name || "").localeCompare(String(b.script.name || "")));
+}
+
 /** Does this script have a panel set up anywhere? */
 function scriptHasPanel(scriptId) {
   return !!findPanelForScript(scriptId);
@@ -1021,6 +1040,31 @@ const extras = createExtras({
 
 const commands = [
   new SlashCommandBuilder()
+    .setName("website")
+    .setDescription("Get quick links to the website dashboard, redeem page, and plans"),
+  new SlashCommandBuilder()
+    .setName("panelscripts")
+    .setDescription("List scripts with access panels configured in this server"),
+  new SlashCommandBuilder()
+    .setName("whitelistcheck")
+    .setDescription("Check which server scripts a user can access")
+    .addUserOption(o => o.setName("user").setDescription("User whose access to check").setRequired(true)),
+  new SlashCommandBuilder()
+    .setName("myaccess")
+    .setDescription("Privately check your access to this server's scripts"),
+  new SlashCommandBuilder()
+    .setName("whiteliststats")
+    .setDescription("Show access and expiry counts for this server's scripts"),
+  new SlashCommandBuilder()
+    .setName("panelstatus")
+    .setDescription("Check this server's panel channels and bot permissions"),
+  new SlashCommandBuilder()
+    .setName("whitelistrecent")
+    .setDescription("Show recent whitelist grants for this server's scripts"),
+  new SlashCommandBuilder()
+    .setName("websitehelp")
+    .setDescription("Show the website upload and whitelist setup steps"),
+  new SlashCommandBuilder()
     .setName("massgenkey")
     .setDescription("Generate multiple keys and download them as a TXT file")
     .addIntegerOption(o => o.setName("days").setDescription("Duration in days (0=lifetime)").setRequired(true))
@@ -1072,7 +1116,7 @@ const commands = [
     .addStringOption(o => o.setName("name").setDescription("New bot name").setMinLength(2).setMaxLength(32).setRequired(true)),
   new SlashCommandBuilder()
     .setName("whitelist")
-    .setDescription("Whitelist a user or role for one of your scripts")
+    .setDescription("Whitelist a user or role for a script configured in this server")
     .addIntegerOption(o => o.setName("days").setDescription("Duration in days (0=lifetime)").setRequired(true))
     .addUserOption(o => o.setName("user").setDescription("User to whitelist").setRequired(false))
     .addRoleOption(o => o.setName("role").setDescription("Role to whitelist").setRequired(false)),
@@ -2021,6 +2065,211 @@ async function handleInteraction(interaction) {
     // ==================== SLASH COMMANDS ====================
     if (interaction.isChatInputCommand()) {
       const commandName = interaction.commandName;
+
+      if (commandName === "website") {
+        const row = new ActionRowBuilder().addComponents(
+          new ButtonBuilder().setLabel("Website home").setStyle(ButtonStyle.Link).setURL(CONFIG.apiBase),
+          new ButtonBuilder().setLabel("Dashboard").setStyle(ButtonStyle.Link).setURL(`${CONFIG.apiBase}/dashboard`),
+          new ButtonBuilder().setLabel("Redeem key").setStyle(ButtonStyle.Link).setURL(`${CONFIG.apiBase}/redeem`),
+          new ButtonBuilder().setLabel("Plans").setStyle(ButtonStyle.Link).setURL(`${CONFIG.apiBase}/pricing`)
+        );
+        return interaction.reply({
+          content: `**LABMOUR website links**\n${CONFIG.apiBase}`,
+          components: [row],
+          ephemeral: true
+        }).catch(() => {});
+      }
+
+      if (commandName === "panelscripts") {
+        if (!canWhitelist(interaction.member, interaction.guildId)) {
+          return interaction.reply({ content: "❌ You need the configured whitelist role or Administrator permission.", ephemeral: true }).catch(() => {});
+        }
+        await interaction.deferReply({ ephemeral: true }).catch(() => {});
+        try {
+          const entries = await getPanelScriptsForGuild(interaction.guild);
+          if (entries.length === 0) {
+            return interaction.editReply({ content: "No active website scripts with panels are configured in this server yet. The script uploader can run /setuppanel here." }).catch(() => {});
+          }
+          const lines = entries.map(({ script, panel }) => {
+            const name = String(script.name || "Unnamed script").replace(/[@`*_~|]/g, "").slice(0, 100);
+            return `• **${name}** — panel <#${panel.channelId}>`;
+          });
+          return interaction.editReply({ content: `**Scripts configured for ${interaction.guild.name}**\n${lines.join("\n")}`.slice(0, 1950) }).catch(() => {});
+        } catch (err) {
+          console.error("panelscripts failed:", err);
+          return interaction.editReply({ content: "❌ Could not load this server's panel scripts. Check the bot-to-website connection and try again." }).catch(() => {});
+        }
+      }
+
+      if (commandName === "whitelistcheck") {
+        if (!canWhitelist(interaction.member, interaction.guildId)) {
+          return interaction.reply({ content: "❌ You need the configured whitelist role or Administrator permission.", ephemeral: true }).catch(() => {});
+        }
+        await interaction.deferReply({ ephemeral: true }).catch(() => {});
+        try {
+          const target = interaction.options.getUser("user", true);
+          const entries = await getPanelScriptsForGuild(interaction.guild);
+          if (entries.length === 0) {
+            return interaction.editReply({ content: "No active website scripts with panels are configured in this server yet." }).catch(() => {});
+          }
+          const keys = readKeys();
+          const now = Date.now();
+          const lines = entries.map(({ script }) => {
+            const userKeys = keys.filter(key =>
+              String(key.userId) === String(target.id) && String(key.scriptId) === String(script.id)
+            );
+            const activeKey = userKeys.find(key => !key.expiry || new Date(key.expiry).getTime() > now);
+            const expiredKey = userKeys.find(key => key.expiry && new Date(key.expiry).getTime() <= now);
+            const name = String(script.name || "Unnamed script").replace(/[@`*_~|]/g, "").slice(0, 100);
+            if (activeKey) {
+              const expiry = activeKey.expiry ? ` (expires <t:${Math.floor(new Date(activeKey.expiry).getTime() / 1000)}:R>)` : " (lifetime)";
+              return `✅ **${name}** — access active${expiry}`;
+            }
+            return expiredKey ? `⌛ **${name}** — previous access expired` : `❌ **${name}** — no access`;
+          });
+          return interaction.editReply({
+            content: `**Whitelist status for <@${target.id}> in ${interaction.guild.name}**\n${lines.join("\n")}`.slice(0, 1950),
+            allowedMentions: { parse: [] }
+          }).catch(() => {});
+        } catch (err) {
+          console.error("whitelistcheck failed:", err);
+          return interaction.editReply({ content: "❌ Could not check whitelist access. Please try again." }).catch(() => {});
+        }
+      }
+
+      if (commandName === "myaccess") {
+        await interaction.deferReply({ ephemeral: true }).catch(() => {});
+        try {
+          const entries = await getPanelScriptsForGuild(interaction.guild);
+          if (entries.length === 0) {
+            return interaction.editReply({ content: "No scripts with access panels are configured in this server yet." }).catch(() => {});
+          }
+          const keys = readKeys();
+          const now = Date.now();
+          const lines = entries.map(({ script }) => {
+            const active = keys.find(key => String(key.userId) === String(interaction.user.id) && String(key.scriptId) === String(script.id) && (!key.expiry || new Date(key.expiry).getTime() > now));
+            const name = String(script.name || "Unnamed script").replace(/[@`*_~|]/g, "").slice(0, 100);
+            if (!active) return `❌ **${name}** — no active access`;
+            return `✅ **${name}** — active${active.expiry ? ` until <t:${Math.floor(new Date(active.expiry).getTime() / 1000)}:R>` : " (lifetime)"}`;
+          });
+          return interaction.editReply({ content: `**Your access in ${interaction.guild.name}**\n${lines.join("\n")}`.slice(0, 1950) }).catch(() => {});
+        } catch (err) {
+          console.error("myaccess failed:", err);
+          return interaction.editReply({ content: "❌ Could not check your access right now." }).catch(() => {});
+        }
+      }
+
+      if (commandName === "whiteliststats") {
+        if (!canWhitelist(interaction.member, interaction.guildId)) {
+          return interaction.reply({ content: "❌ You need the configured whitelist role or Administrator permission.", ephemeral: true }).catch(() => {});
+        }
+        await interaction.deferReply({ ephemeral: true }).catch(() => {});
+        try {
+          const entries = await getPanelScriptsForGuild(interaction.guild);
+          if (entries.length === 0) return interaction.editReply({ content: "No scripts with panels are configured in this server yet." }).catch(() => {});
+          const keys = readKeys();
+          const now = Date.now();
+          let totalActive = 0;
+          let totalExpired = 0;
+          const uniqueUsers = new Set();
+          const lines = entries.map(({ script }) => {
+            const scriptKeys = keys.filter(key => String(key.scriptId) === String(script.id) && key.userId);
+            const active = scriptKeys.filter(key => !key.expiry || new Date(key.expiry).getTime() > now);
+            const expired = scriptKeys.length - active.length;
+            totalActive += active.length;
+            totalExpired += expired;
+            for (const key of active) uniqueUsers.add(String(key.userId));
+            const name = String(script.name || "Unnamed script").replace(/[@`*_~|]/g, "").slice(0, 100);
+            return `• **${name}** — ${active.length} active, ${expired} expired`;
+          });
+          const summary = `**Whitelist stats — ${interaction.guild.name}**\nActive grants: **${totalActive}** · Unique active users: **${uniqueUsers.size}** · Expired grants: **${totalExpired}**\n\n${lines.join("\n")}`;
+          return interaction.editReply({ content: summary.slice(0, 1950) }).catch(() => {});
+        } catch (err) {
+          console.error("whiteliststats failed:", err);
+          return interaction.editReply({ content: "❌ Could not load whitelist statistics." }).catch(() => {});
+        }
+      }
+
+      if (commandName === "panelstatus") {
+        if (!canWhitelist(interaction.member, interaction.guildId)) {
+          return interaction.reply({ content: "❌ You need the configured whitelist role or Administrator permission.", ephemeral: true }).catch(() => {});
+        }
+        await interaction.deferReply({ ephemeral: true }).catch(() => {});
+        try {
+          const guildConfig = readConfig()[String(interaction.guildId)] || {};
+          const scriptIds = new Set(Object.keys(guildConfig.panels || {}));
+          if (guildConfig.panelScriptId) scriptIds.add(String(guildConfig.panelScriptId));
+          if (scriptIds.size === 0) return interaction.editReply({ content: "No access panels are configured in this server." }).catch(() => {});
+
+          const botMember = await interaction.guild.members.fetchMe().catch(() => null);
+          const lines = [];
+          for (const scriptId of scriptIds) {
+            const panel = findPanelForScript(scriptId, String(interaction.guildId));
+            const script = await fetchScriptById(scriptId);
+            const name = String(script?.name || `Script ${scriptId}`).replace(/[@`*_~|]/g, "").slice(0, 80);
+            if (!panel?.channelId) {
+              lines.push(`❌ **${name}** — panel configuration missing`);
+              continue;
+            }
+            const channel = await interaction.guild.channels.fetch(String(panel.channelId)).catch(() => null);
+            if (!channel) {
+              lines.push(`❌ **${name}** — panel channel missing or not visible to the bot`);
+              continue;
+            }
+            const permissions = botMember ? channel.permissionsFor(botMember) : null;
+            const view = permissions?.has(PermissionFlagsBits.ViewChannel) ? "✅" : "❌";
+            const send = permissions?.has(PermissionFlagsBits.SendMessages) ? "✅" : "❌";
+            const embed = permissions?.has(PermissionFlagsBits.EmbedLinks) ? "✅" : "❌";
+            lines.push(`• **${name}** <#${channel.id}> — View ${view} · Send ${send} · Embed ${embed}`);
+          }
+          return interaction.editReply({ content: `**Panel status — ${interaction.guild.name}**\n${lines.join("\n")}`.slice(0, 1950) }).catch(() => {});
+        } catch (err) {
+          console.error("panelstatus failed:", err);
+          return interaction.editReply({ content: "❌ Could not check panel status." }).catch(() => {});
+        }
+      }
+
+      if (commandName === "whitelistrecent") {
+        if (!canWhitelist(interaction.member, interaction.guildId)) {
+          return interaction.reply({ content: "❌ You need the configured whitelist role or Administrator permission.", ephemeral: true }).catch(() => {});
+        }
+        await interaction.deferReply({ ephemeral: true }).catch(() => {});
+        try {
+          const entries = await getPanelScriptsForGuild(interaction.guild);
+          if (entries.length === 0) return interaction.editReply({ content: "No scripts with panels are configured in this server yet." }).catch(() => {});
+          const names = new Map(entries.map(({ script }) => [String(script.id), String(script.name || "Unnamed script")]));
+          const scriptIds = new Set(names.keys());
+          const recent = readKeys()
+            .filter(key => scriptIds.has(String(key.scriptId)) && key.userId)
+            .sort((a, b) => new Date(b.createdAt || 0).getTime() - new Date(a.createdAt || 0).getTime())
+            .slice(0, 10);
+          if (recent.length === 0) return interaction.editReply({ content: "No whitelist grants found yet for this server's scripts." }).catch(() => {});
+          const lines = recent.map(key => {
+            const rawName = names.get(String(key.scriptId)) || "Script";
+            const name = rawName.replace(/[@`*_~|]/g, "").slice(0, 80);
+            const created = Number.isFinite(new Date(key.createdAt).getTime()) ? `<t:${Math.floor(new Date(key.createdAt).getTime() / 1000)}:R>` : "date unknown";
+            const status = key.expiry && new Date(key.expiry).getTime() <= Date.now() ? "expired" : "active";
+            return `• <@${key.userId}> — **${name}** — ${status}, granted ${created}`;
+          });
+          return interaction.editReply({ content: `**Recent whitelist grants — ${interaction.guild.name}**\n${lines.join("\n")}`, allowedMentions: { parse: [] } }).catch(() => {});
+        } catch (err) {
+          console.error("whitelistrecent failed:", err);
+          return interaction.editReply({ content: "❌ Could not load recent whitelist grants." }).catch(() => {});
+        }
+      }
+
+      if (commandName === "websitehelp") {
+        const row = new ActionRowBuilder().addComponents(
+          new ButtonBuilder().setLabel("Open dashboard").setStyle(ButtonStyle.Link).setURL(`${CONFIG.apiBase}/dashboard`),
+          new ButtonBuilder().setLabel("Redeem key").setStyle(ButtonStyle.Link).setURL(`${CONFIG.apiBase}/redeem`),
+          new ButtonBuilder().setLabel("Plans").setStyle(ButtonStyle.Link).setURL(`${CONFIG.apiBase}/pricing`)
+        );
+        return interaction.reply({
+          content: `**Website and whitelist quick start**\n1. Open the dashboard and upload/manage scripts.\n2. The script uploader runs /setuppanel in this server and selects the script.\n3. An Administrator runs /setwhitelistrole to choose who can grant access.\n4. Members with that role can run /whitelist for a user or role.\n5. Use /panelscripts, /whitelistcheck, /myaccess, /whiteliststats, /whitelistrecent, or /panelstatus for checks.`,
+          components: [row],
+          ephemeral: true
+        }).catch(() => {});
+      }
 
       if (commandName === "premiumwhitelist") {
         if (!isOwnerId(interaction.user.id)) {
