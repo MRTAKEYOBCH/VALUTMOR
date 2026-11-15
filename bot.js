@@ -706,10 +706,6 @@ const createExtras = function createExtras(ctx) {
     const scriptInfo = await fetchScriptById(scriptId);
     if (!scriptInfo) return "❌ That script no longer exists.";
 
-    const serverOwnerId = interaction.guild?.ownerId;
-    if (!serverOwnerId || String(scriptInfo.ownerId) !== String(serverOwnerId)) {
-      return "❌ This script is not owned by the owner of this Discord server. Only the server owner's scripts can be whitelisted here.";
-    }
     if (!canWhitelist(interaction.member, interaction.guildId)) {
       return "❌ You need the configured whitelist role or Administrator permission.";
     }
@@ -904,12 +900,9 @@ const createExtras = function createExtras(ctx) {
         const targetType = targetUser ? "user" : "role";
         const targetId = targetUser ? targetUser.id : targetRole.id;
 
-        // Refresh website scripts for this Discord server's owner, then intersect them
-        // with panels stored under THIS guild ID. This keeps the server-owner rule and
-        // prevents scripts/panels from other servers from appearing in this picker.
-        const serverOwnerId = String(interaction.guild.ownerId);
-        const ownerScripts = await getScriptsByOwner(serverOwnerId, { bypassCache: true });
-        const ownerScriptsById = new Map(ownerScripts.map(script => [String(script.id), script]));
+        // A script is eligible when it has a live website record and a panel
+        // explicitly configured in this guild. The uploader may be the host or
+        // another account; normal whitelist-role/admin checks still apply.
         const guildConfig = readConfig()[interaction.guildId] || {};
         const currentGuildScriptIds = new Set();
         if (guildConfig.panels && typeof guildConfig.panels === "object") {
@@ -921,7 +914,7 @@ const createExtras = function createExtras(ctx) {
         for (const scriptId of currentGuildScriptIds) {
           const panel = findPanelForScript(scriptId, interaction.guildId);
           if (!panel || !panel.channelId) continue;
-          const info = ownerScriptsById.get(String(scriptId));
+          const info = await fetchScriptById(scriptId);
           if (!info) continue;
           const panelChannel = await interaction.guild.channels.fetch(String(panel.channelId)).catch(() => null);
           if (!panelChannel || String(panelChannel.guild?.id) !== String(interaction.guildId)) continue;
@@ -930,13 +923,10 @@ const createExtras = function createExtras(ctx) {
 
         if (candidates.length === 0) {
           let reason;
-          if (ownerScripts.length === 0) {
-            reason = `I couldn't find a website script uploaded by this Discord server's owner (<@${serverOwnerId}>). Log in to the website using the server owner's Discord account, upload the script there, then run /setuppanel in this server.`;
-          } else if (currentGuildScriptIds.size === 0) {
-            const names = ownerScripts.slice(0, 5).map(s => `**${String(s.name || "Unnamed script").replace(/[@`*_~|]/g, "").slice(0, 80)}**`).join(", ");
-            reason = `I found your website script${ownerScripts.length === 1 ? "" : "s"} (${names}) but no access panel is configured in this server. Run /setuppanel here as the Discord server owner, choose the script, then run /whitelist again.`;
+          if (currentGuildScriptIds.size === 0) {
+            reason = "No script access panel is configured in this server. Ask the script uploader to run /setuppanel here for the website script, then run /whitelist again.";
           } else {
-            reason = `I found ${ownerScripts.length} website script${ownerScripts.length === 1 ? "" : "s"}, but none has a working panel in this server. Re-run /setuppanel here for the uploaded script and make sure the bot can view the panel channel, then try /whitelist again.`;
+            reason = "I couldn't find a live website script for the panels configured in this server. Ask the script uploader to re-run /setuppanel and make sure the bot can view the panel channel, then try /whitelist again.";
           }
           await interaction.editReply({
             content: `❌ ${reason}`
