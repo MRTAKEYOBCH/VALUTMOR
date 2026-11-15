@@ -1244,6 +1244,9 @@ async function handleAdditionalUtilityCommand(interaction, commandName) {
 
 const commands = [
   new SlashCommandBuilder()
+    .setName("list")
+    .setDescription("Publicly show all bot commands and what they do"),
+  new SlashCommandBuilder()
     .setName("website")
     .setDescription("Get quick links to the website dashboard, redeem page, and plans"),
   new SlashCommandBuilder()
@@ -1365,7 +1368,7 @@ const commands = [
     .addSubcommand(sub => sub.setName("remove").setDescription("Revoke Premium access from a user").addUserOption(o => o.setName("user").setDescription("User to revoke Premium").setRequired(true)))
     .addSubcommand(sub => sub.setName("list").setDescription("List all Premium users"))
     .addSubcommand(sub => sub.setName("check").setDescription("Check Premium status").addUserOption(o => o.setName("user").setDescription("User to check").setRequired(true))),
-].map(c => c.toJSON());
+].map(c => c.toJSON()).concat(extras.commands);
 
 
 // ==================== ATTACH HANDLERS TO A CLIENT ====================
@@ -2298,6 +2301,27 @@ async function handleInteraction(interaction) {
     // ==================== SLASH COMMANDS ====================
     if (interaction.isChatInputCommand()) {
       const commandName = interaction.commandName;
+      if (commandName === "list") {
+        const fields = commands.map(command => {
+          const subcommands = (command.options || []).filter(option => option.type === 1).map(option => option.name);
+          const label = `/${command.name}${subcommands.length ? ` ${subcommands.join(" · ")}` : ""}`;
+          let access = "";
+          if (command.name === "keypremium") access = " · Bot owner only";
+          else if (/OWNER ONLY/i.test(command.description || "")) access = " · Owner only";
+          else if (command.default_member_permissions) access = " · Admin permission";
+          return { name: label.slice(0, 256), value: `${command.description || "No description"}${access}`.slice(0, 1024), inline: false };
+        });
+        const pageSize = 20;
+        const embeds = [];
+        for (let i = 0; i < fields.length; i += pageSize) {
+          embeds.push(new EmbedBuilder()
+            .setTitle(`All bot commands (${Math.floor(i / pageSize) + 1}/${Math.ceil(fields.length / pageSize)})`)
+            .setDescription("Available commands and any access restrictions. Some commands require the configured whitelist role or Administrator permission.")
+            .setColor(0x3B82F6)
+            .addFields(fields.slice(i, i + pageSize)));
+        }
+        return interaction.reply({ embeds, ephemeral: false }).catch(() => {});
+      }
       if (await handleAdditionalUtilityCommand(interaction, commandName)) return;
 
       if (commandName === "website") {
