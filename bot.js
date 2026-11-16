@@ -151,16 +151,19 @@ function queuePush(name, data) {
   // Never push while not hydrated — prevents wiping PostgreSQL with empty cache on boot failure
   if (!storeHydrated) {
     console.warn(`⚠️  Skip persist ${name}: store not hydrated from server yet`);
-    return Promise.resolve();
+    return Promise.resolve(false);
   }
-  storeWriteChain = storeWriteChain
-    .then(() => pushStore(name, data))
-    .catch((err) => console.error(`❌ Failed to persist ${name}:`, err.response?.data || err.message));
-  return storeWriteChain;
+  const snapshot = JSON.parse(JSON.stringify(data));
+  const write = storeWriteChain.then(() => pushStore(name, snapshot));
+  storeWriteChain = write.catch((err) => {
+    console.error(`❌ Failed to persist ${name}:`, err.response?.data || err.message);
+  });
+  return write.then(() => true, () => false);
 }
 
 function readKeys() { return Array.isArray(storeCache.keys) ? storeCache.keys : []; }
 function writeKeys(data) {
+  const previous = storeCache.keys;
   const keys = Array.isArray(data) ? data.map((k) => ({
     ...k,
     key: String(k.key || "").toLowerCase().trim(),
@@ -168,15 +171,26 @@ function writeKeys(data) {
     userId: k.userId != null ? String(k.userId) : k.userId,
   })) : [];
   storeCache.keys = keys;
-  return queuePush("keys", keys);
+  return queuePush("keys", keys).then((saved) => {
+    if (!saved && storeCache.keys === keys) storeCache.keys = previous;
+    return saved;
+  });
+}
+async function persistKeys(data) {
+  if (!(await writeKeys(data))) throw new Error("Key records could not be saved to the website database.");
 }
 
 function readConfig() {
   return storeCache.botconfig && typeof storeCache.botconfig === "object" ? storeCache.botconfig : {};
 }
 function writeConfig(data) {
-  storeCache.botconfig = data && typeof data === "object" ? data : {};
-  return queuePush("botconfig", storeCache.botconfig);
+  const previous = storeCache.botconfig;
+  const config = data && typeof data === "object" ? data : {};
+  storeCache.botconfig = config;
+  return queuePush("botconfig", config).then((saved) => {
+    if (!saved && storeCache.botconfig === config) storeCache.botconfig = previous;
+    return saved;
+  });
 }
 
 function readBlacklist() { return Array.isArray(storeCache.blacklist) ? storeCache.blacklist : []; }
@@ -507,8 +521,9 @@ function scriptHasPanel(scriptId) {
 }
 
 /** Save / update a panel for a script in a guild */
-function savePanel(guildId, scriptId, channelId, ownerId) {
-  const cfg = readConfig();
+async function savePanel(guildId, scriptId, channelId, ownerId) {
+  const previous = readConfig();
+  const cfg = JSON.parse(JSON.stringify(previous));
   if (!cfg[guildId]) cfg[guildId] = {};
   if (!cfg[guildId].panels) cfg[guildId].panels = {};
   cfg[guildId].panels[scriptId] = {
@@ -520,7 +535,11 @@ function savePanel(guildId, scriptId, channelId, ownerId) {
   cfg[guildId].panelScriptId = String(scriptId);
   cfg[guildId].panelChannelId = String(channelId);
   cfg[guildId].panelOwnerId = String(ownerId);
-  writeConfig(cfg);
+  const persisted = await writeConfig(cfg);
+  if (!persisted) {
+    if (readConfig() === cfg) storeCache.botconfig = previous;
+    throw new Error("Panel configuration could not be saved to the website database.");
+  }
 }
 
 function describeAxiosError(err) {
@@ -750,7 +769,8 @@ const createExtras = function createExtras(ctx) {
       return `❌ **${scriptInfo.name}** has a panel channel from a different server. Run /setuppanel again in this server before using /whitelist.`;
     }
 
-    const keys = readKeys();
+    const previousKeys = readKeys();
+    const keys = previousKeys.slice();
     const expiry = days === 0 ? null : new Date(Date.now() + days * 86400000).toISOString();
     const cfgPanelGuild = readConfig()[panelInfo.guildId] || {};
     const cfgHere = readConfig()[interaction.guildId] || {};
@@ -785,7 +805,12 @@ const createExtras = function createExtras(ctx) {
         redeemedAt: new Date().toISOString(), expiry,
         createdAt: new Date().toISOString(), createdBy: interaction.user.id
       });
-      writeKeys(keys);
+      const keyWrite = writeKeys(keys);
+      const pendingKeys = readKeys();
+      if (!(await keyWrite)) {
+        if (readKeys() === pendingKeys) storeCache.keys = previousKeys;
+        return "❌ Access could not be saved to the website database. No whitelist was granted; please try again.";
+      }
 
       if (buyerRoleId) {
         try {
@@ -816,6 +841,7 @@ const createExtras = function createExtras(ctx) {
     }
     const members = allMembers.filter(m => !m.user.bot && m.roles.cache.has(String(targetId)));
     let added = 0, skipped = 0;
+    const membersToUpdateRole = [];
 
     for (const [, member] of members) {
       if (hasActive(member.id)) { skipped++; continue; }
@@ -826,11 +852,19 @@ const createExtras = function createExtras(ctx) {
         createdAt: new Date().toISOString(), createdBy: interaction.user.id
       });
       added++;
-      if (buyerRoleId) {
+      membersToUpdateRole.push(member);
+    }
+    const keyWrite = writeKeys(keys);
+    const pendingKeys = readKeys();
+    if (!(await keyWrite)) {
+      if (readKeys() === pendingKeys) storeCache.keys = previousKeys;
+      return "❌ Access could not be saved to the website database. No whitelist was granted; please try again.";
+    }
+    if (buyerRoleId) {
+      for (const member of membersToUpdateRole) {
         try { await member.roles.add(buyerRoleId); } catch {}
       }
     }
-    writeKeys(keys);
 
     const note = ` (${added} added, ${skipped} already had access; ${members.size} non-bot members checked)`;
     return formatWhitelistMessage(`<@&${targetId}>`) + note;
@@ -1479,8 +1513,14 @@ async function sendPanelEmbed(channel, title, scriptId, scriptName, ownerId, gui
     new ButtonBuilder().setCustomId(`get_stats:${scriptId}`).setLabel("Get Stats").setEmoji("📊").setStyle(ButtonStyle.Secondary)
   );
 
-  await channel.send({ embeds: [embed], components: [row1, row2, row3] });
-  savePanel(guildId, scriptId, channel.id, ownerId);
+  const panelMessage = await channel.send({ embeds: [embed], components: [row1, row2, row3] });
+  try {
+    await savePanel(guildId, scriptId, channel.id, ownerId);
+  } catch (err) {
+    await panelMessage.delete().catch(() => {});
+    throw err;
+  }
+  return panelMessage;
 }
 
 // ==================== SMALL UI HELPER ====================
@@ -1792,7 +1832,8 @@ async function handleInteraction(interaction) {
       await interaction.deferReply({ ephemeral: true }).catch(() => {});
       try {
         const keyInput = interaction.fields.getTextInputValue("input_key").toLowerCase().trim();
-        const keys = readKeys();
+        const previousKeys = readKeys();
+        const keys = previousKeys.map(key => ({ ...key }));
         const keyData = keys.find(k => k.key === keyInput);
 
         if (!keyData) return interaction.editReply({ content: "❌ Invalid key." }).catch(() => {});
@@ -1817,7 +1858,12 @@ async function handleInteraction(interaction) {
         keyData.userId = String(interaction.user.id);
         keyData.username = interaction.user.username;
         keyData.redeemedAt = new Date().toISOString();
-        writeKeys(keys);
+        const keyWrite = writeKeys(keys);
+        const pendingKeys = readKeys();
+        if (!(await keyWrite)) {
+          if (readKeys() === pendingKeys) storeCache.keys = previousKeys;
+          return interaction.editReply({ content: "❌ The key could not be saved to the website database. Please try again." }).catch(() => {});
+        }
 
         const cfg = readConfig()[interaction.guildId] || {};
         const buyerRoleId = cfg.buyerRoles && cfg.buyerRoles[keyData.scriptId]
@@ -1862,7 +1908,7 @@ async function handleInteraction(interaction) {
             headers: { ...internalHeaders, "x-owner-id": interaction.user.id }, timeout: 8000
           });
           const keys = readKeys();
-          writeKeys(keys.filter(k => k.scriptId !== scriptId));
+          await persistKeys(keys.filter(k => k.scriptId !== scriptId));
           // Clear any guild panels that pointed at this script (fixes stuck panel slots)
           const cfg = readConfig();
           let panelsCleared = 0;
@@ -2100,13 +2146,13 @@ ${sharedLoader}
           const myScripts = await getScriptsByOwner(interaction.user.id);
           const script = myScripts.find(x => String(x.id) === String(scriptId));
           if (!script) return interaction.editReply({ content: "❌ Script not found or not yours.", components: [] }).catch(() => {});
-          const keys = readKeys();
+          const keys = readKeys().map(k => ({ ...k }));
           const key = keys.find(k => String(k.userId) === String(targetUserId) && String(k.scriptId) === String(scriptId));
           if (!key) return interaction.editReply({ content: `❌ <@${targetUserId}> is not whitelisted for **${script.name}**.`, components: [] }).catch(() => {});
           key.expiry = days === 0 ? null : new Date(Date.now() + days * 86400000).toISOString();
           key.compensatedAt = new Date().toISOString();
           key.compensatedBy = interaction.user.id;
-          await writeKeys(keys);
+          await persistKeys(keys);
           return interaction.editReply({ content: `✅ Key for <@${targetUserId}> on **${script.name}** adjusted to ${days === 0 ? "lifetime" : `${days} day(s)`}.`, components: [] }).catch(() => {});
         } catch (err) {
           console.error(`❌ compensate_select failed: ${describeAxiosError(err)}`);
@@ -2150,7 +2196,7 @@ ${sharedLoader}
             blacklistedAt: new Date().toISOString()
           });
           writeBlacklist(bl);
-          writeKeys(readKeys().filter(k =>
+          await persistKeys(readKeys().filter(k =>
             !(String(k.userId) === String(targetUserId) && String(k.scriptId) === String(scriptId))
           ));
           const notice = `🚫 **<@${targetUserId}>** has been blacklisted from **${script.name}**.\nAccess to this script only has been revoked.`;
@@ -2290,7 +2336,7 @@ ${sharedLoader}
           const myScripts = await getScriptsByOwner(adminId);
           const owned = myScripts.find(s => s.id === scriptId);
           if (!owned) return interaction.editReply({ content: "❌ This script is not yours." }).catch(() => {});
-          const keys = readKeys();
+          const keys = readKeys().slice();
           const generated = [];
           const expiry = days === 0 ? null : new Date(Date.now() + days * 86400000).toISOString();
           for (let i = 0; i < amount; i++) {
@@ -2298,7 +2344,7 @@ ${sharedLoader}
             keys.push({ key, hwid: null, userId: null, username: null, scriptId, redeemedAt: null, expiry, createdAt: new Date().toISOString(), createdBy: adminId });
             generated.push(key);
           }
-          await writeKeys(keys);
+          await persistKeys(keys);
           const file = new AttachmentBuilder(Buffer.from(generated.join("\n") + "\n", "utf8"), { name: `the-lab-${amount}-keys.txt` });
           return interaction.editReply({ content: `✅ **${amount} key(s)** generated for **${owned.name}**. Your TXT file is attached below.`, files: [file] }).catch(() => {});
         } catch (err) {
@@ -2338,7 +2384,7 @@ ${sharedLoader}
             return interaction.editReply({ content: `❌ The panel for **${script.name}** is missing from this server. Run \/setuppanel again.`, components: [] }).catch(() => {});
           }
 
-          const existingKeys = readKeys();
+          const existingKeys = readKeys().slice();
           const knownKeys = new Set(existingKeys.map(k => String(k.key || "").toLowerCase()));
           const expiry = days === 0 ? null : new Date(Date.now() + days * 86400000).toISOString();
           const generated = [];
@@ -2361,7 +2407,7 @@ ${sharedLoader}
             });
             generated.push(key);
           }
-          await writeKeys(existingKeys);
+          await persistKeys(existingKeys);
 
           const durationLabel = days === 0 ? "Lifetime" : `${days} day(s)`;
           return publishKeyDrop(interaction, {
@@ -2390,7 +2436,7 @@ ${sharedLoader}
           const owned = myScripts.find(s => s.id === scriptId);
           if (!owned) return interaction.editReply({ content: "❌ This script is not yours." }).catch(() => {});
 
-          const keys = readKeys();
+          const keys = readKeys().slice();
           const generated = [];
           const expiry = days === 0 ? null : new Date(Date.now() + days * 86400000).toISOString();
 
@@ -2403,7 +2449,7 @@ ${sharedLoader}
             });
             generated.push(key);
           }
-          writeKeys(keys);
+          await persistKeys(keys);
 
           const keyList = generated.map(k => `\`${k}\``).join("\n");
           return interaction.editReply({
@@ -2840,13 +2886,13 @@ ${sharedLoader}
           if (myScripts.length === 0) return interaction.editReply({ content: "❌ You don't have any scripts yet." }).catch(() => {});
           if (myScripts.length === 1) {
             const script = myScripts[0];
-            const keys = readKeys();
+            const keys = readKeys().map(k => ({ ...k }));
             const key = keys.find(k => String(k.userId) === String(targetUser.id) && String(k.scriptId) === String(script.id));
             if (!key) return interaction.editReply({ content: `❌ <@${targetUser.id}> is not whitelisted for **${script.name}**.` }).catch(() => {});
             key.expiry = days === 0 ? null : new Date(Date.now() + days * 86400000).toISOString();
             key.compensatedAt = new Date().toISOString();
             key.compensatedBy = interaction.user.id;
-            await writeKeys(keys);
+            await persistKeys(keys);
             return interaction.editReply({ content: `✅ Key for <@${targetUser.id}> on **${script.name}** adjusted to ${days === 0 ? "lifetime" : `${days} day(s)`}.` }).catch(() => {});
           }
           const select = new StringSelectMenuBuilder()
@@ -3373,7 +3419,7 @@ ${sharedLoader}
             });
             writeBlacklist(bl);
             // Revoke keys only for this script
-            writeKeys(readKeys().filter(k =>
+            await persistKeys(readKeys().filter(k =>
               !(String(k.userId) === String(targetUser.id) && String(k.scriptId) === String(scriptId))
             ));
             return `🚫 **<@${targetUser.id}>** has been blacklisted from **${scriptName}**.\nAccess to this script only has been revoked.`;
@@ -3575,7 +3621,7 @@ ${sharedLoader}
           if (myScripts.length === 0) return interaction.editReply({ content: "❌ You don't have any scripts yet." }).catch(() => {});
           if (myScripts.length === 1) {
             const scriptId = myScripts[0].id;
-            const keys = readKeys();
+            const keys = readKeys().slice();
             const generated = [];
             const expiry = days === 0 ? null : new Date(Date.now() + days * 86400000).toISOString();
             for (let i = 0; i < amount; i++) {
@@ -3583,7 +3629,7 @@ ${sharedLoader}
               keys.push({ key, hwid: null, userId: null, username: null, scriptId, redeemedAt: null, expiry, createdAt: new Date().toISOString(), createdBy: interaction.user.id });
               generated.push(key);
             }
-            await writeKeys(keys);
+            await persistKeys(keys);
             const file = new AttachmentBuilder(Buffer.from(generated.join("\n") + "\n", "utf8"), { name: `the-lab-${amount}-keys.txt` });
             return interaction.editReply({ content: `✅ **${amount} key(s)** generated for **${myScripts[0].name}**. Your TXT file is attached below.`, files: [file] }).catch(() => {});
           }
@@ -3612,7 +3658,7 @@ ${sharedLoader}
 
           if (myScripts.length === 1) {
             const scriptId = myScripts[0].id;
-            const keys = readKeys();
+            const keys = readKeys().slice();
             const generated = [];
             const expiry = days === 0 ? null : new Date(Date.now() + days * 86400000).toISOString();
             for (let i = 0; i < amount; i++) {
@@ -3620,7 +3666,7 @@ ${sharedLoader}
               keys.push({ key, hwid: null, userId: null, username: null, scriptId, redeemedAt: null, expiry, createdAt: new Date().toISOString(), createdBy: interaction.user.id });
               generated.push(key);
             }
-            writeKeys(keys);
+            await persistKeys(keys);
             return interaction.editReply({
               content: `✅ **${amount} key(s)** generated for **${myScripts[0].name}**!\n\n${generated.map(k => `\`${k}\``).join("\n")}`
             }).catch(() => {});
@@ -3656,11 +3702,11 @@ ${sharedLoader}
             const newKeys = keys.filter(k => k.key !== key.toLowerCase().trim());
             removed = keys.length - newKeys.length;
             if (removed === 0) return interaction.editReply({ content: "❌ Key not found." }).catch(() => {});
-            writeKeys(newKeys);
+            await persistKeys(newKeys);
           } else {
             const newKeys = keys.filter(k => String(k.userId) !== String(targetUser.id));
             removed = keys.length - newKeys.length;
-            writeKeys(newKeys);
+            await persistKeys(newKeys);
           }
 
           return interaction.editReply({ content: `✅ Successfully revoked ${removed} key(s)!` }).catch(() => {});
@@ -3712,7 +3758,7 @@ ${sharedLoader}
 
           if (matchingKeys === 0) return interaction.editReply({ content: `❌ No keys were found for ${targetLabel}.` }).catch(() => {});
           if (resetCount === 0) return interaction.editReply({ content: `ℹ️ No HWIDs are currently registered for ${targetLabel}.` }).catch(() => {});
-          await writeKeys(updatedKeys);
+          await persistKeys(updatedKeys);
           return interaction.editReply({ content: `✅ HWID reset for ${targetLabel}! (${resetCount} key(s), ${targetIds.size} member(s) checked)` }).catch(() => {});
         } catch (err) {
           console.error("resethwid failed:", err);
@@ -3814,12 +3860,11 @@ process.on("unhandledRejection", (error) => {
 // ==================== START ALL BOTS ====================
 async function startAllBots() {
   console.log(`🚀 Starting ${BOTS.length} bot(s)...`);
-  console.log(`📦 Loading shared data from server (PostgreSQL) in the background...`);
-  // Do not block Discord login on API/database hydration. The bot can still register
-  // itself and receive commands while the shared store is being loaded.
-  const storeLoad = initStoreFromServer().catch((err) => {
-    console.error("❌ Initial store load failed:", err.message || err);
-  });
+  console.log(`📦 Loading shared data from server (PostgreSQL) before login...`);
+  await initStoreFromServer();
+  if (!storeHydrated) {
+    throw new Error("Shared data could not be loaded; refusing to start before the database is ready.");
+  }
   // Soft refresh cache periodically (does not wipe — only replaces after successful pull)
   setInterval(async () => {
     if (!storeHydrated) {
@@ -3862,4 +3907,7 @@ async function startAllBots() {
 }
 
 // Note: interactionCreate is still attached later; we will fix that next.
-startAllBots();
+startAllBots().catch((err) => {
+  console.error("❌ Fatal bot startup error:", err.message || err);
+  process.exitCode = 1;
+});
