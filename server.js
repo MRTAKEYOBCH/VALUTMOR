@@ -2455,12 +2455,13 @@ ${FONTS}
     ${link("/", "Control room", "home")}
     ${link("/#features", "Capabilities", "features")}
     ${link("/pricing", "Plans", "pricing")}
-    ${link("/updates", "Updates", "updates")}
+    ${link("/updates", "LABMOUR Updates", "updates")}
     ${link("/redeem", "Access key", "redeem")}
     ${link("/dashboard", "Workspace", "dashboard")}
     ${user ? link("/profile", "Profile", "profile") : ""}
     ${link("/obf", "Protection lab", "obf")}
     ${isAdminUser ? link("/admin/sources", "🕵️ Player Source", "sources") : ""}
+    ${isAdminUser ? link("/admin/servers", "🤖 Bot Servers", "servers") : ""}
     ${isAdminUser ? link("/admin/dashboard", "🛡️ Admin", "admin") : ""}
     <a href="${DISCORD_INVITE}" target="_blank" rel="noopener">Discord</a>
   </nav>
@@ -2469,7 +2470,7 @@ ${FONTS}
 ${workspace ? `<div class="workspace-shell">${workspaceSidebar(active)}<div class="workspace-main">${body}</div></div>${workspaceDock(active)}` : body}
 ${bare ? "" : `<footer class="foot"><div class="wrap foot-in">
   <span>LABMOUR — Lua whitelisting</span>
-  <nav><a href="/pricing">Pricing</a><a href="/updates">Updates</a><a href="/redeem">Redeem</a><a href="${BOT_INVITE}" target="_blank" rel="noopener">Invite bot</a><a href="${DISCORD_INVITE}" target="_blank" rel="noopener">Support</a></nav>
+  <nav><a href="/pricing">Pricing</a><a href="/updates">LABMOUR Updates</a><a href="/redeem">Redeem</a><a href="${BOT_INVITE}" target="_blank" rel="noopener">Invite bot</a><a href="${DISCORD_INVITE}" target="_blank" rel="noopener">Support</a></nav>
 </div></footer>`}
 <script>${SHARED_JS}${script || ""}</script>
 </body>
@@ -4194,7 +4195,7 @@ app.get("/updates", (req, res) => {
       version: "1.3.3",
       label: "PREVIOUS UPDATE · @everyone",
       items: [
-        "New engine: XLABMOUR — our strongest VM yet, with opcode numbers mixed per build and layered byte keys. Premium and Ultra only; Free sees it locked and cannot use it, even through the API.",
+        "New engine: XKingmor — our strongest VM yet, with opcode numbers mixed per build and layered byte keys. Premium and Ultra only; Free sees it locked and cannot use it, even through the API.",
         "V11/V12 FPS drop fixed — heavy scripts went from about 12 seconds to about 1.2 seconds.",
         "New Style UI, fully in English, back to the purple, white, and black theme.",
         "Engine picker now lives inside Protect as well, with Macro selection next to the Obfuscator tab.",
@@ -4212,7 +4213,7 @@ app.get("/updates", (req, res) => {
 <main class="wrap">
   <section class="page-head">
     <div class="badge free" style="margin-bottom:14px">LABMOUR · RELEASE NOTES</div>
-    <h1>Product <em>updates</em></h1>
+    <h1>LABMOUR <em>updates</em></h1>
     <p>Release highlights for LABMOUR 1.4.3 and 1.3.3.</p>
   </section>
   <section style="padding:22px 0 72px">
@@ -4226,7 +4227,7 @@ app.get("/updates", (req, res) => {
       </article>`).join("")}
   </section>
 </main>`;
-  res.send(page({ req, title: "LABMOUR Updates | LABMOUR", active: "updates", body }));
+  res.send(page({ req, title: "LABMOUR Updates", active: "updates", body }));
 });
 
 app.get("/pricing", (req, res) => {
@@ -4634,7 +4635,7 @@ async function runObf(){
     b.disabled=false; b.textContent='Obfuscate & download';
   }
 }
-`
+`,
     workspace: true,
   }));
 });
@@ -5207,6 +5208,76 @@ app.post("/admin/premium-keys/create", isAdmin, (req, res) => {
   return res.json({ success: true, keys: created, plan, lifetime: isLifetime, durationMs: isLifetime ? null : durationMs });
 });
 
+// ==================== OWNER BOT SERVERS ====================
+function formatServerTime(iso) {
+  if (!iso) return "never";
+  const d = new Date(iso);
+  return isNaN(d.getTime()) ? "never" : d.toISOString().replace("T", " ").slice(0, 16) + " UTC";
+}
+
+app.get("/admin/servers", isAdmin, (req, res) => {
+  const stats = readBotStats();
+  const catalog = getBotCatalog();
+  const known = new Set(catalog.map((b) => b.id));
+  // Include any bot ids that reported in but are not in the catalog
+  const extra = Object.keys(stats).filter((id) => !known.has(id)).map((id) => ({
+    id, name: (stats[id] && stats[id].botName) || `Bot ${id}`, tag: "", clientId: (stats[id] && stats[id].clientId) || "",
+  }));
+  const bots = catalog.filter((b) => b.full || stats[b.id]).concat(extra);
+
+  const uniqueGuilds = new Map();
+  for (const entry of Object.values(stats)) {
+    if (!entry || !Array.isArray(entry.guilds)) continue;
+    for (const g of entry.guilds) if (g && g.id) uniqueGuilds.set(String(g.id), g);
+  }
+
+  const cards = bots.map((bot) => {
+    const entry = stats[bot.id];
+    const guilds = entry && Array.isArray(entry.guilds) ? entry.guilds.slice().sort((a, b) => (b.memberCount || 0) - (a.memberCount || 0)) : [];
+    const count = entry && typeof entry.guildCount === "number" ? entry.guildCount : guilds.length;
+    const rows = guilds.length
+      ? guilds.map((g) => `<div class="srv-row"><div><b>${escapeHtml(g.name || "Unknown server")}</b><span class="mono">${escapeHtml(g.id)}</span></div><span>${Number(g.memberCount || 0).toLocaleString("en-US")} members</span></div>`).join("")
+      : `<p class="panel-copy" style="margin:14px 0 0">${entry ? "This bot is not in any servers." : "No data yet. This bot has not reported its servers."}</p>`;
+    return `<article class="workspace-panel bot-card" style="margin-top:18px">
+      <div class="panel-kicker">BOT ${escapeHtml(bot.id)}${bot.tag ? " · " + escapeHtml(bot.tag) : ""}</div>
+      <h2>${escapeHtml(bot.name)}</h2>
+      <div class="kv"><div><span>Servers</span><b>${count}</b></div><div><span>Last reported</span><b>${escapeHtml(formatServerTime(entry && entry.updatedAt))}</b></div></div>
+      <div class="srv-list">${rows}</div>
+    </article>`;
+  }).join("");
+
+  const body = `<main class="wrap" style="padding-bottom:60px">
+    <div class="workspace-panel page-head">
+      <div class="panel-kicker">OWNER TOOL / BOT SERVERS</div>
+      <h1>Bot servers</h1>
+      <p>See which Discord servers each LABMOUR bot is in. This area is restricted to owner accounts.</p>
+    </div>
+    <style>
+      .srv-list{margin-top:16px;border:1px solid var(--line);border-radius:14px;overflow:hidden}
+      .srv-list:empty{display:none}
+      .srv-row{display:flex;justify-content:space-between;align-items:center;gap:12px;padding:12px 15px;font-size:13px;border-bottom:1px solid var(--line)}
+      .srv-row:last-child{border-bottom:none}
+      .srv-row div{display:flex;flex-direction:column;gap:3px;min-width:0}
+      .srv-row div b{overflow-wrap:anywhere}
+      .srv-row span{color:var(--mute);font-size:12px}
+    </style>
+    <section class="workspace-panel" style="margin-top:18px">
+      <div class="kv" style="margin-top:0"><div><span>Bots reporting</span><b>${Object.keys(stats).length}</b></div><div><span>Unique servers (all bots)</span><b>${uniqueGuilds.size}</b></div></div>
+      <label class="l" style="margin-top:16px">Search servers<input id="srvSearch" type="search" placeholder="Server name or ID"></label>
+    </section>
+    ${cards || '<div class="workspace-panel" style="margin-top:18px"><p class="panel-copy">No bots have reported yet.</p></div>'}
+  </main>`;
+  const script = `
+document.getElementById('srvSearch').addEventListener('input',function(e){
+  var q=e.target.value.toLowerCase().trim();
+  document.querySelectorAll('.srv-row').forEach(function(row){
+    row.style.display=(!q||row.textContent.toLowerCase().includes(q))?'':'none';
+  });
+});
+`;
+  res.send(page({ req, title: "THE LAB — Bot Servers", active: "servers", body, script }));
+});
+
 // ==================== ADMIN PAGE ====================
 
 app.get("/admin/dashboard", isAdmin, (req, res) => {
@@ -5223,6 +5294,7 @@ app.get("/admin/dashboard", isAdmin, (req, res) => {
     ["Premium users", Object.keys(premium).filter((id) => isPremium(id)).length],
     ["Premium keys (unused)", pkeys.filter((k) => !k.redeemedBy).length],
     ["Premium keys (redeemed)", pkeys.filter((k) => k.redeemedBy).length],
+    ["Discord servers (all bots)", readJSON(GUILDS_FILE, []).length],
   ];
   const body = `<main class="wrap center"><div class="card" style="width:min(560px,100%)">
     <h1>Admin overview</h1>
@@ -5230,6 +5302,7 @@ app.get("/admin/dashboard", isAdmin, (req, res) => {
     <div class="stack">
       <a class="btn btn-gold btn-block" href="/admin/premium-keys">🔑 Premium Keys</a>
       <a class="btn btn-ghost btn-block" href="/admin/sources">🕵️ Player Source</a>
+      <a class="btn btn-ghost btn-block" href="/admin/servers">🤖 Bot Servers</a>
       <a class="btn btn-ghost btn-block" href="/dashboard">Back to dashboard</a>
     </div>
   </div></main>`;
