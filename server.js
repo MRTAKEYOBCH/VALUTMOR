@@ -22,8 +22,7 @@ const HWID_COOLDOWN_FILE = path.join(DATA_DIR, "hwid_cooldowns.json");
 
 const PUBLIC_DIR = path.join(__dirname, "public");
 
-const ADMIN_USER_ID = "1493704991393845338";
-const ADMIN_USER_IDS = new Set([ADMIN_USER_ID, "1506377243553697927"]);
+const ADMIN_USER_IDS = new Set(String(process.env.ADMIN_USER_IDS || process.env.ADMIN_USER_ID || "").split(",").map(id => id.trim()).filter(Boolean));
 function isAdminId(id) { return ADMIN_USER_IDS.has(String(id)); }
 const DISCORD_INVITE = "https://discord.gg/jGsVEZRAXt";
 const DEFAULT_BOT_PERMS = "277293878288";
@@ -42,17 +41,17 @@ const BOT_INVITE_2 = process.env.BOT_INVITE_2 || botInviteUrl(BOT_2_CLIENT_ID);
 const BOT_INVITE_3 = process.env.BOT_INVITE_3 || botInviteUrl(BOT_3_CLIENT_ID);
 const BOT_INVITE_4 = process.env.BOT_INVITE_4 || botInviteUrl(BOT_4_CLIENT_ID);
 
-const BOT_1_NAME = process.env.BOT_1_NAME || "THE LAB";
-const BOT_1_TAG = process.env.BOT_1_TAG || "THE LAB#0001";
+const BOT_1_NAME = process.env.BOT_1_NAME || "LABMOUR";
+const BOT_1_TAG = process.env.BOT_1_TAG || "LABMOUR#0001";
 const BOT_1_AVATAR = process.env.BOT_1_AVATAR || "/labmour-icon-192.png";
-const BOT_2_NAME = process.env.BOT_2_NAME || "THE LAB Bot 2";
-const BOT_2_TAG = process.env.BOT_2_TAG || "THE LAB#0002";
+const BOT_2_NAME = process.env.BOT_2_NAME || "LABMOUR Bot 2";
+const BOT_2_TAG = process.env.BOT_2_TAG || "LABMOUR#0002";
 const BOT_2_AVATAR = process.env.BOT_2_AVATAR || "/labmour-icon-192.png";
-const BOT_3_NAME = process.env.BOT_3_NAME || "THE LAB Bot 3";
-const BOT_3_TAG = process.env.BOT_3_TAG || "THE LAB#0003";
+const BOT_3_NAME = process.env.BOT_3_NAME || "LABMOUR Bot 3";
+const BOT_3_TAG = process.env.BOT_3_TAG || "LABMOUR#0003";
 const BOT_3_AVATAR = process.env.BOT_3_AVATAR || "/labmour-icon-192.png";
-const BOT_4_NAME = process.env.BOT_4_NAME || "THE LAB Bot 4";
-const BOT_4_TAG = process.env.BOT_4_TAG || "THE LAB#0004";
+const BOT_4_NAME = process.env.BOT_4_NAME || "LABMOUR Bot 4";
+const BOT_4_TAG = process.env.BOT_4_TAG || "LABMOUR#0004";
 const BOT_4_AVATAR = process.env.BOT_4_AVATAR || "/labmour-icon-192.png";
 
 const BOT_STATS_FILE = path.join(DATA_DIR, "bot_stats.json");
@@ -1029,14 +1028,19 @@ function scrambleBuffer(buf, key, seed) {
 // ==================== OBF MODES (menu /obf only) ====================
 // Deliver-path still uses obfuscateLua() only. These modes are for standalone tool.
 const OBF_MODES = {
+  lubmour: {
+    id: "lubmour",
+    name: "LUBMOUR OBF",
+    desc: "Balanced: up to 2 randomized loader passes; Fortress: up to 3. Extra passes stop at 2 MiB intermediate or 12 MiB final output. Requires loadstring/load; larger output and slower startup are expected.",
+  },
   kingmor: {
     id: "kingmor",
-    name: "LABMOUR Obf",
-    desc: "Default — custom VM + multi-layer encrypt (strongest menu option)",
+    name: "LABMOUR Base · one pass",
+    desc: "Existing single-pass randomized loader and layered byte transform; requires loadstring/load in the target runtime.",
   },
   light: {
     id: "light",
-    name: "Light",
+    name: "Light · max compatibility",
     desc: "Minimal XOR + base64 — max compatibility, Lua 5.1 / Luau / all executors",
   },
   luau51: {
@@ -1046,8 +1050,18 @@ const OBF_MODES = {
   },
   strong: {
     id: "strong",
-    name: "Strong",
-    desc: "LABMOUR Obf + extra decoy padding (larger file, harder static skim)",
+    name: "Strong · legacy two-pass",
+    desc: "Existing two-pass wrapper for smaller payloads; large payloads fall back to one pass.",
+  },
+  arithmetic: {
+    id: "arithmetic",
+    name: "Arithmetic Stream",
+    desc: "Single-stream reversible affine byte mapping with Base64; portable Lua 5.1 and compact output.",
+  },
+  segmented: {
+    id: "segmented",
+    name: "Segment Shuffle",
+    desc: "Independent per-chunk arithmetic mapping with randomized block order; portable Lua 5.1, larger wrapper.",
   },
 };
 
@@ -1226,18 +1240,164 @@ ${v.r}()
 `;
 }
 
-function obfuscateByMode(source, mode) {
-  const m = String(mode || "kingmor").toLowerCase().trim();
+function randomObfLuaIdentifier() {
+  const letters = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ";
+  const bytes = crypto.randomBytes(11);
+  let name = "_";
+  for (const byte of bytes) name += letters[byte % letters.length];
+  return name;
+}
+
+function makeLuaBase64Decoder(name) {
+  return `local function ${name}(data)
+  local alphabet="ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/"
+  local map={} for i=1,#alphabet do map[alphabet:sub(i,i)]=i-1 end
+  data=(tostring(data or "")):gsub("[^A-Za-z0-9%+/=]","")
+  local out,value,bits={},0,0
+  for i=1,#data do
+    local char=data:sub(i,i)
+    if char=="=" then break end
+    local digit=map[char]
+    if digit then
+      value=value*64+digit; bits=bits+6
+      if bits>=8 then
+        bits=bits-8
+        local divisor=2^bits
+        out[#out+1]=string.char(math.floor(value/divisor)%256)
+        value=value%divisor
+      end
+    end
+  end
+  return table.concat(out)
+end`;
+}
+
+function affineEncodeBytes(input, key, step) {
+  const output = Buffer.allocUnsafe(input.length);
+  for (let i = 0; i < input.length; i++) output[i] = (input[i] * 197 + key + i * step) % 256;
+  return output;
+}
+
+function obfuscateLuaArithmeticStream(plainSource) {
+  const source = String(plainSource || "");
+  if (!source.trim()) return source;
+  const input = Buffer.from(source, "utf8");
+  const key = crypto.randomInt(0, 256);
+  const step = crypto.randomInt(1, 256);
+  const encoded = affineEncodeBytes(input, key, step).toString("base64");
+  const pieceSize = 3000;
+  const parts = [];
+  for (let i = 0; i < encoded.length; i += pieceSize) parts.push(encoded.slice(i, i + pieceSize));
+  const partsLua = parts.map((part, index) => `[${index + 1}]=[=[${part}]=]`).join(",");
+  const [keyName, stepName, partsName, decodeName, rawName, outputName, indexName, byteName, loadName, fnName] =
+    Array.from({ length: 10 }, randomObfLuaIdentifier);
+
+  return `-- Generated by LABMOUR https://discord.gg/jGsVEZRAXt
+-- Mode: Arithmetic Stream (portable Lua 5.1)
+local ${keyName}=${key}
+local ${stepName}=${step}
+local ${partsName}={${partsLua}}
+${makeLuaBase64Decoder(decodeName)}
+local ${rawName}=${decodeName}(table.concat(${partsName}))
+local ${outputName}={}
+for ${indexName}=1,#${rawName} do
+  local ${byteName}=string.byte(${rawName},${indexName})
+  ${outputName}[${indexName}]=string.char(((${byteName}-${keyName}-(((${indexName}-1)*${stepName})%256))*13)%256)
+end
+local ${loadName}=loadstring or load
+local ${fnName}=${loadName}(table.concat(${outputName}))
+if ${fnName} then pcall(${fnName}) end
+`;
+}
+
+function obfuscateLuaSegmentShuffle(plainSource) {
+  const source = String(plainSource || "");
+  if (!source.trim()) return source;
+  const input = Buffer.from(source, "utf8");
+  const chunkSize = 4096;
+  const chunks = [];
+  for (let offset = 0, position = 1; offset < input.length; offset += chunkSize, position++) {
+    const piece = input.subarray(offset, Math.min(offset + chunkSize, input.length));
+    const key = crypto.randomInt(0, 256);
+    const step = crypto.randomInt(1, 256);
+    chunks.push({
+      position,
+      key,
+      step,
+      data: affineEncodeBytes(piece, key, step).toString("base64"),
+    });
+  }
+  for (let i = chunks.length - 1; i > 0; i--) {
+    const j = crypto.randomInt(i + 1);
+    [chunks[i], chunks[j]] = [chunks[j], chunks[i]];
+  }
+  const chunksLua = chunks
+    .map((chunk) => `{${chunk.position},${chunk.key},${chunk.step},[=[${chunk.data}]=]}`)
+    .join(",");
+  const [chunksName, decodeName, outputName, indexName, entryName, rawName, plainName, byteName, innerIndexName, loadName, fnName] =
+    Array.from({ length: 11 }, randomObfLuaIdentifier);
+
+  return `-- Generated by LABMOUR https://discord.gg/jGsVEZRAXt
+-- Mode: Segment Shuffle (portable Lua 5.1)
+local ${chunksName}={${chunksLua}}
+${makeLuaBase64Decoder(decodeName)}
+local ${outputName}={}
+for ${indexName}=1,#${chunksName} do
+  local ${entryName}=${chunksName}[${indexName}]
+  local ${rawName}=${decodeName}(${entryName}[4])
+  local ${plainName}={}
+  for ${innerIndexName}=1,#${rawName} do
+    local ${byteName}=string.byte(${rawName},${innerIndexName})
+    ${plainName}[${innerIndexName}]=string.char(((${byteName}-${entryName}[2]-(((${innerIndexName}-1)*${entryName}[3])%256))*13)%256)
+  end
+  ${outputName}[${entryName}[1]]=table.concat(${plainName})
+end
+local ${loadName}=loadstring or load
+local ${fnName}=${loadName}(table.concat(${outputName}))
+if ${fnName} then pcall(${fnName}) end
+  `;
+}
+
+function obfuscateLuaLubmour(plainSource, settings = {}) {
+  const source = String(plainSource || "");
+  if (!source.trim()) return source;
+
+  const profile = String(settings.profile || "balanced").toLowerCase();
+  const maxPasses = profile === "fortress" ? 3 : 2;
+  const maxIntermediateBytes = 2 * 1024 * 1024;
+  const maxFinalBytes = 12 * 1024 * 1024;
+  let output = obfuscateLua(source);
+  let outputBytes = Buffer.byteLength(output, "utf8");
+
+  // Preserve a valid single-pass result for large inputs. Only add another
+  // loader when both the intermediate and generated output stay within caps.
+  if (outputBytes > maxFinalBytes) return output;
+  for (let pass = 1; pass < maxPasses; pass++) {
+    if (outputBytes > maxIntermediateBytes) break;
+    const nextOutput = obfuscateLua(output);
+    const nextBytes = Buffer.byteLength(nextOutput, "utf8");
+    if (nextBytes > maxFinalBytes) break;
+    output = nextOutput;
+    outputBytes = nextBytes;
+  }
+  return output;
+}
+
+function obfuscateByMode(source, mode, settings = {}) {
+  const m = String(mode || "lubmour").toLowerCase().trim();
+  if (m === "lubmour") return obfuscateLuaLubmour(source, settings);
   if (m === "light") return obfuscateLuaLight(source);
   if (m === "luau51" || m === "luau" || m === "lua51" || m === "5.1") return obfuscateLuaLuau51(source);
+  if (m === "arithmetic") return obfuscateLuaArithmeticStream(source);
+  if (m === "segmented") return obfuscateLuaSegmentShuffle(source);
   if (m === "strong") {
     // Fortress wraps the generated VM once more for smaller standalone payloads.
     // Large scripts stay on the proven single-pass path to avoid runaway output size.
     const first = obfuscateLua(source);
     return Buffer.byteLength(first, "utf8") <= 320 * 1024 ? obfuscateLua(first) : first;
   }
-  // default: LABMOUR Obf
-  return obfuscateLua(source);
+  // Default to the named multi-pass engine; legacy IDs remain available above.
+  return obfuscateLuaLubmour(source, settings);
 }
 
 const PROTECTION_PROFILES = {
@@ -1251,15 +1411,15 @@ const PROTECTION_PROFILES = {
   balanced: {
     id: "balanced",
     name: "Balanced",
-    description: "THE LAB multi-layer protection with strong compatibility defaults.",
-    mode: "kingmor",
+    description: "LUBMOUR OBF with up to two randomized loader passes when size caps allow.",
+    mode: "lubmour",
     score: 84,
   },
   fortress: {
     id: "fortress",
     name: "Fortress",
-    description: "Maximum reverse-engineering cost with heavier output and stricter runtime checks.",
-    mode: "strong",
+    description: "LUBMOUR OBF with up to three randomized loader passes when size caps allow; larger scripts use fewer passes.",
+    mode: "lubmour",
     score: 94,
   },
 };
@@ -1267,9 +1427,8 @@ const PROTECTION_PROFILES = {
 function normalizeProtectionSettings(input = {}) {
   const raw = input && typeof input === "object" ? input : {};
   const profile = PROTECTION_PROFILES[String(raw.profile || "balanced").toLowerCase()] || PROTECTION_PROFILES.balanced;
-  const mode = ["kingmor", "strong", "luau51", "light"].includes(String(raw.mode || "").toLowerCase())
-    ? String(raw.mode).toLowerCase()
-    : profile.mode;
+  const requestedMode = String(raw.mode || "").toLowerCase();
+  const mode = Object.prototype.hasOwnProperty.call(OBF_MODES, requestedMode) ? requestedMode : profile.mode;
   return {
     profile: profile.id,
     mode,
@@ -2958,6 +3117,22 @@ app.post("/api/hwid/reset-self", requireInternalSecret, (req, res) => {
 
 // ==================== HWID ENDPOINTS ====================
 
+function getFreeModeStatus(botConfig, scriptId) {
+  let latest = null;
+  for (const guildConfig of Object.values(botConfig || {})) {
+    const entry = guildConfig?.freeMode?.[String(scriptId)];
+    if (entry === true) return { freeMode: true, expiresAt: null };
+    if (!entry || typeof entry !== "object") continue;
+    if (entry.expiresAt == null) return { freeMode: true, expiresAt: null };
+    const expiryMs = new Date(entry.expiresAt).getTime();
+    if (!Number.isFinite(expiryMs) || expiryMs <= Date.now()) continue;
+    if (!latest || expiryMs > new Date(latest.expiresAt).getTime()) {
+      latest = { freeMode: true, expiresAt: new Date(expiryMs).toISOString() };
+    }
+  }
+  return latest || { freeMode: false, expiresAt: null };
+}
+
 app.get("/api/hwid/check", (req, res) => {
   const { scriptId, key, hwid } = req.query;
 
@@ -2966,8 +3141,7 @@ app.get("/api/hwid/check", (req, res) => {
   }
 
   const botConfig = readBotConfig();
-  const isFreeMode = !!(botConfig[req.query.guildId]?.freeMode?.[scriptId]) ||
-    Object.values(botConfig).some(g => g?.freeMode?.[scriptId] === true);
+  const isFreeMode = getFreeModeStatus(botConfig, scriptId).freeMode;
 
   if (isFreeMode) {
     triggerWebhookAsync({ scriptId, key: null, hwid, userId: null, username: null });
@@ -3109,7 +3283,7 @@ app.get("/api/loader/:id.lua", (req, res) => {
   }
 
   const botConfig = readBotConfig();
-  const isFreeMode = Object.values(botConfig).some(g => g?.freeMode?.[scriptId] === true);
+  const isFreeMode = getFreeModeStatus(botConfig, scriptId).freeMode;
   const base = getBaseUrl(req);
 
   function kickPlayer(reason) {
@@ -3448,24 +3622,40 @@ app.post("/api/keys/sync", requireInternalSecret, async (req, res) => {
 });
 
 app.get("/api/freemode/:guildId/:scriptId", requireInternalSecret, (req, res) => {
-  const { guildId, scriptId } = req.params;
   const botConfig = readBotConfig();
-  res.json({ freeMode: botConfig[guildId]?.freeMode?.[scriptId] === true });
+  const status = getFreeModeStatus(botConfig, req.params.scriptId);
+  res.json(status);
 });
 
 app.post("/api/freemode/update", requireInternalSecret, (req, res) => {
-  const { guildId, scriptId, enabled } = req.body;
+  const { guildId, scriptId, enabled, expiresAt } = req.body;
   if (!guildId || !scriptId) return res.status(400).json({ error: "guildId and scriptId are required" });
-  const botConfig = readBotConfig();
-  if (!botConfig[guildId]) botConfig[guildId] = {};
-  if (!botConfig[guildId].freeMode) botConfig[guildId].freeMode = {};
+  if (typeof enabled !== "boolean") return res.status(400).json({ error: "enabled must be a boolean" });
+  let normalizedExpiry = null;
   if (enabled) {
-    botConfig[guildId].freeMode[scriptId] = true;
-  } else {
-    delete botConfig[guildId].freeMode[scriptId];
+    const expiryMs = typeof expiresAt === "string" ? new Date(expiresAt).getTime() : NaN;
+    const now = Date.now();
+    const maxExpiry = now + 30 * 24 * 60 * 60 * 1000 + 60 * 1000;
+    if (!Number.isFinite(expiryMs) || expiryMs <= now || expiryMs > maxExpiry) {
+      return res.status(400).json({ error: "A future expiry within 30 days is required for free mode" });
+    }
+    normalizedExpiry = new Date(expiryMs).toISOString();
+  }
+  const botConfig = readBotConfig();
+  // Free mode is shared for this script; replace any prior guild entry so there is one timer.
+  for (const guildConfig of Object.values(botConfig)) {
+    if (guildConfig?.freeMode) delete guildConfig.freeMode[String(scriptId)];
+  }
+  if (enabled) {
+    if (!botConfig[guildId]) botConfig[guildId] = {};
+    if (!botConfig[guildId].freeMode) botConfig[guildId].freeMode = {};
+    botConfig[guildId].freeMode[String(scriptId)] = {
+      expiresAt: normalizedExpiry,
+      updatedAt: new Date().toISOString()
+    };
   }
   writeBotConfig(botConfig);
-  res.json({ success: true, freeMode: enabled });
+  res.json({ success: true, freeMode: enabled, expiresAt: normalizedExpiry });
 });
 
 // ==================== ADMIN API ====================
@@ -3714,15 +3904,24 @@ app.get("/obf", requireAuth, (req, res) => {
   const limitLabel = ultra ? "∞" : String(limit);
   const leftLabel = ultra ? "∞" : String(left);
 
+  const obfEngineOptions = Object.values(OBF_MODES).map((engine) => {
+    const selected = engine.id === "lubmour" ? " selected" : "";
+    const label = engine.id === "lubmour" ? `${engine.name} (default)` : engine.name;
+    return `<option value="${escapeHtml(engine.id)}"${selected}>${escapeHtml(label)}</option>`;
+  }).join("");
+  const obfModeDescriptions = JSON.stringify(Object.fromEntries(
+    Object.values(OBF_MODES).map((engine) => [engine.id, engine.desc])
+  )).replace(/</g, "\\u003c");
+
   res.send(page({
     req,
-    title: "THE LAB • OBF Script",
+    title: "LUBMOUR OBF • Lua Protection",
     active: "obf",
     body: `
 <main class="wrap" style="padding:40px 0 60px">
-  <div class="h-row"><h2>OBF Script</h2><div class="ln"></div></div>
+  <div class="h-row"><h2>LUBMOUR OBF</h2><div class="ln"></div></div>
   <p style="color:var(--mute);margin-bottom:20px;max-width:640px">
-    Paste or upload a Lua script, obfuscate it, and download the result.
+    Paste or upload a Lua script, run LUBMOUR OBF, and download the result.
     This is a standalone tool — separate from Discord protect / panels.
   </p>
 
@@ -3741,18 +3940,16 @@ app.get("/obf", requireAuth, (req, res) => {
     <input id="obfName" placeholder="Output filename (optional) e.g. myhub_obf" value="script_obf">
     <label class="l" for="obfProfile" style="margin-top:12px">Protection profile</label>
     <select id="obfProfile" style="width:100%;padding:12px 14px;border-radius:12px;border:1px solid var(--line2);background:var(--panel);color:var(--ink);font:inherit;margin-bottom:8px">
-      <option value="balanced" selected>Balanced — strong protection, broad compatibility</option>
-      <option value="fortress">Fortress — maximum deterrence, heavier output</option>
+      <option value="balanced" selected>Balanced — LUBMOUR OBF, up to 2 passes</option>
+      <option value="fortress">Fortress — LUBMOUR OBF, up to 3 passes when size caps allow</option>
       <option value="compatibility">Compatibility — portable Luau / Lua 5.1 delivery</option>
     </select>
     <label class="l" for="obfMode" style="margin-top:12px">Engine mode</label>
     <select id="obfMode" style="width:100%;padding:12px 14px;border-radius:12px;border:1px solid var(--line2);background:var(--panel);color:var(--ink);font:inherit;margin-bottom:8px">
-      <option value="kingmor" selected>LABMOUR Obf (default)</option>
-      <option value="luau51">Luau / Lua 5.1</option>
-      <option value="light">Light (max compatibility)</option>
-      <option value="strong">Strong (LABMOUR + heavier output)</option>
+      ${obfEngineOptions}
     </select>
-    <p id="obfModeDesc" style="color:var(--mute);font-size:13px;margin:0 0 14px">Default — custom VM + multi-layer encrypt (strongest menu option)</p>
+    <p id="obfModeDesc" style="color:var(--mute);font-size:13px;margin:0 0 14px">${escapeHtml(OBF_MODES.lubmour.desc)}</p>
+    <p style="color:var(--mute2);font-size:12px;margin:-8px 0 16px">LUBMOUR OBF layers randomized loaders; extra passes trade larger output and slower startup for more analysis work. It is not full bytecode virtualization, encryption, or a guarantee against source recovery. Test in the target runtime, which must allow loadstring or load.</p>
     <div style="display:flex;gap:18px;flex-wrap:wrap;align-items:center;margin:2px 0 12px">
       <label style="display:flex;gap:8px;align-items:center;font-size:13px"><input id="runtimeIntegrity" type="checkbox" checked style="width:17px;height:17px;accent-color:var(--gold)"> Runtime integrity</label>
       <label style="display:flex;gap:8px;align-items:center;font-size:13px"><input id="antiTamper" type="checkbox" checked style="width:17px;height:17px;accent-color:var(--gold)"> Anti-tamper posture</label>
@@ -3786,12 +3983,7 @@ function readObfFile(input){
 }
 document.getElementById('obfFile').addEventListener('change',function(){ readObfFile(this); });
 
-var MODE_DESC={
-  kingmor:'Default — custom VM + multi-layer encrypt (strongest menu option)',
-  luau51:'Portable Lua 5.1 & Luau safe — no getfenv, no bit32, stable on Roblox',
-  light:'Minimal XOR + base64 — max compatibility, Lua 5.1 / Luau / all executors',
-  strong:'LABMOUR Obf + extra decoy padding (larger file, harder static skim)'
-};
+var MODE_DESC=${obfModeDescriptions};
 (function(){
   var sel=$('obfMode'); var desc=$('obfModeDesc');
   if(sel&&desc){
@@ -3800,8 +3992,11 @@ var MODE_DESC={
   var profile=$('obfProfile');
   if(profile){
     profile.addEventListener('change',function(){
-      var map={fortress:'strong',compatibility:'luau51',balanced:'kingmor'};
-      if($('obfMode')) $('obfMode').value=map[profile.value]||'kingmor';
+      var map={fortress:'lubmour',compatibility:'luau51',balanced:'lubmour'};
+      if($('obfMode')){
+        $('obfMode').value=map[profile.value]||'lubmour';
+        if(desc) desc.textContent=MODE_DESC[$('obfMode').value]||'';
+      }
     });
   }
 })();
@@ -3826,7 +4021,7 @@ async function askCopilot(){
 async function runObf(){
   var source=$('obfSource').value;
   var name=($('obfName').value||'script_obf').trim().replace(/[^a-zA-Z0-9._-]+/g,'_') || 'script_obf';
-  var mode=($('obfMode')&&$('obfMode').value)||'kingmor';
+  var mode=($('obfMode')&&$('obfMode').value)||'lubmour';
   var profile=($('obfProfile')&&$('obfProfile').value)||'balanced';
   var protection={profile:profile,mode:mode,runtimeIntegrity:!!$('runtimeIntegrity')&&$('runtimeIntegrity').checked,antiTamper:!!$('antiTamper')&&$('antiTamper').checked};
   if(!source.trim()){toast('Paste or upload a Lua script first','err');return;}
@@ -3887,7 +4082,7 @@ app.post("/api/obf", requireAuth, (req, res) => {
   });
   let out;
   try {
-    out = obfuscateByMode(source, protectionSettings.mode);
+    out = obfuscateByMode(source, protectionSettings.mode, protectionSettings);
   } catch (e) {
     console.error("standalone obf failed:", e);
     return res.status(500).json({ error: "Obfuscation failed" });
@@ -3900,13 +4095,14 @@ app.post("/api/obf", requireAuth, (req, res) => {
   const safe = String(name || "script_obf").replace(/[^a-zA-Z0-9._-]+/g, "_").slice(0, 80) || "script_obf";
   const filename = safe.endsWith(".lua") ? safe : safe + ".lua";
 
-  console.log(`🔒 OBF standalone: user ${userId} -> ${filename} (${newCount}/${limit})`);
+  console.log(`OBF standalone: user ${userId} -> ${filename} (${protectionSettings.mode}/${protectionSettings.profile}, ${newCount}/${limit})`);
 
   res.setHeader("Content-Type", "text/plain; charset=utf-8");
   res.setHeader("Content-Disposition", `attachment; filename="${filename}"`);
   res.setHeader("X-Obf-Used", String(newCount));
   res.setHeader("X-Obf-Limit", String(limit));
   res.setHeader("X-Lab-Protection-Profile", protectionSettings.profile);
+  res.setHeader("X-Lab-Obf-Mode", protectionSettings.mode);
   return res.send(out);
 });
 

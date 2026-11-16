@@ -624,6 +624,15 @@ async function postConfiguredGuildMessage(interaction, content) {
 const panelTempData = new Map();
 const buyerRoleTempData = new Map();
 const freeModeTempData = new Map();
+const FREE_MODE_DURATIONS = [
+  { label: "1 hour", ms: 60 * 60 * 1000 },
+  { label: "6 hours", ms: 6 * 60 * 60 * 1000 },
+  { label: "12 hours", ms: 12 * 60 * 60 * 1000 },
+  { label: "1 day", ms: 24 * 60 * 60 * 1000 },
+  { label: "3 days", ms: 3 * 24 * 60 * 60 * 1000 },
+  { label: "7 days", ms: 7 * 24 * 60 * 60 * 1000 },
+  { label: "30 days", ms: 30 * 24 * 60 * 60 * 1000 },
+];
 const webhookTempData = new Map();
 const cooldownTempData = new Map();
 const resetHwidUserTempData = new Map();
@@ -1124,7 +1133,7 @@ async function handleAdditionalUtilityCommand(interaction, commandName) {
         new ButtonBuilder().setLabel("Dashboard").setStyle(ButtonStyle.Link).setURL(`${CONFIG.apiBase}/dashboard`),
         new ButtonBuilder().setLabel("Redeem key").setStyle(ButtonStyle.Link).setURL(`${CONFIG.apiBase}/redeem`)
       );
-      return interaction.editReply({ content: `**Website FAQ**\n• Upload or manage a script from the dashboard.\n• The uploader runs /setuppanel in this server to create its access panel.\n• An Administrator uses /setwhitelistrole to select the whitelist-manager role.\n• That role (and Administrators) can grant access with /whitelist to a user or role.\n• Premium script owners can use /freemode to temporarily allow keyless access.\n• Use /sitehealth if the website or database seems unavailable.\n• Script source is stored by the website; a panel is needed before the bot can grant access.`, components: [row] }).catch(() => {}), true;
+      return interaction.editReply({ content: `**Website FAQ**\n• Upload or manage a script from the dashboard.\n• The uploader runs /setuppanel in this server to create its access panel.\n• An Administrator uses /setwhitelistrole to select the whitelist-manager role.\n• That role (and Administrators) can grant access with /whitelist to a user or role.\n• Premium/Ultra script owners can use /freemode to choose a 1-hour to 30-day free window and get one shared loader for everyone.\n• Free mode expires automatically; while enabled, anyone with the loader can access the script.\n• Use /sitehealth if the website or database seems unavailable.\n• Script source is stored by the website; a panel is needed before the bot can grant access.`, components: [row] }).catch(() => {}), true;
     }
 
     if (commandName === "whitelistconfig") {
@@ -1366,7 +1375,7 @@ const commands = [
     .addRoleOption(o => o.setName("role").setDescription("Role to whitelist").setRequired(false)),
   new SlashCommandBuilder()
     .setName("freemode")
-    .setDescription("Enable or disable keyless access for one of your scripts (Premium)")
+    .setDescription("Enable timed keyless access and get a shared loader (Premium/Ultra)")
     .setDMPermission(false),
   new SlashCommandBuilder()
     .setName("compensate")
@@ -1602,7 +1611,9 @@ async function handleInteraction(interaction) {
         isFreeMode = freeModeRes.data.freeMode === true;
       } catch {
         const cfg = readConfig()[interaction.guildId] || {};
-        isFreeMode = cfg.freeMode && cfg.freeMode[scriptId] === true;
+        const entry = cfg.freeMode?.[scriptId];
+        const expiryMs = entry && typeof entry === "object" && entry.expiresAt ? new Date(entry.expiresAt).getTime() : null;
+        isFreeMode = entry === true || (!!entry && (expiryMs === null || (Number.isFinite(expiryMs) && expiryMs > Date.now())));
       }
 
       if (isFreeMode) {
@@ -1881,71 +1892,153 @@ async function handleInteraction(interaction) {
         }
       }
 
-      if (interaction.customId === "freemode_select") {
-        await interaction.deferReply({ ephemeral: true }).catch(() => {});
+      if (interaction.customId === "freemode_mode_select") {
+        await interaction.deferUpdate().catch(() => {});
         try {
           if (!interaction.guild || !hasPermission(interaction.member, interaction.guildId) || !(await checkPremium(interaction.user.id))) {
-            return interaction.editReply({ content: "❌ You no longer have permission or Premium access to change free mode." }).catch(() => {});
+            return interaction.editReply({ content: "❌ You no longer have permission or Premium access to change free mode.", components: [] }).catch(() => {});
           }
-          const scriptId = interaction.values[0];
-          const tempData = freeModeTempData.get(interaction.user.id);
-          if (!tempData || tempData.guildId !== String(interaction.guildId) || Date.now() - tempData.createdAt > 10 * 60 * 1000) {
-            freeModeTempData.delete(interaction.user.id);
-            return interaction.editReply({ content: "❌ Session expired. Please run /freemode again." }).catch(() => {});
+          const mode = interaction.values[0];
+          if (!["enable", "disable"].includes(mode)) {
+            return interaction.editReply({ content: "❌ Invalid mode. Run /freemode again.", components: [] }).catch(() => {});
           }
-
-          const { mode } = tempData;
-          if (!['enable', 'disable'].includes(mode)) return interaction.editReply({ content: "❌ Invalid free-mode selection. Run /freemode again." }).catch(() => {});
           const myScripts = await getScriptsByOwner(interaction.user.id, { bypassCache: true });
-          if (!myScripts.some(script => String(script.id) === String(scriptId))) {
-            freeModeTempData.delete(interaction.user.id);
-            return interaction.editReply({ content: "❌ That script is not owned by you or is no longer available." }).catch(() => {});
+          if (myScripts.length === 0) {
+            return interaction.editReply({ content: "❌ You don't have any scripts yet.", components: [] }).catch(() => {});
           }
-          freeModeTempData.delete(interaction.user.id);
+          freeModeTempData.set(interaction.user.id, {
+            mode, guildId: String(interaction.guildId), messageId: interaction.message.id, createdAt: Date.now()
+          });
 
-          const enabled = mode === "enable";
-          await axios.post(`${CONFIG.apiBase}/api/freemode/update`,
-            { guildId: interaction.guildId, scriptId, enabled },
-            { headers: internalHeaders, timeout: 8000 }
-          );
+          if (mode === "enable") {
+            const durationSelect = new StringSelectMenuBuilder()
+              .setCustomId("freemode_duration_select")
+              .setPlaceholder("Choose how long free mode should last...")
+              .addOptions(FREE_MODE_DURATIONS.map(duration =>
+                new StringSelectMenuOptionBuilder()
+                  .setLabel(duration.label)
+                  .setDescription(`Automatically restore key access after ${duration.label.toLowerCase()}`)
+                  .setValue(String(duration.ms))
+              ));
+            return interaction.editReply({
+              content: "How long should this script be free for? Free mode will expire automatically.",
+              components: [new ActionRowBuilder().addComponents(durationSelect)]
+            }).catch(() => {});
+          }
 
-          const cfg = readConfig();
-          if (!cfg[interaction.guildId]) cfg[interaction.guildId] = {};
-          if (!cfg[interaction.guildId].freeMode) cfg[interaction.guildId].freeMode = {};
-          if (enabled) cfg[interaction.guildId].freeMode[scriptId] = true;
-          else delete cfg[interaction.guildId].freeMode[scriptId];
-          writeConfig(cfg);
-
+          const scriptSelect = new StringSelectMenuBuilder()
+            .setCustomId("freemode_script_select")
+            .setPlaceholder("Select a script to restore key access...")
+            .addOptions(scriptSelectOptions(myScripts));
           return interaction.editReply({
-            content: `✅ Free mode has been **${enabled ? "ENABLED" : "DISABLED"}**!`
+            content: "Select the script to disable free mode for:",
+            components: [new ActionRowBuilder().addComponents(scriptSelect)]
           }).catch(() => {});
         } catch (err) {
-          console.error(`❌ freemode/update failed: ${describeAxiosError(err)}`);
-          return interaction.editReply({ content: "❌ Failed to update free mode." }).catch(() => {});
+          console.error(`❌ freemode menu failed: ${describeAxiosError(err)}`);
+          return interaction.editReply({ content: "❌ Failed to open the free-mode menu.", components: [] }).catch(() => {});
         }
       }
 
-      if (interaction.customId === "freemode_mode_select") {
-        await interaction.deferReply({ ephemeral: true }).catch(() => {});
+      if (interaction.customId === "freemode_duration_select") {
+        await interaction.deferUpdate().catch(() => {});
         try {
-          if (!interaction.guild || !hasPermission(interaction.member, interaction.guildId) || !(await checkPremium(interaction.user.id))) {
-            return interaction.editReply({ content: "❌ You no longer have permission or Premium access to change free mode." }).catch(() => {});
+          const temp = freeModeTempData.get(interaction.user.id);
+          if (!interaction.guild || !temp || temp.mode !== "enable" || temp.guildId !== String(interaction.guildId) || temp.messageId !== interaction.message.id || Date.now() - temp.createdAt > 10 * 60 * 1000) {
+            freeModeTempData.delete(interaction.user.id);
+            return interaction.editReply({ content: "❌ This free-mode session expired. Run /freemode again.", components: [] }).catch(() => {});
           }
-          const mode = interaction.values[0];
-          if (!['enable', 'disable'].includes(mode)) return interaction.editReply({ content: "❌ Invalid mode. Run /freemode again." }).catch(() => {});
+          if (!hasPermission(interaction.member, interaction.guildId) || !(await checkPremium(interaction.user.id))) {
+            freeModeTempData.delete(interaction.user.id);
+            return interaction.editReply({ content: "❌ You no longer have permission or Premium access to change free mode.", components: [] }).catch(() => {});
+          }
+          const durationMs = Number(interaction.values[0]);
+          const duration = FREE_MODE_DURATIONS.find(item => item.ms === durationMs);
+          if (!duration) {
+            freeModeTempData.delete(interaction.user.id);
+            return interaction.editReply({ content: "❌ Invalid duration. Run /freemode again.", components: [] }).catch(() => {});
+          }
           const myScripts = await getScriptsByOwner(interaction.user.id, { bypassCache: true });
-          if (myScripts.length === 0) return interaction.editReply({ content: "❌ You don't have any scripts yet." }).catch(() => {});
-
-          freeModeTempData.set(interaction.user.id, { mode, guildId: String(interaction.guildId), createdAt: Date.now() });
-          const select = new StringSelectMenuBuilder()
-            .setCustomId("freemode_select").setPlaceholder("Select a script...").addOptions(scriptSelectOptions(myScripts));
-
+          if (myScripts.length === 0) {
+            freeModeTempData.delete(interaction.user.id);
+            return interaction.editReply({ content: "❌ You don't have any scripts yet.", components: [] }).catch(() => {});
+          }
+          freeModeTempData.set(interaction.user.id, {
+            ...temp, durationMs: duration.ms, durationLabel: duration.label
+          });
+          const scriptSelect = new StringSelectMenuBuilder()
+            .setCustomId("freemode_script_select")
+            .setPlaceholder("Select the script to open for free...")
+            .addOptions(scriptSelectOptions(myScripts));
           return interaction.editReply({
-            content: `Select a script to ${mode} free mode:`,
-            components: [new ActionRowBuilder().addComponents(select)]
+            content: `Free mode will last **${duration.label}**. Select the script to share with everyone:`,
+            components: [new ActionRowBuilder().addComponents(scriptSelect)]
           }).catch(() => {});
-        } catch {
-          return interaction.editReply({ content: "❌ Failed to load scripts." }).catch(() => {});
+        } catch (err) {
+          console.error(`❌ freemode duration selection failed: ${describeAxiosError(err)}`);
+          return interaction.editReply({ content: "❌ Failed to set the free-mode duration.", components: [] }).catch(() => {});
+        }
+      }
+
+      if (interaction.customId === "freemode_script_select") {
+        await interaction.deferUpdate().catch(() => {});
+        try {
+          const temp = freeModeTempData.get(interaction.user.id);
+          if (!interaction.guild || !temp || temp.guildId !== String(interaction.guildId) || temp.messageId !== interaction.message.id || Date.now() - temp.createdAt > 10 * 60 * 1000) {
+            freeModeTempData.delete(interaction.user.id);
+            return interaction.editReply({ content: "❌ This free-mode session expired. Run /freemode again.", components: [] }).catch(() => {});
+          }
+          if (!hasPermission(interaction.member, interaction.guildId) || !(await checkPremium(interaction.user.id))) {
+            freeModeTempData.delete(interaction.user.id);
+            return interaction.editReply({ content: "❌ You no longer have permission or Premium access to change free mode.", components: [] }).catch(() => {});
+          }
+          const enabled = temp.mode === "enable";
+          if (temp.mode !== "enable" && temp.mode !== "disable") {
+            freeModeTempData.delete(interaction.user.id);
+            return interaction.editReply({ content: "❌ Invalid mode. Run /freemode again.", components: [] }).catch(() => {});
+          }
+          if (enabled && !FREE_MODE_DURATIONS.some(item => item.ms === temp.durationMs)) {
+            freeModeTempData.delete(interaction.user.id);
+            return interaction.editReply({ content: "❌ Choose a valid duration. Run /freemode again.", components: [] }).catch(() => {});
+          }
+          const scriptId = interaction.values[0];
+          const myScripts = await getScriptsByOwner(interaction.user.id, { bypassCache: true });
+          const script = myScripts.find(item => String(item.id) === String(scriptId));
+          if (!script) {
+            freeModeTempData.delete(interaction.user.id);
+            return interaction.editReply({ content: "❌ That script is not owned by you or is no longer available.", components: [] }).catch(() => {});
+          }
+
+          const expiresAt = enabled ? new Date(Date.now() + temp.durationMs).toISOString() : null;
+          await axios.post(`${CONFIG.apiBase}/api/freemode/update`,
+            { guildId: interaction.guildId, scriptId: String(scriptId), enabled, expiresAt },
+            { headers: internalHeaders, timeout: 8000 }
+          );
+
+          freeModeTempData.delete(interaction.user.id);
+
+          if (!enabled) {
+            return interaction.editReply({
+              content: `✅ Free mode disabled for **${script.name}**. The key requirement is restored.`,
+              components: []
+            }).catch(() => {});
+          }
+
+          const expiresUnix = Math.floor(new Date(expiresAt).getTime() / 1000);
+          const sharedLoader = `loadstring(game:HttpGet("${CONFIG.apiBase}/api/loader/${encodeURIComponent(scriptId)}.lua"))()`;
+          return interaction.editReply({
+            content: `✅ Free mode enabled for **${script.name}** until <t:${expiresUnix}:F> (<t:${expiresUnix}:R>).
+Share this one loader with everyone; no personal key is needed:
+\`\`\`lua
+${sharedLoader}
+\`\`\``,
+            components: [],
+            allowedMentions: { parse: [] }
+          }).catch(() => {});
+        } catch (err) {
+          console.error(`❌ freemode/update failed: ${describeAxiosError(err)}`);
+          freeModeTempData.delete(interaction.user.id);
+          return interaction.editReply({ content: "❌ Failed to enable or disable free mode. Check the bot-to-website connection and try again.", components: [] }).catch(() => {});
         }
       }
 
@@ -2547,7 +2640,7 @@ async function handleInteraction(interaction) {
           new ButtonBuilder().setLabel("Plans").setStyle(ButtonStyle.Link).setURL(`${CONFIG.apiBase}/pricing`)
         );
         return interaction.reply({
-          content: `**Website and whitelist quick start**\n1. Upload/manage scripts from the dashboard.\n2. The uploader runs /setuppanel in this server.\n3. An Administrator runs /setwhitelistrole; members with that role can use /whitelist.\nWebsite: /sitehealth, /myplan, /myscripts, /scriptcount, /mypanels, /mykeys.\nPanels: /panelscripts, /panelchannel, /panelstatus, /paneloverview.\nAccess: /myaccess, /whitelist, /whitelistcheck, /whitelistactive, /whitelistcount, /whitelistmissing.\nPremium: /freemode temporarily opens one of your scripts for keyless access.\nReports: /whiteliststats, /whitelistrecent, /whitelistexpiring, /whitelistexpired, /whitelistaudit, /whitelistuserlist, /whitelistcsv.\nSettings/help: /whitelistconfig, /whitelistroleinfo, /whitelistchannelinfo, /websitefaq.`,
+          content: `**Website and whitelist quick start**\n1. Upload/manage scripts from the dashboard.\n2. The uploader runs /setuppanel in this server.\n3. An Administrator runs /setwhitelistrole; members with that role can use /whitelist.\nWebsite: /sitehealth, /myplan, /myscripts, /scriptcount, /mypanels, /mykeys.\nPanels: /panelscripts, /panelchannel, /panelstatus, /paneloverview.\nAccess: /myaccess, /whitelist, /whitelistcheck, /whitelistactive, /whitelistcount, /whitelistmissing.\nPremium: /freemode asks for a 1-hour to 30-day duration and returns one shared loader.\nReports: /whiteliststats, /whitelistrecent, /whitelistexpiring, /whitelistexpired, /whitelistaudit, /whitelistuserlist, /whitelistcsv.\nSettings/help: /whitelistconfig, /whitelistroleinfo, /whitelistchannelinfo, /websitefaq.`,
           components: [row],
           ephemeral: true
         }).catch(() => {});
@@ -2830,7 +2923,7 @@ async function handleInteraction(interaction) {
             `**Unlock Premium features:**\n` +
             `• 📜 **10 scripts** (Free: 2)\n` +
             `• 🎛️ \`/setuppanel\` — up to **10 panels** (Free: 3 · Ultra: unlimited)\n` +
-            `• 🎮 \`/freemode\` — Enable free mode on your scripts\n` +
+            `• 🎮 \`/freemode\` — Timed free access (1h–30d) + shared loader\n` +
             `• 🚫 \`/blacklistrole\` — Blacklist roles from using your scripts\n` +
             `• 🔓 \`/unblacklist role\` — Unblacklist roles\n` +
             `• ⏱️ \`/cooldownhwid\` — Set custom HWID reset cooldown (default is 1 day)\n` +
