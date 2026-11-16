@@ -658,7 +658,7 @@ async function updateGuildsList(client, botConfig = null) {
 // ==================== EXTRAS (/keypremium + /whitelist dropdown) ====================
 const createExtras = function createExtras(ctx) {
   const {
-    CONFIG, OWNER_ID, isOwnerId, internalHeaders,
+    CONFIG, isOwnerId, internalHeaders,
     readKeys, writeKeys, readConfig,
     hasPermission, getScriptsByOwner, fetchScriptById, getGuildPanelScript,
     generateKey, parseDuration, formatDuration, describeAxiosError
@@ -847,7 +847,7 @@ const createExtras = function createExtras(ctx) {
     try {
       // ---------- /keypremium ----------
       if (interaction.isChatInputCommand() && interaction.commandName === "keypremium") {
-        // Only the admin user id from server.js (OWNER_ID)
+        // Owner-only command; authorization is checked by the configured OWNER_IDS allowlist.
         if (!isOwnerId(interaction.user.id)) {
           await interaction.reply({ content: "❌ This command is restricted to the THE LAB admin only.", ephemeral: true }).catch(() => {});
           return true;
@@ -1040,7 +1040,7 @@ const createExtras = function createExtras(ctx) {
 };
 
 const extras = createExtras({
-  CONFIG, OWNER_ID, isOwnerId, internalHeaders,
+  CONFIG, isOwnerId, internalHeaders,
   readKeys, writeKeys, readConfig,
   hasPermission, getScriptsByOwner, fetchScriptById, getGuildPanelScript,
   generateKey, parseDuration, formatDuration, describeAxiosError
