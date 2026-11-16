@@ -2400,12 +2400,50 @@ body.workspace-page{background-color:#080911;background-image:radial-gradient(92
 @media(max-width:560px){.workspace-shell{width:calc(100% - 22px)}.workspace-dock{gap:2px;padding:6px}.workspace-dock .workspace-nav-link{flex-basis:72px;min-width:72px;flex-direction:column;gap:3px;font-size:10px;padding:6px 7px}.workspace-dock .workspace-nav-link svg{width:17px;height:17px}.workspace-page .nav-in{height:68px}}
 @media(max-width:600px){.profile-heading{display:block;padding:19px}.profile-key-card{display:block;padding:14px}.profile-key-actions{margin-top:13px}.profile-key-actions .btn{flex:1}}
 @media(prefers-reduced-motion:reduce){.workspace-nav-link{transition:none}}
+
+/* ===== Selectable site themes (default = Gold & Chrome) ===== */
+.theme-sel{background:var(--panel2);color:var(--ink);border:1px solid var(--line2);border-radius:10px;padding:7px 10px;font-size:12px;font-family:inherit;cursor:pointer;width:auto}
+html[data-theme="ocean"]{
+  --bg:#06101f;--bg2:#08182b;--panel:#0b2037;--panel2:#102b49;
+  --line:rgba(126,191,255,.15);--line2:rgba(126,191,255,.3);
+  --gold:#63c7ff;--amber:#a9f1ff;--chrome:#cfe8ff;--violet:#247eff;--violet2:#6d7cff;--cyan:#70e8ff;
+  --ink:#eef8ff;--mute:#8faac5;--mute2:#5f7b99;
+  --shadow-glow:0 0 68px rgba(99,199,255,.14);
+  --grad-gold:linear-gradient(135deg,#a9f1ff 0%,#63c7ff 48%,#247eff 100%);
+  --grad-mesh:radial-gradient(900px 520px at 83% -12%,rgba(36,126,255,.2),transparent 62%),radial-gradient(780px 520px at -12% 24%,rgba(109,124,255,.12),transparent 62%);
+}
+html[data-theme="violet"]{
+  --bg:#09060f;--bg2:#0f0a18;--panel:#140e20;--panel2:#1d1430;
+  --line:rgba(190,160,255,.15);--line2:rgba(190,160,255,.3);
+  --gold:#a78bfa;--amber:#c4b5fd;--chrome:#e5deff;--violet:#7c3aed;--violet2:#c4b5fd;--cyan:#d8ccff;
+  --ink:#f6f2ff;--mute:#a79fb8;--mute2:#7a7090;
+  --shadow-glow:0 0 68px rgba(167,139,250,.16);
+  --grad-gold:linear-gradient(120deg,#ede9fe 0%,#a78bfa 45%,#7c3aed 100%);
+  --grad-mesh:radial-gradient(900px 520px at 83% -12%,rgba(124,58,237,.2),transparent 62%),radial-gradient(780px 520px at -12% 24%,rgba(196,181,253,.08),transparent 62%);
+}
+html[data-theme="emerald"]{
+  --bg:#060d0a;--bg2:#0a1410;--panel:#0e1a15;--panel2:#14261f;
+  --line:rgba(130,230,190,.14);--line2:rgba(130,230,190,.28);
+  --gold:#34d399;--amber:#6ee7b7;--chrome:#d1f5e6;--violet:#059669;--violet2:#6ee7b7;--cyan:#a7f3d0;
+  --ink:#effcf6;--mute:#8fb0a2;--mute2:#5f8274;
+  --shadow-glow:0 0 68px rgba(52,211,153,.14);
+  --grad-gold:linear-gradient(120deg,#d1fae5 0%,#34d399 45%,#059669 100%);
+  --grad-mesh:radial-gradient(900px 520px at 83% -12%,rgba(5,150,105,.2),transparent 62%),radial-gradient(780px 520px at -12% 24%,rgba(167,243,208,.07),transparent 62%);
+}
+html[data-theme="ocean"] ::selection{background:rgba(99,199,255,.35)}
+html[data-theme="violet"] ::selection{background:rgba(167,139,250,.38)}
+html[data-theme="emerald"] ::selection{background:rgba(52,211,153,.34)}
+html[data-theme="ocean"] .invite-note,html[data-theme="ocean"] .bot-select{border-color:rgba(99,199,255,.2)!important;background:rgba(99,199,255,.07)!important}
+html[data-theme="violet"] .invite-note,html[data-theme="violet"] .bot-select{border-color:rgba(167,139,250,.22)!important;background:rgba(167,139,250,.08)!important}
+html[data-theme="emerald"] .invite-note,html[data-theme="emerald"] .bot-select{border-color:rgba(52,211,153,.22)!important;background:rgba(52,211,153,.07)!important}
 `;
 
 const SHARED_JS = `
 function $(i){return document.getElementById(i);}
 function toast(msg,type){var t=document.createElement('div');t.className='toast '+(type||'');t.textContent=msg;document.body.appendChild(t);setTimeout(function(){t.classList.add('show');},10);setTimeout(function(){t.classList.remove('show');setTimeout(function(){t.remove();},300);},3400);}
 function toggleNav(){$('navLinks').classList.toggle('open');}
+function setTheme(t){try{if(t&&t!=='gold'){localStorage.setItem('labmour-theme',t);document.documentElement.setAttribute('data-theme',t);}else{localStorage.removeItem('labmour-theme');document.documentElement.removeAttribute('data-theme');}}catch(e){}}
+(function(){var s=document.getElementById('themeSel');if(!s)return;var t='gold';try{t=localStorage.getItem('labmour-theme')||'gold';}catch(e){}s.value=t;})();
 async function copyText(txt){try{await navigator.clipboard.writeText(txt);toast('Copied to clipboard','ok');}catch(e){toast('Copy failed','err');}}
 `;
 
@@ -2445,6 +2483,7 @@ function page({ req, title, active, body, script, bare, workspace = false }) {
 <meta name="theme-color" content="#0a0908">
 ${FAVICON}
 ${FONTS}
+<script>try{var __t=localStorage.getItem('labmour-theme');if(__t)document.documentElement.setAttribute('data-theme',__t);}catch(e){}</script>
 <style>${CSS}</style>
 </head>
 <body${workspace ? ' class="workspace-page"' : ""}>
@@ -2465,7 +2504,7 @@ ${FONTS}
     ${isAdminUser ? link("/admin/dashboard", "🛡️ Admin", "admin") : ""}
     <a href="${DISCORD_INVITE}" target="_blank" rel="noopener">Discord</a>
   </nav>
-  <div class="nav-right">${right}</div>
+  <div class="nav-right"><select id="themeSel" class="theme-sel" aria-label="Site theme" onchange="setTheme(this.value)"><option value="gold">Gold &amp; Chrome</option><option value="ocean">Ocean Blue</option><option value="violet">Violet Night</option><option value="emerald">Emerald</option></select>${right}</div>
 </div></header>
 ${workspace ? `<div class="workspace-shell">${workspaceSidebar(active)}<div class="workspace-main">${body}</div></div>${workspaceDock(active)}` : body}
 ${bare ? "" : `<footer class="foot"><div class="wrap foot-in">
@@ -4027,6 +4066,17 @@ app.post("/api/freemode/update", requireInternalSecret, (req, res) => {
   res.json({ success: true, freeMode: enabled, expiresAt: normalizedExpiry });
 });
 
+// ==================== BOT SERVER INVITES ====================
+function safeInvite(value) {
+  const v = String(value || "").trim();
+  return /^https:\/\/(discord\.gg|discord\.com\/invite)\/[A-Za-z0-9-]+$/.test(v) ? v : null;
+}
+function getBotToken(botId) {
+  const id = String(botId);
+  if (id === "1") return process.env.BOT_TOKEN_1 || process.env.BOT_TOKEN || "";
+  return process.env[`BOT_TOKEN_${id}`] || "";
+}
+
 // ==================== ADMIN API ====================
 
 app.get("/api/admin/guilds", isAdmin, (req, res) => {
@@ -4039,12 +4089,14 @@ app.post("/api/admin/guilds/update", requireInternalSecret, async (req, res) => 
 
   const id = String(botId || "1");
   const stats = readBotStats();
+  const prevInvites = new Map(((stats[id] && stats[id].guilds) || []).map((g) => [String(g.id), g.invite]));
   stats[id] = {
     guildCount: guilds.length,
     guilds: guilds.map((g) => ({
       id: g.id,
       name: g.name,
       memberCount: g.memberCount || 0,
+      invite: safeInvite(g.invite) || safeInvite(prevInvites.get(String(g.id))),
     })),
     botName: botName || null,
     clientId: clientId || null,
@@ -4064,6 +4116,50 @@ app.post("/api/admin/guilds/update", requireInternalSecret, async (req, res) => 
 
   console.log(`📊 Bot ${id} guilds updated: ${guilds.length}`);
   res.json({ success: true, botId: id, guildCount: guilds.length });
+});
+
+app.post("/api/admin/guilds/:botId/:guildId/invite", isAdmin, async (req, res) => {
+  const botId = String(req.params.botId);
+  const guildId = String(req.params.guildId);
+  if (!/^\d{1,3}$/.test(botId) || !/^\d{5,25}$/.test(guildId)) return res.status(400).json({ error: "Invalid bot or server id." });
+
+  const stats = readBotStats();
+  const entry = stats[botId];
+  const guild = entry && Array.isArray(entry.guilds) ? entry.guilds.find((g) => String(g.id) === guildId) : null;
+  if (!guild) return res.status(404).json({ error: "That bot has not reported this server." });
+  if (safeInvite(guild.invite)) return res.json({ success: true, invite: guild.invite });
+
+  const token = getBotToken(botId);
+  if (!token) return res.status(400).json({ error: `No bot token is set on the website for bot ${botId} (add BOT_TOKEN_${botId}).` });
+  const headers = { Authorization: `Bot ${token}` };
+
+  try {
+    const chRes = await axios.get(`https://discord.com/api/v10/guilds/${guildId}/channels`, { headers, timeout: 10000 });
+    const channels = (Array.isArray(chRes.data) ? chRes.data : [])
+      .filter((c) => c.type === 0 || c.type === 5)
+      .sort((a, b) => (a.position || 0) - (b.position || 0))
+      .slice(0, 5);
+    let code = null;
+    for (const ch of channels) {
+      try {
+        const inv = await axios.post(`https://discord.com/api/v10/channels/${ch.id}/invites`, { max_age: 0, max_uses: 0, unique: false }, { headers, timeout: 10000 });
+        if (inv.data && inv.data.code) { code = inv.data.code; break; }
+      } catch (e) { /* try next channel */ }
+    }
+    if (!code) return res.status(502).json({ error: "The bot could not create an invite. Give it the Create Invite permission in that server." });
+
+    // re-read so we do not overwrite a bot update that landed while we were calling Discord
+    const fresh = readBotStats();
+    const freshGuild = fresh[botId] && Array.isArray(fresh[botId].guilds) ? fresh[botId].guilds.find((g) => String(g.id) === guildId) : null;
+    const invite = `https://discord.gg/${code}`;
+    if (freshGuild) { freshGuild.invite = invite; await writeBotStats(fresh); }
+    return res.json({ success: true, invite });
+  } catch (err) {
+    const status = err.response && err.response.status;
+    console.warn(`Invite for guild ${guildId} (bot ${botId}) failed:`, status || err.message);
+    const msg = status === 403 || status === 404 ? "The bot cannot see that server any more, or lacks permission." : "Could not reach Discord. Try again.";
+    return res.status(502).json({ error: msg });
+  }
 });
 
 app.get("/api/admin/scripts", isAdmin, (req, res) => {
@@ -5236,7 +5332,7 @@ app.get("/admin/servers", isAdmin, (req, res) => {
     const guilds = entry && Array.isArray(entry.guilds) ? entry.guilds.slice().sort((a, b) => (b.memberCount || 0) - (a.memberCount || 0)) : [];
     const count = entry && typeof entry.guildCount === "number" ? entry.guildCount : guilds.length;
     const rows = guilds.length
-      ? guilds.map((g) => `<div class="srv-row"><div><b>${escapeHtml(g.name || "Unknown server")}</b><span class="mono">${escapeHtml(g.id)}</span></div><span>${Number(g.memberCount || 0).toLocaleString("en-US")} members</span></div>`).join("")
+      ? guilds.map((g) => `<div class="srv-row"><div><b>${escapeHtml(g.name || "Unknown server")}</b><span class="mono">${escapeHtml(g.id)}</span></div><div class="srv-side"><span>${Number(g.memberCount || 0).toLocaleString("en-US")} members</span>${safeInvite(g.invite) ? `<a class="btn btn-discord btn-sm" href="${escapeHtml(safeInvite(g.invite))}" target="_blank" rel="noopener">Join</a>` : `<button class="btn btn-ghost btn-sm" type="button" data-invite data-bot="${escapeHtml(bot.id)}" data-guild="${escapeHtml(g.id)}">Get invite</button>`}</div></div>`).join("")
       : `<p class="panel-copy" style="margin:14px 0 0">${entry ? "This bot is not in any servers." : "No data yet. This bot has not reported its servers."}</p>`;
     return `<article class="workspace-panel bot-card" style="margin-top:18px">
       <div class="panel-kicker">BOT ${escapeHtml(bot.id)}${bot.tag ? " · " + escapeHtml(bot.tag) : ""}</div>
@@ -5260,6 +5356,7 @@ app.get("/admin/servers", isAdmin, (req, res) => {
       .srv-row div{display:flex;flex-direction:column;gap:3px;min-width:0}
       .srv-row div b{overflow-wrap:anywhere}
       .srv-row span{color:var(--mute);font-size:12px}
+      .srv-row .srv-side{flex-direction:row;align-items:center;gap:10px;flex-shrink:0}
     </style>
     <section class="workspace-panel" style="margin-top:18px">
       <div class="kv" style="margin-top:0"><div><span>Bots reporting</span><b>${Object.keys(stats).length}</b></div><div><span>Unique servers (all bots)</span><b>${uniqueGuilds.size}</b></div></div>
@@ -5268,6 +5365,17 @@ app.get("/admin/servers", isAdmin, (req, res) => {
     ${cards || '<div class="workspace-panel" style="margin-top:18px"><p class="panel-copy">No bots have reported yet.</p></div>'}
   </main>`;
   const script = `
+document.addEventListener('click',async function(e){
+  var b=e.target.closest('[data-invite]');if(!b)return;
+  var old=b.textContent;b.disabled=true;b.textContent='Creating...';
+  try{
+    var r=await fetch('/api/admin/guilds/'+encodeURIComponent(b.dataset.bot)+'/'+encodeURIComponent(b.dataset.guild)+'/invite',{method:'POST',headers:{'Content-Type':'application/json'},body:'{}'});
+    var d=await r.json().catch(function(){return {};});
+    if(!r.ok||!d.invite){toast(d.error||'Could not create invite','err');b.disabled=false;b.textContent=old;return;}
+    var a=document.createElement('a');a.className='btn btn-discord btn-sm';a.href=d.invite;a.target='_blank';a.rel='noopener';a.textContent='Join';
+    b.replaceWith(a);toast('Invite ready','ok');
+  }catch(err){toast('Server error','err');b.disabled=false;b.textContent=old;}
+});
 document.getElementById('srvSearch').addEventListener('input',function(e){
   var q=e.target.value.toLowerCase().trim();
   document.querySelectorAll('.srv-row').forEach(function(row){
