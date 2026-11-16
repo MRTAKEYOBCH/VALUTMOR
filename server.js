@@ -293,6 +293,43 @@ const memoryStore = {};
 const scriptSourceCache = new Map();
 let databaseReady = false;
 let dbWriteQueue = Promise.resolve();
+const sharedPlanCache = new Map();
+const SHARED_PLAN_CACHE_TTL_MS = 10 * 1000;
+
+async function refreshSharedPlanCache(userId) {
+  const id = String(userId || "");
+  if (!id || !databaseReady) return null;
+  const now = Date.now();
+  const cached = sharedPlanCache.get(id);
+  if (cached && now - cached.checkedAt < SHARED_PLAN_CACHE_TTL_MS) return cached.entry;
+  const result = await pool.query(
+    `SELECT plan, expires_at, owner_discord_id, key_hash
+       FROM premium_key_shares
+      WHERE recipient_discord_id = $1 AND status = 'approved'
+        AND (expires_at IS NULL OR expires_at > NOW())
+      ORDER BY (plan = 'ultra') DESC, expires_at DESC NULLS FIRST
+      LIMIT 1`,
+    [id]
+  );
+  const row = result.rows[0];
+  const entry = row ? {
+    plan: String(row.plan || "premium").toLowerCase() === "ultra" ? "ultra" : "premium",
+    expiry: row.expires_at ? new Date(row.expires_at).toISOString() : null,
+    ownerId: String(row.owner_discord_id),
+    keyHash: String(row.key_hash),
+    via: "approved_share",
+  } : null;
+  sharedPlanCache.set(id, { checkedAt: now, entry });
+  return entry;
+}
+
+app.use(async (req, res, next) => {
+  const userId = req.session?.user?.id;
+  if (!userId) return next();
+  try { await refreshSharedPlanCache(userId); }
+  catch (err) { console.warn("⚠️ Could not refresh shared plan cache:", err.message); }
+  next();
+});
 
 function readJSON(file, fallback) {
   const key = STORE_KEYS[file];
@@ -340,10 +377,29 @@ function writeCooldowns(data) { return writeJSON(HWID_COOLDOWN_FILE, data); }
 
 function getPlanEntry(userId) {
   const p = readPremium();
-  const entry = p[String(userId)];
-  if (!entry) return null;
-  if (entry.expiry && new Date(entry.expiry) < new Date()) return null;
-  return entry;
+  const id = String(userId);
+  const now = Date.now();
+  const direct = p[id] || null;
+  const cachedShare = sharedPlanCache.get(id)?.entry || null;
+  const active = (entry) => {
+    if (!entry) return false;
+    if (!entry.expiry) return true;
+    const expiry = new Date(entry.expiry).getTime();
+    return Number.isFinite(expiry) && expiry > now;
+  };
+  const directActive = active(direct) ? direct : null;
+  const sharedActive = active(cachedShare) ? cachedShare : null;
+  if (!directActive && !sharedActive) return null;
+  if (!directActive) return { ...sharedActive, via: "approved_share" };
+  if (!sharedActive) return directActive;
+
+  const rank = (entry) => String(entry.plan || "premium").toLowerCase() === "ultra" ? 2 : 1;
+  const candidates = [directActive, sharedActive];
+  const topRank = Math.max(...candidates.map(rank));
+  const top = candidates.filter((entry) => rank(entry) === topRank);
+  const expiries = top.filter((entry) => entry.expiry).map((entry) => new Date(entry.expiry).getTime());
+  const expiry = top.some((entry) => !entry.expiry) ? null : new Date(Math.max(...expiries)).toISOString();
+  return { ...top[0], plan: topRank === 2 ? "ultra" : "premium", expiry, sharedPlan: sharedActive };
 }
 /** Active paid plan: "premium" | "ultra" | null */
 function getUserPlan(userId) {
@@ -410,6 +466,16 @@ function findKeyRecord(allKeys, providedKey, scriptId) {
   return (allKeys || []).find(k =>
     normalizeKey(k.key) === nk && String(k.scriptId || "") === sid
   ) || null;
+}
+function premiumKeyHash(key) {
+  return crypto.createHash("sha256").update(String(key || "").trim().toUpperCase()).digest("hex");
+}
+function licenseKeyFingerprint(scriptId, key) {
+  return crypto.createHash("sha256").update(`${String(scriptId || "")}\0${normalizeKey(key)}`).digest("hex");
+}
+function maskCredential(value) {
+  const text = String(value || "");
+  return text ? `${"•".repeat(Math.min(14, Math.max(6, text.length - 4)))}${text.slice(-4)}` : "••••••••";
 }
 
 async function upsertDiscordUser(discordUser) {
@@ -485,6 +551,24 @@ async function initPostgres() {
     `);
     await client.query(`CREATE INDEX IF NOT EXISTS user_sessions_expire_idx ON user_sessions (expire)`);
     await client.query(`DELETE FROM user_sessions WHERE expire <= NOW()`);
+
+    await client.query(`
+      CREATE TABLE IF NOT EXISTS premium_key_shares (
+        key_hash TEXT PRIMARY KEY,
+        owner_discord_id TEXT NOT NULL,
+        recipient_discord_id TEXT NOT NULL,
+        recipient_username TEXT NOT NULL,
+        plan TEXT NOT NULL CHECK (plan IN ('premium', 'ultra')),
+        status TEXT NOT NULL CHECK (status IN ('pending', 'approved', 'denied', 'revoked')),
+        expires_at TIMESTAMPTZ,
+        requested_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+        decided_at TIMESTAMPTZ,
+        blocked_attempts JSONB NOT NULL DEFAULT '[]'::jsonb,
+        updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+      )
+    `);
+    await client.query(`CREATE INDEX IF NOT EXISTS premium_key_shares_owner_idx ON premium_key_shares (owner_discord_id, status, requested_at DESC)`);
+    await client.query(`CREATE INDEX IF NOT EXISTS premium_key_shares_recipient_idx ON premium_key_shares (recipient_discord_id, status, expires_at)`);
 
     for (const [key, file] of [
       ["scripts", DB_FILE],
@@ -1811,6 +1895,30 @@ function requireAuth(req, res, next) {
   }
   next();
 }
+function getCsrfToken(req) {
+  if (!req.session.csrfToken) req.session.csrfToken = crypto.randomBytes(32).toString("hex");
+  return req.session.csrfToken;
+}
+function requireCsrf(req, res, next) {
+  const expected = String(req.session?.csrfToken || "");
+  const supplied = String(req.get("x-csrf-token") || req.body?._csrf || "");
+  const origin = req.get("origin");
+  if (origin) {
+    try {
+      if (new URL(origin).origin !== `${req.protocol}://${req.get("host")}`) {
+        return res.status(403).json({ error: "Cross-origin request rejected" });
+      }
+    } catch {
+      return res.status(403).json({ error: "Invalid request origin" });
+    }
+  }
+  const expectedBuf = Buffer.from(expected);
+  const suppliedBuf = Buffer.from(supplied);
+  if (!expected || expectedBuf.length !== suppliedBuf.length || !crypto.timingSafeEqual(expectedBuf, suppliedBuf)) {
+    return res.status(403).json({ error: "Security token expired. Refresh the page and try again." });
+  }
+  next();
+}
 function isAdmin(req, res, next) {
   if (!req.session || !req.session.user || !isAdminId(req.session.user.id)) {
     return res.status(403).send(`Forbidden — You are logged in as ${req.session?.user?.id || "not logged in"}, but admin requires one of the configured owner IDs`);
@@ -2252,6 +2360,46 @@ input::placeholder,textarea::placeholder{color:#72767d}
   .wrap{width:calc(100% - 24px)}.nav-in{gap:10px}.brand-logo{height:36px;max-width:168px}.nav-right .badge,.nav-right .avatar{display:none}.hero{padding-top:72px}.hero:before{font-size:8px;letter-spacing:1.3px}.hero h1{font-size:clamp(40px,12vw,56px);letter-spacing:-1.8px}.hero p.lead{font-size:15px}.hero-cta{gap:9px}.hero-cta .btn{padding:11px 14px;font-size:12px}.hero-stats{grid-template-columns:1fr 1fr;gap:18px}.hero-stats>div{border:0;margin:0;padding:0}.hero-stats b{font-size:22px}.section{padding:62px 0}.steps{grid-template-columns:1fr}.plan,.box,.workspace-panel{padding:20px}.form{padding:18px}.foot-in nav{gap:12px;flex-wrap:wrap}.foot-in{font-size:10px}
 }
 @media(prefers-reduced-motion:reduce){html{scroll-behavior:auto}.btn,.sc,.stat,.steps>div{transition:none}}
+
+/* ===== 1.4.3 aurora workspace ===== */
+body.workspace-page{background-color:#080911;background-image:radial-gradient(920px 560px at 78% -18%,rgba(137,91,255,.2),transparent 62%),radial-gradient(780px 540px at -14% 12%,rgba(56,160,255,.14),transparent 64%),linear-gradient(180deg,rgba(9,10,20,.55),rgba(8,9,17,.96))}
+.workspace-shell{width:min(1380px,calc(100% - 40px));margin:22px auto 0;display:grid;grid-template-columns:218px minmax(0,1fr);gap:22px;align-items:start}
+.workspace-sidebar{position:sticky;top:94px;min-height:calc(100vh - 116px);padding:15px 11px;border:1px solid rgba(176,158,255,.2);border-radius:18px;background:linear-gradient(155deg,rgba(22,20,40,.91),rgba(10,12,23,.95));box-shadow:0 18px 60px rgba(0,0,0,.23);backdrop-filter:blur(18px)}
+.workspace-side-title{padding:9px 12px 16px;color:#aaa8c6;font:700 10px var(--mono);letter-spacing:1.7px;text-transform:uppercase}
+.workspace-nav-link{display:flex;align-items:center;gap:11px;min-height:44px;padding:9px 12px;margin:3px 0;border:1px solid transparent;border-radius:11px;color:#a5a4bd;font-size:13px;font-weight:650;text-decoration:none;transition:background .18s ease,border-color .18s ease,color .18s ease,transform .18s ease}
+.workspace-nav-link:hover{color:#fff;background:rgba(148,123,255,.09);border-color:rgba(148,123,255,.15);transform:translateX(2px)}
+.workspace-nav-link.is-active{color:#fff;background:linear-gradient(110deg,rgba(131,102,255,.21),rgba(70,154,255,.1));border-color:rgba(166,145,255,.3);box-shadow:inset 2px 0 #a990ff}
+.workspace-nav-link svg{width:18px;height:18px;flex:none;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+.workspace-side-foot{margin:20px 9px 0;padding:14px 10px 0;border-top:1px solid rgba(176,158,255,.13);color:#7f8098;font-size:11px;line-height:1.55}
+.workspace-main{min-width:0}
+.workspace-main>main.wrap{width:100%;margin:0}
+.workspace-page .workspace-panel,.workspace-page .stat,.workspace-page .form,.workspace-page .sc,.workspace-page .plan,.workspace-page .card{border-color:rgba(164,148,255,.18);background:linear-gradient(150deg,rgba(25,23,43,.93),rgba(12,14,25,.97));box-shadow:0 18px 55px rgba(0,0,0,.24)}
+.workspace-page .workspace-panel .panel-kicker{color:#b6a5ff}
+.profile-heading{display:flex;align-items:flex-start;justify-content:space-between;gap:20px;padding:26px;margin-bottom:18px}
+.profile-heading h1{margin:7px 0 8px;font:800 clamp(30px,4vw,48px)/1.05 'Sora',sans-serif;letter-spacing:-1.8px}
+.profile-heading p{margin:0;color:#aaa9c0;max-width:650px;font-size:14px;line-height:1.65}
+.profile-role-list{display:flex;gap:8px;flex-wrap:wrap;margin-top:15px}
+.profile-role{display:inline-flex;align-items:center;padding:6px 10px;border:1px solid rgba(170,152,255,.27);border-radius:999px;background:rgba(133,102,255,.1);color:#ddd5ff;font-size:11px;font-weight:700}
+.profile-section{margin-top:22px}
+.profile-section-title{display:flex;align-items:center;gap:12px;margin:0 0 12px}
+.profile-section-title h2{margin:0;font:750 17px 'Sora',sans-serif;color:#f2f0ff}
+.profile-section-title span{color:#85849c;font:600 10px var(--mono);letter-spacing:1.2px;text-transform:uppercase}
+.profile-key-list{display:grid;gap:10px}
+.profile-key-card{display:flex;align-items:center;justify-content:space-between;gap:16px;padding:16px 18px;border:1px solid rgba(164,148,255,.18);border-radius:14px;background:linear-gradient(145deg,rgba(23,22,39,.91),rgba(12,13,23,.96))}
+.profile-key-meta{min-width:0}.profile-key-title{color:#f3f1ff;font-weight:700;font-size:13px}.profile-key-sub{margin-top:5px;color:#9a98b0;font-size:11px;line-height:1.5}
+.profile-key-value{display:inline-block;margin-top:8px;color:#cbbcff;font:600 12px var(--mono);letter-spacing:.4px;overflow-wrap:anywhere}
+.profile-key-actions{display:flex;align-items:center;gap:7px;flex:none}.profile-key-actions .btn{padding:8px 11px;font-size:11px}
+.profile-empty{padding:20px;border:1px dashed rgba(164,148,255,.22);border-radius:14px;color:#9997af;background:rgba(17,16,30,.45);font-size:13px}
+.profile-notice{display:flex;align-items:flex-start;gap:12px;padding:14px 15px;border:1px solid rgba(164,148,255,.16);border-radius:12px;background:rgba(18,17,34,.62);color:#b9b6ce;font-size:12px;line-height:1.55}
+.profile-notice strong{display:block;color:#f1efff;margin-bottom:3px}
+.profile-notice-mark{width:23px;height:23px;display:grid;place-items:center;flex:none;border-radius:8px;color:#d8caff;background:rgba(134,102,255,.17)}
+.profile-role-list .profile-role.staff{border-color:rgba(97,213,165,.25);background:rgba(51,177,133,.11);color:#a7efd2}
+.profile-role-list .profile-role.plan{border-color:rgba(170,152,255,.34);background:rgba(133,102,255,.17);color:#e4dbff}
+.workspace-dock{display:none}
+@media(max-width:900px){.workspace-shell{width:min(100% - 28px,1220px);grid-template-columns:1fr;margin-top:10px;padding-bottom:88px}.workspace-sidebar{display:none}.workspace-main>main.wrap{padding-top:16px!important}.workspace-dock{position:fixed;z-index:1000;left:50%;bottom:max(11px,env(safe-area-inset-bottom));transform:translateX(-50%);display:flex;gap:4px;width:min(590px,calc(100% - 24px));padding:7px;overflow-x:auto;overscroll-behavior-x:contain;scrollbar-width:none;border:1px solid rgba(178,160,255,.28);border-radius:999px;background:rgba(13,13,27,.88);box-shadow:0 14px 45px rgba(0,0,0,.45),0 0 38px rgba(112,84,255,.15);backdrop-filter:blur(20px)}.workspace-dock::-webkit-scrollbar{display:none}.workspace-dock .workspace-nav-link{flex:1 0 82px;justify-content:center;gap:7px;min-height:48px;margin:0;padding:7px 10px;border-radius:999px;font-size:11px;white-space:nowrap}.workspace-dock .workspace-nav-link:hover{transform:none}.workspace-dock .workspace-nav-link.is-active{box-shadow:none;background:linear-gradient(110deg,rgba(131,102,255,.27),rgba(70,154,255,.14))}.foot{padding-bottom:76px}}
+@media(max-width:560px){.workspace-shell{width:calc(100% - 22px)}.workspace-dock{gap:2px;padding:6px}.workspace-dock .workspace-nav-link{flex-basis:72px;min-width:72px;flex-direction:column;gap:3px;font-size:10px;padding:6px 7px}.workspace-dock .workspace-nav-link svg{width:17px;height:17px}.workspace-page .nav-in{height:68px}}
+@media(max-width:600px){.profile-heading{display:block;padding:19px}.profile-key-card{display:block;padding:14px}.profile-key-actions{margin-top:13px}.profile-key-actions .btn{flex:1}}
+@media(prefers-reduced-motion:reduce){.workspace-nav-link{transition:none}}
 `;
 
 const SHARED_JS = `
@@ -2261,7 +2409,23 @@ function toggleNav(){$('navLinks').classList.toggle('open');}
 async function copyText(txt){try{await navigator.clipboard.writeText(txt);toast('Copied to clipboard','ok');}catch(e){toast('Copy failed','err');}}
 `;
 
-function page({ req, title, active, body, script, bare }) {
+const WORKSPACE_NAV_ITEMS = [
+  { href: "/dashboard", label: "Overview", key: "dashboard", icon: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m3 10 9-7 9 7"/><path d="M5 9v11h14V9M9 20v-7h6v7"/></svg>' },
+  { href: "/dashboard#protect", label: "Protect", key: "protect", icon: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3 20 6v5c0 5-3.5 8.5-8 10-4.5-1.5-8-5-8-10V6z"/><path d="m9 12 2 2 4-4"/></svg>' },
+  { href: "/obf", label: "Obfuscator", key: "obf", icon: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 4 4 8l4 4M16 4l4 4-4 4M14 3l-4 18"/></svg>' },
+  { href: "/profile", label: "Profile", key: "profile", icon: '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M4 21c.8-4.1 3.5-6 8-6s7.2 1.9 8 6"/></svg>' },
+];
+function workspaceNavItems(active) {
+  return WORKSPACE_NAV_ITEMS.map((item) => `<a class="workspace-nav-link${active === item.key ? " is-active" : ""}" href="${item.href}"${active === item.key ? ' aria-current="page"' : ""}>${item.icon}<span>${item.label}</span></a>`).join("");
+}
+function workspaceSidebar(active) {
+  return `<aside class="workspace-sidebar"><div class="workspace-side-title">LABMOUR / WORKSPACE</div><nav aria-label="Workspace">${workspaceNavItems(active)}</nav><div class="workspace-side-foot">Your scripts, protection tools and account controls.</div></aside>`;
+}
+function workspaceDock(active) {
+  return `<nav class="workspace-dock" aria-label="Workspace tabs">${workspaceNavItems(active)}</nav>`;
+}
+
+function page({ req, title, active, body, script, bare, workspace = false }) {
   const user = req.session && req.session.user;
   const prem = user ? isPremium(user.id) : false;
   const isAdminUser = user && isAdminId(user.id);
@@ -2283,7 +2447,7 @@ ${FAVICON}
 ${FONTS}
 <style>${CSS}</style>
 </head>
-<body>
+<body${workspace ? ' class="workspace-page"' : ""}>
 <header class="nav"><div class="wrap nav-in">
   <a class="brand" href="/" aria-label="LABMOUR home"><img class="brand-logo" src="/labmour-logo.png" alt="LABMOUR Lua Whitelisting"></a>
   <button class="burger" onclick="toggleNav()" aria-label="Menu">☰</button>
@@ -2294,6 +2458,7 @@ ${FONTS}
     ${link("/updates", "Updates", "updates")}
     ${link("/redeem", "Access key", "redeem")}
     ${link("/dashboard", "Workspace", "dashboard")}
+    ${user ? link("/profile", "Profile", "profile") : ""}
     ${link("/obf", "Protection lab", "obf")}
     ${isAdminUser ? link("/admin/sources", "🕵️ Player Source", "sources") : ""}
     ${isAdminUser ? link("/admin/dashboard", "🛡️ Admin", "admin") : ""}
@@ -2301,7 +2466,7 @@ ${FONTS}
   </nav>
   <div class="nav-right">${right}</div>
 </div></header>
-${body}
+${workspace ? `<div class="workspace-shell">${workspaceSidebar(active)}<div class="workspace-main">${body}</div></div>${workspaceDock(active)}` : body}
 ${bare ? "" : `<footer class="foot"><div class="wrap foot-in">
   <span>LABMOUR — Lua whitelisting</span>
   <nav><a href="/pricing">Pricing</a><a href="/updates">Updates</a><a href="/redeem">Redeem</a><a href="${BOT_INVITE}" target="_blank" rel="noopener">Invite bot</a><a href="${DISCORD_INVITE}" target="_blank" rel="noopener">Support</a></nav>
@@ -2983,8 +3148,94 @@ app.post("/api/premiumkey/create", requireInternalSecret, (req, res) => {
   });
 });
 
+function activePremiumRecord(entry, now = Date.now()) {
+  if (!entry) return false;
+  if (!entry.expiry) return true;
+  const expiry = new Date(entry.expiry).getTime();
+  return Number.isFinite(expiry) && expiry > now;
+}
+function resolvePremiumShareExpiry(keyEntry, ownerEntry) {
+  const limits = [];
+  if (typeof keyEntry.durationMs === "number" && Number.isFinite(keyEntry.durationMs)) {
+    const redeemedAt = new Date(keyEntry.redeemedAt || "").getTime();
+    if (Number.isFinite(redeemedAt)) limits.push(redeemedAt + keyEntry.durationMs);
+  }
+  if (ownerEntry?.expiry) {
+    const ownerExpiry = new Date(ownerEntry.expiry).getTime();
+    if (Number.isFinite(ownerExpiry)) limits.push(ownerExpiry);
+  }
+  return limits.length ? new Date(Math.min(...limits)).toISOString() : null;
+}
+async function createPremiumShareRequest(keyEntry, requester) {
+  if (!databaseReady) return { status: "unavailable" };
+  const ownerId = String(keyEntry.redeemedBy || "");
+  const recipientId = String(requester.id || "");
+  if (!ownerId || !recipientId || ownerId === recipientId) return { status: "self" };
+
+  const ownerEntry = readPremium()[ownerId];
+  const ownerActive = activePremiumRecord(ownerEntry);
+  const keyPlan = String(keyEntry.plan || "premium").toLowerCase() === "ultra" ? "ultra" : "premium";
+  const ownerPlan = String(ownerEntry.plan || "premium").toLowerCase() === "ultra" ? "ultra" : "premium";
+  const expiresAt = resolvePremiumShareExpiry(keyEntry, ownerEntry);
+  const keyActive = !expiresAt || new Date(expiresAt).getTime() > Date.now();
+  const eligible = ownerActive && (keyPlan !== "ultra" || ownerPlan === "ultra") && keyActive;
+  const initialStatus = eligible ? "pending" : "denied";
+
+  const keyHash = premiumKeyHash(keyEntry.key);
+  const client = await pool.connect();
+  try {
+    await client.query("BEGIN");
+    await client.query(
+      `INSERT INTO premium_key_shares
+         (key_hash, owner_discord_id, recipient_discord_id, recipient_username, plan, status, expires_at, decided_at)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, CASE WHEN $6 = 'pending' THEN NULL ELSE NOW() END)
+       ON CONFLICT (key_hash) DO NOTHING`,
+      [keyHash, ownerId, recipientId, String(requester.username || "Discord user").slice(0, 100), keyPlan, initialStatus, expiresAt]
+    );
+    const result = await client.query(`SELECT * FROM premium_key_shares WHERE key_hash = $1 FOR UPDATE`, [keyHash]);
+    const row = result.rows[0];
+    if (!row || String(row.owner_discord_id) !== ownerId) throw new Error("Share request owner mismatch");
+
+    const rowRecipient = String(row.recipient_discord_id);
+    const rowStatus = String(row.status);
+    if (rowRecipient === recipientId && rowStatus === "pending") {
+      await client.query("COMMIT");
+      return { status: "pending", keyHash, ownerId };
+    }
+    if (rowRecipient === recipientId && rowStatus === "approved") {
+      const active = !row.expires_at || new Date(row.expires_at).getTime() > Date.now();
+      if (active) {
+        await client.query("COMMIT");
+        return { status: "approved", keyHash, ownerId, plan: row.plan, expiry: row.expires_at || null };
+      }
+    }
+
+    let attempts = row.blocked_attempts;
+    if (typeof attempts === "string") {
+      try { attempts = JSON.parse(attempts); } catch { attempts = []; }
+    }
+    if (!Array.isArray(attempts)) attempts = [];
+    attempts = [...attempts, {
+      discordId: recipientId,
+      username: String(requester.username || "Discord user").slice(0, 100),
+      attemptedAt: new Date().toISOString(),
+    }].slice(-100);
+    await client.query(
+      `UPDATE premium_key_shares SET blocked_attempts = $2::jsonb, updated_at = NOW() WHERE key_hash = $1`,
+      [keyHash, JSON.stringify(attempts)]
+    );
+    await client.query("COMMIT");
+    return { status: "blocked", keyHash, ownerId };
+  } catch (err) {
+    await client.query("ROLLBACK").catch(() => {});
+    throw err;
+  } finally {
+    client.release();
+  }
+}
+
 const redeemAttempts = new Map();
-app.post("/api/premium/redeem", requireAuth, (req, res) => {
+app.post("/api/premium/redeem", requireAuth, requireCsrf, async (req, res) => {
   const user = req.session.user;
   const userId = String(user.id);
   const now = Date.now();
@@ -3010,7 +3261,27 @@ app.post("/api/premium/redeem", requireAuth, (req, res) => {
   const keys = readPremiumKeys();
   const entry = keys.find((k) => k.key === raw);
   if (!entry) return fail(404, "Key not found.");
-  if (entry.redeemedBy) return fail(409, "This key has already been redeemed.");
+  if (entry.redeemedBy) {
+    if (String(entry.redeemedBy) === userId) return fail(409, "This key is already redeemed by your Discord account.");
+    let share;
+    try {
+      share = await createPremiumShareRequest(entry, user);
+    } catch (err) {
+      console.error("❌ Premium-key share request failed:", err.message);
+      return res.status(503).json({ error: "Could not save the access request. Please try again later." });
+    }
+    if (share.status === "pending") {
+      rec.count++;
+      redeemAttempts.set(userId, rec);
+      return res.json({ success: false, pendingShare: true, message: "Request sent to the key owner. Access starts only after approval." });
+    }
+    if (share.status === "approved") {
+      return res.json({ success: true, shareApproved: true, plan: share.plan, expiry: share.expiry, lifetime: share.expiry === null });
+    }
+    if (share.status === "self") return fail(409, "A key cannot be shared back to its owner.");
+    if (share.status === "unavailable") return res.status(503).json({ error: "The share service is not ready. Try again shortly." });
+    return fail(403, "This Premium/Ultra key is linked to a different Discord account. Your attempt was blocked and recorded for the key owner.");
+  }
 
   const p = readPremium();
   const existing = p[userId];
@@ -3060,6 +3331,97 @@ app.post("/api/premium/redeem", requireAuth, (req, res) => {
     expiry: newExpiry,
     lifetime: newExpiry === null,
   });
+});
+
+async function decidePremiumKeyShare(keyHash, ownerId, action) {
+  if (!databaseReady) return { status: "unavailable" };
+  if (!/^[a-f0-9]{64}$/.test(String(keyHash || ""))) return { status: "not_found" };
+  const client = await pool.connect();
+  let result;
+  try {
+    await client.query("BEGIN");
+    const selected = await client.query(`SELECT * FROM premium_key_shares WHERE key_hash = $1 FOR UPDATE`, [keyHash]);
+    const row = selected.rows[0];
+    if (!row) {
+      await client.query("ROLLBACK");
+      return { status: "not_found" };
+    }
+    if (String(row.owner_discord_id) !== String(ownerId)) {
+      await client.query("ROLLBACK");
+      return { status: "forbidden" };
+    }
+    const state = String(row.status);
+    const recipientId = String(row.recipient_discord_id);
+    if (action === "approve") {
+      if (state === "approved") {
+        await client.query("COMMIT");
+        result = { status: "approved", recipientId, plan: row.plan, expiry: row.expires_at || null };
+      } else if (state !== "pending") {
+        await client.query("ROLLBACK");
+        return { status: "conflict" };
+      } else {
+        const keyEntry = readPremiumKeys().find((entry) => premiumKeyHash(entry.key) === keyHash);
+        const ownerEntry = readPremium()[String(ownerId)];
+        const plan = String(row.plan || "premium").toLowerCase() === "ultra" ? "ultra" : "premium";
+        const ownerPlan = String(ownerEntry?.plan || "premium").toLowerCase() === "ultra" ? "ultra" : "premium";
+        const validOwner = activePremiumRecord(ownerEntry) && (plan !== "ultra" || ownerPlan === "ultra");
+        const validKey = keyEntry && String(keyEntry.redeemedBy) === String(ownerId);
+        const expiry = validKey && validOwner ? resolvePremiumShareExpiry(keyEntry, ownerEntry) : null;
+        const validExpiry = !expiry || new Date(expiry).getTime() > Date.now();
+        if (!validOwner || !validKey || !validExpiry) {
+          await client.query(`UPDATE premium_key_shares SET status = 'denied', decided_at = NOW(), updated_at = NOW() WHERE key_hash = $1`, [keyHash]);
+          await client.query("COMMIT");
+          result = { status: "ineligible", recipientId };
+        } else {
+          await client.query(
+            `UPDATE premium_key_shares SET status = 'approved', expires_at = $2, decided_at = NOW(), updated_at = NOW() WHERE key_hash = $1`,
+            [keyHash, expiry]
+          );
+          await client.query("COMMIT");
+          result = { status: "approved", recipientId, plan, expiry };
+        }
+      }
+    } else if (action === "deny" && state === "pending") {
+      await client.query(`UPDATE premium_key_shares SET status = 'denied', decided_at = NOW(), updated_at = NOW() WHERE key_hash = $1`, [keyHash]);
+      await client.query("COMMIT");
+      result = { status: "denied", recipientId };
+    } else if (action === "revoke" && state === "approved") {
+      await client.query(`UPDATE premium_key_shares SET status = 'revoked', decided_at = NOW(), updated_at = NOW() WHERE key_hash = $1`, [keyHash]);
+      await client.query("COMMIT");
+      result = { status: "revoked", recipientId };
+    } else {
+      await client.query("ROLLBACK");
+      return { status: "conflict" };
+    }
+  } catch (err) {
+    await client.query("ROLLBACK").catch(() => {});
+    throw err;
+  } finally {
+    client.release();
+  }
+  if (result?.recipientId) {
+    sharedPlanCache.delete(result.recipientId);
+    if (result.status === "approved") await refreshSharedPlanCache(result.recipientId);
+  }
+  return result || { status: "conflict" };
+}
+
+app.post("/api/profile/premium-shares/:keyHash/:action", requireAuth, requireCsrf, async (req, res) => {
+  const action = String(req.params.action || "");
+  if (!["approve", "deny", "revoke"].includes(action)) return res.status(400).json({ error: "Invalid share action." });
+  try {
+    const result = await decidePremiumKeyShare(req.params.keyHash, req.session.user.id, action);
+    if (result.status === "unavailable") return res.status(503).json({ error: "The share service is not ready." });
+    if (result.status === "not_found") return res.status(404).json({ error: "Share request not found." });
+    if (result.status === "forbidden") return res.status(403).json({ error: "Only the key owner can manage this request." });
+    if (result.status === "conflict") return res.status(409).json({ error: "This share request is no longer pending or active." });
+    if (result.status === "ineligible") return res.status(409).json({ error: "The key or the owner's plan is no longer eligible to share." });
+    res.set("Cache-Control", "no-store, private");
+    return res.json({ success: true, status: result.status, plan: result.plan, expiry: result.expiry || null });
+  } catch (err) {
+    console.error("❌ Premium-key share decision failed:", err.message);
+    return res.status(503).json({ error: "Could not update the share request." });
+  }
 });
 
 // ==================== HWID COOLDOWN API ====================
@@ -3832,7 +4194,7 @@ app.get("/updates", (req, res) => {
       version: "1.3.3",
       label: "PREVIOUS UPDATE · @everyone",
       items: [
-        "New engine: XKingmor — our strongest VM yet, with opcode numbers mixed per build and layered byte keys. Premium and Ultra only; Free sees it locked and cannot use it, even through the API.",
+        "New engine: XLABMOUR — our strongest VM yet, with opcode numbers mixed per build and layered byte keys. Premium and Ultra only; Free sees it locked and cannot use it, even through the API.",
         "V11/V12 FPS drop fixed — heavy scripts went from about 12 seconds to about 1.2 seconds.",
         "New Style UI, fully in English, back to the purple, white, and black theme.",
         "Engine picker now lives inside Protect as well, with Macro selection next to the Obfuscator tab.",
@@ -3849,22 +4211,22 @@ app.get("/updates", (req, res) => {
   const body = `
 <main class="wrap">
   <section class="page-head">
-    <div class="badge free" style="margin-bottom:14px">KINGMOR · RELEASE NOTES</div>
+    <div class="badge free" style="margin-bottom:14px">LABMOUR · RELEASE NOTES</div>
     <h1>Product <em>updates</em></h1>
-    <p>Release highlights for Kingmor 1.4.3 and 1.3.3.</p>
+    <p>Release highlights for LABMOUR 1.4.3 and 1.3.3.</p>
   </section>
   <section style="padding:22px 0 72px">
     ${releases.map((release, index) => `
       <article class="workspace-panel update-card" aria-labelledby="release-${escapeHtml(release.version)}">
         <div class="panel-kicker">${escapeHtml(release.label)}</div>
-        <h2 id="release-${escapeHtml(release.version)}">Kingmor ${escapeHtml(release.version)}</h2>
+        <h2 id="release-${escapeHtml(release.version)}">LABMOUR ${escapeHtml(release.version)}</h2>
         <ul class="update-list">
           ${release.items.map(item => `<li>${escapeHtml(item)}</li>`).join("")}
         </ul>
       </article>`).join("")}
   </section>
 </main>`;
-  res.send(page({ req, title: "Kingmor Updates | LABMOUR", active: "updates", body }));
+  res.send(page({ req, title: "LABMOUR Updates | LABMOUR", active: "updates", body }));
 });
 
 app.get("/pricing", (req, res) => {
@@ -3909,6 +4271,7 @@ app.get("/pricing", (req, res) => {
 app.get("/redeem", requireAuth, (req, res) => {
   const user = req.session.user;
   const userId = String(user.id);
+  const csrfToken = getCsrfToken(req);
   const prem = isPremium(userId);
   const entry = readPremium()[userId];
   const planRow = prem
@@ -3932,21 +4295,183 @@ app.get("/redeem", requireAuth, (req, res) => {
 </div></main>`;
 
   const script = `
+var REDEEM_CSRF=${JSON.stringify(csrfToken)};
 $('rk').addEventListener('keydown',function(e){if(e.key==='Enter')redeem();});
 async function redeem(){
   var key=$('rk').value.trim();
   if(!key){toast('Enter your Premium key','err');return;}
   var b=$('rb');b.disabled=true;b.textContent='Redeeming...';
   try{
-    var r=await fetch('/api/premium/redeem',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({key:key})});
+    var r=await fetch('/api/premium/redeem',{method:'POST',headers:{'Content-Type':'application/json','X-CSRF-Token':REDEEM_CSRF},body:JSON.stringify({key:key})});
     var d=await r.json();
     if(!r.ok){toast(d.error||'Redeem failed','err');b.disabled=false;b.textContent='Redeem key';return;}
+    if(d.pendingShare){toast('Request sent to the key owner. Access starts only after approval.','ok');setTimeout(function(){location.href='/profile';},1200);return;}
+    if(d.shareApproved){toast('Approved shared access is active.','ok');setTimeout(function(){location.href='/dashboard';},1200);return;}
     var planName=d.plan==='ultra'?'Ultra Premium':'Premium';
     toast(d.lifetime?(planName+' activated: lifetime'):(planName+' activated until '+d.expiry.slice(0,10)),'ok');
     setTimeout(function(){location.href='/dashboard';},1400);
   }catch(e){toast('Server error','err');b.disabled=false;b.textContent='Redeem key';}
 }`;
   res.send(page({ req, title: "THE LAB — Redeem Premium", active: "redeem", body, script, bare: true }));
+});
+
+const profileRevealBuckets = new Map();
+function allowProfileReveal(userId) {
+  const now = Date.now();
+  const id = String(userId);
+  let bucket = profileRevealBuckets.get(id);
+  if (!bucket || now >= bucket.resetAt) bucket = { count: 0, resetAt: now + 10 * 60 * 1000 };
+  if (bucket.count >= 40) {
+    profileRevealBuckets.set(id, bucket);
+    return false;
+  }
+  bucket.count++;
+  profileRevealBuckets.set(id, bucket);
+  return true;
+}
+function parseShareAttempts(value) {
+  if (typeof value === "string") {
+    try { value = JSON.parse(value); } catch { value = []; }
+  }
+  return Array.isArray(value) ? value : [];
+}
+
+app.get("/profile", requireAuth, async (req, res) => {
+  const user = req.session.user;
+  const userId = String(user.id);
+  const csrfToken = getCsrfToken(req);
+  const allScripts = readDB();
+  const ownedScripts = allScripts.filter((script) => String(script.ownerId) === userId);
+  const premiumKeys = readPremiumKeys().filter((entry) => String(entry.redeemedBy || "") === userId && typeof entry.key === "string");
+  const licenseKeys = readKeys().filter((entry) => String(entry.userId || "") === userId && typeof entry.key === "string");
+  const planEntry = getPlanEntry(userId);
+  const currentPlan = getUserPlan(userId) || "free";
+  let shareRows = [];
+  try {
+    const shares = await pool.query(
+      `SELECT key_hash, recipient_discord_id, recipient_username, plan, status, expires_at, requested_at, decided_at, blocked_attempts
+         FROM premium_key_shares WHERE owner_discord_id = $1 ORDER BY requested_at DESC LIMIT 100`,
+      [userId]
+    );
+    shareRows = shares.rows.map((row) => ({ ...row, blocked_attempts: parseShareAttempts(row.blocked_attempts) }));
+  } catch (err) {
+    console.warn("⚠️ Profile share notices could not be loaded:", err.message);
+  }
+  const sharesByHash = new Map(shareRows.map((row) => [String(row.key_hash), row]));
+  const roleTags = [
+    isAdminId(userId) ? `<span class="profile-role staff">Staff / Admin</span>` : "",
+    currentPlan !== "free" ? `<span class="profile-role plan">${escapeHtml(currentPlan === "ultra" ? "Ultra" : "Premium")}</span>` : `<span class="profile-role">Free</span>`,
+    `<span class="profile-role">Discord verified</span>`,
+  ].filter(Boolean).join("");
+  const planText = planEntry
+    ? `${currentPlan === "ultra" ? "Ultra" : "Premium"}${planEntry.expiry ? ` · until ${fmtDate(planEntry.expiry)}` : " · lifetime"}`
+    : "Free plan";
+
+  const premiumKeyCards = premiumKeys.map((entry) => {
+    const fingerprint = premiumKeyHash(entry.key);
+    const mask = maskCredential(entry.key);
+    const plan = String(entry.plan || "premium").toLowerCase() === "ultra" ? "Ultra" : "Premium";
+    const share = sharesByHash.get(fingerprint);
+    const shareStatus = !share ? "Not shared" : share.status === "pending"
+      ? `Request pending from ${String(share.recipient_username || "Discord user")} (${String(share.recipient_discord_id)})`
+      : share.status === "approved"
+        ? `Shared with ${String(share.recipient_username || "Discord user")} (${String(share.recipient_discord_id)})`
+        : `Share ${String(share.status)}${share.blocked_attempts.length ? ` · ${share.blocked_attempts.length} blocked attempt${share.blocked_attempts.length === 1 ? "" : "s"} logged` : ""}`;
+    const expiresAt = resolvePremiumShareExpiry(entry, readPremium()[userId]);
+    const expiresText = expiresAt ? `Share window ends ${fmtDate(expiresAt)}` : "Lifetime share window";
+    return `<article class="profile-key-card">
+      <div class="profile-key-meta"><div class="profile-key-title">${plan} plan key</div>
+        <div class="profile-key-sub">Redeemed ${escapeHtml(entry.redeemedAt ? fmtDate(entry.redeemedAt) : "date unavailable")} · ${escapeHtml(expiresText)}<br>${escapeHtml(shareStatus)}</div>
+        <code class="profile-key-value" id="profile-key-${fingerprint}" data-masked="${escapeHtml(mask)}">${escapeHtml(mask)}</code>
+      </div>
+      <div class="profile-key-actions">
+        <button class="btn btn-ghost btn-sm" type="button" onclick="revealProfileKey('premium','${fingerprint}',this)">Reveal</button>
+        <button class="btn btn-ghost btn-sm" type="button" onclick="copyProfileKey('premium','${fingerprint}')">Copy</button>
+        <button class="btn btn-gold btn-sm" type="button" onclick="copyPremiumForShare('${fingerprint}')">Share</button>
+      </div>
+    </article>`;
+  }).join("");
+
+  const licenseCards = licenseKeys.map((entry) => {
+    const fingerprint = licenseKeyFingerprint(entry.scriptId, entry.key);
+    const mask = maskCredential(entry.key);
+    const script = allScripts.find((item) => String(item.id) === String(entry.scriptId));
+    const expiryText = entry.expiry ? `Expires ${fmtDate(entry.expiry)}` : "No expiry recorded";
+    const hwidText = entry.hwid ? "Device bound" : "Not yet device-bound";
+    return `<article class="profile-key-card">
+      <div class="profile-key-meta"><div class="profile-key-title">${escapeHtml(script?.name || "Script license")}</div>
+        <div class="profile-key-sub">${escapeHtml(expiryText)} · ${escapeHtml(hwidText)}</div>
+        <code class="profile-key-value" id="profile-key-${fingerprint}" data-masked="${escapeHtml(mask)}">${escapeHtml(mask)}</code>
+      </div>
+      <div class="profile-key-actions">
+        <button class="btn btn-ghost btn-sm" type="button" onclick="revealProfileKey('license','${fingerprint}',this)">Reveal</button>
+        <button class="btn btn-ghost btn-sm" type="button" onclick="copyProfileKey('license','${fingerprint}')">Copy</button>
+      </div>
+    </article>`;
+  }).join("");
+
+  const notificationCards = shareRows.flatMap((share) => {
+    const keyHash = String(share.key_hash);
+    const username = escapeHtml(share.recipient_username || "Discord user");
+    const recipientId = escapeHtml(share.recipient_discord_id);
+    const cards = [];
+    if (share.status === "pending") {
+      cards.push(`<div class="profile-notice"><span class="profile-notice-mark">?</span><div><strong>${escapeHtml(String(share.plan).toUpperCase())} access request</strong>${username} · Discord ID ${recipientId} · requested ${escapeHtml(fmtDate(share.requested_at))}<div class="profile-key-actions" style="margin-top:10px"><button class="btn btn-gold btn-sm" type="button" onclick="managePremiumShare('${keyHash}','approve')">Approve</button><button class="btn btn-ghost btn-sm" type="button" onclick="managePremiumShare('${keyHash}','deny')">Deny</button></div></div></div>`);
+    } else if (share.status === "approved") {
+      cards.push(`<div class="profile-notice"><span class="profile-notice-mark">✓</span><div><strong>Shared access is active</strong>${username} · Discord ID ${recipientId}${share.expires_at ? ` · ends ${escapeHtml(fmtDate(share.expires_at))}` : " · lifetime"}<div class="profile-key-actions" style="margin-top:10px"><button class="btn btn-ghost btn-sm" type="button" onclick="managePremiumShare('${keyHash}','revoke')">Revoke access</button></div></div></div>`);
+    }
+    for (const attempt of share.blocked_attempts.slice(-5).reverse()) {
+      cards.push(`<div class="profile-notice"><span class="profile-notice-mark">!</span><div><strong>Blocked key-share attempt</strong>${escapeHtml(attempt.username || "Discord user")} · Discord ID ${escapeHtml(attempt.discordId || "unknown")} · ${escapeHtml(fmtDate(attempt.attemptedAt))}. No access was activated.</div></div>`);
+    }
+    return cards;
+  }).join("");
+
+  const body = `<main class="wrap" style="padding-bottom:42px">
+    <header class="workspace-panel profile-heading"><div><div class="panel-kicker">ACCOUNT / PROFILE</div><h1>${escapeHtml(user.username)}<span style="color:#a991ff">.</span></h1><p>Account stats, access keys, roles, and security activity tied to your signed-in Discord account.</p><div class="profile-role-list">${roleTags}</div></div><a class="btn btn-ghost btn-sm" href="/dashboard">Open workspace</a></header>
+    <section class="stats" aria-label="Profile stats">
+      <div class="stat"><b>${escapeHtml(planText)}</b><span>Current plan</span></div>
+      <div class="stat"><b>${ownedScripts.length}</b><span>Scripts owned</span></div>
+      <div class="stat"><b>${licenseKeys.length}</b><span>License keys assigned to you</span></div>
+      <div class="stat"><b>${premiumKeys.length}</b><span>Redeemed Premium/Ultra keys</span></div>
+    </section>
+    <section class="profile-section" aria-labelledby="profile-notices-title"><div class="profile-section-title"><h2 id="profile-notices-title">Notifications &amp; access requests</h2><span>${notificationCards ? "Recent activity" : "Inbox"}</span></div>
+      <div class="profile-key-list">${notificationCards || `<div class="profile-empty">No recent access requests or security notices.</div>`}</div>
+    </section>
+    <section class="profile-section" aria-labelledby="profile-premium-title"><div class="profile-section-title"><h2 id="profile-premium-title">Premium &amp; Ultra keys</h2><span>Masked by default</span></div>
+      <div class="profile-notice" style="margin-bottom:11px"><span class="profile-notice-mark">i</span><div><strong>Share safely</strong>Share copies the selected redeemed plan key. The recipient must sign in and submit it; access remains off until you approve their Discord account here. The key is not a script-loader license.</div></div>
+      <div class="profile-key-list">${premiumKeyCards || `<div class="profile-empty">No redeemed Premium or Ultra keys are linked to this account.</div>`}</div>
+    </section>
+    <section class="profile-section" aria-labelledby="profile-license-title"><div class="profile-section-title"><h2 id="profile-license-title">Script license keys</h2><span>Assigned to your Discord account</span></div>
+      <div class="profile-key-list">${licenseCards || `<div class="profile-empty">No script license keys are assigned to this Discord account.</div>`}</div>
+    </section>
+  </main>`;
+  const script = `window.LABMOUR_PROFILE_CSRF=${JSON.stringify(csrfToken)};var profileScript=document.createElement('script');profileScript.src='/profile.js';document.body.appendChild(profileScript);`;
+  res.set("Cache-Control", "no-store, private");
+  res.send(page({ req, title: "LABMOUR — Profile", active: "profile", body, script, workspace: true }));
+});
+
+app.get("/api/profile/premium-keys/:fingerprint/reveal", requireAuth, (req, res) => {
+  res.set("Cache-Control", "no-store, private").set("Pragma", "no-cache");
+  const userId = String(req.session.user.id);
+  if (!allowProfileReveal(userId)) return res.status(429).json({ error: "Reveal limit reached. Try again later." });
+  const fingerprint = String(req.params.fingerprint || "");
+  if (!/^[a-f0-9]{64}$/.test(fingerprint)) return res.status(404).json({ error: "Key not found." });
+  const entry = readPremiumKeys().find((item) => String(item.redeemedBy || "") === userId && premiumKeyHash(item.key) === fingerprint);
+  if (!entry) return res.status(404).json({ error: "Key not found." });
+  console.info(`Profile premium key revealed by ${userId} (${fingerprint.slice(0, 12)})`);
+  return res.json({ key: entry.key });
+});
+
+app.get("/api/profile/license-keys/:fingerprint/reveal", requireAuth, (req, res) => {
+  res.set("Cache-Control", "no-store, private").set("Pragma", "no-cache");
+  const userId = String(req.session.user.id);
+  if (!allowProfileReveal(userId)) return res.status(429).json({ error: "Reveal limit reached. Try again later." });
+  const fingerprint = String(req.params.fingerprint || "");
+  if (!/^[a-f0-9]{64}$/.test(fingerprint)) return res.status(404).json({ error: "Key not found." });
+  const entry = readKeys().find((item) => String(item.userId || "") === userId && licenseKeyFingerprint(item.scriptId, item.key) === fingerprint);
+  if (!entry) return res.status(404).json({ error: "Key not found." });
+  console.info(`Profile script key revealed by ${userId} (${fingerprint.slice(0, 12)})`);
+  return res.json({ key: entry.key });
 });
 
 // ==================== DASHBOARD ====================
@@ -4110,6 +4635,7 @@ async function runObf(){
   }
 }
 `
+    workspace: true,
   }));
 });
 
@@ -4407,7 +4933,7 @@ async function saveEdit(){
 $('editModal').addEventListener('click',function(e){if(e.target.id==='editModal')closeEdit();});
 document.addEventListener('keydown',function(e){if(e.key==='Escape'&&$('editModal').classList.contains('show'))closeEdit();});`;
 
-  res.send(page({ req, title: "THE LAB — Dashboard", active: "dashboard", body, script }));
+  res.send(page({ req, title: "THE LAB — Dashboard", active: "dashboard", body, script, workspace: true }));
 });
 
 // ==================== ADMIN: PLAYER SOURCE ====================
