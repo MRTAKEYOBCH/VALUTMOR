@@ -1666,8 +1666,19 @@ async function handleInteraction(interaction) {
         !(k.expiry && new Date(k.expiry) < new Date())
       );
       if (!validKey) return { code: null };
+      const keyLiteral = JSON.stringify(validKey.key);
+      const loaderUrl = JSON.stringify(`${CONFIG.apiBase}/api/loader/${encodeURIComponent(validKey.scriptId)}.lua`);
       return {
-        code: `script_key = "${validKey.key}"\nloadstring(game:HttpGet("${CONFIG.apiBase}/api/loader/${validKey.scriptId}.lua"))()`
+        code: `local _km_key = ${keyLiteral}
+pcall(function()
+  if type(getgenv) == "function" then
+    local _km_env = getgenv()
+    if type(_km_env) == "table" then _km_env.script_key = _km_key end
+  end
+end)
+pcall(function() if type(_G) == "table" then _G.script_key = _km_key end end)
+script_key = _km_key
+loadstring(game:HttpGet(${loaderUrl}))()`
       };
     }
 
