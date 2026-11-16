@@ -80,9 +80,8 @@ if (missing.length > 0) {
 CONFIG.apiBase = CONFIG.apiBase.replace(/\/+$/, "");
 console.log(`🚀 Multi-bot mode: ${BOTS.length} bot(s) akan dijalankan`);
 
-// Owner ID yang boleh pakai /premiumwhitelist dan /keypremium
-const OWNER_ID = "1493704991393845338";
-const OWNER_IDS = new Set([OWNER_ID, "1506377243553697927"]);
+// Comma-separated Discord user IDs authorized for owner-only bot commands.
+const OWNER_IDS = new Set(String(process.env.OWNER_IDS || process.env.OWNER_ID || "").split(",").map(id => id.trim()).filter(Boolean));
 function isOwnerId(id) { return OWNER_IDS.has(String(id)); }
 
 const DATA_DIR = path.join(__dirname, "data");
@@ -799,8 +798,14 @@ const createExtras = function createExtras(ctx) {
     }
     if (!role) return "❌ Role not found or invalid in this server.";
 
-    await interaction.guild.members.fetch().catch(() => {});
-    const members = role.members.filter(m => !m.user.bot);
+    let allMembers;
+    try {
+      allMembers = await interaction.guild.members.fetch();
+    } catch (err) {
+      console.error("Whitelist role member fetch failed:", describeAxiosError(err));
+      return "❌ I couldn't fetch the full member list, so no one was whitelisted. Ask an Administrator to enable the Server Members Intent for the bot, then try again.";
+    }
+    const members = allMembers.filter(m => !m.user.bot && m.roles.cache.has(String(targetId)));
     let added = 0, skipped = 0;
 
     for (const [, member] of members) {
@@ -818,12 +823,12 @@ const createExtras = function createExtras(ctx) {
     }
     writeKeys(keys);
 
-    const note = skipped > 0 ? ` (${added} added, ${skipped} already had access)` : (added ? ` (${added} added)` : "");
+    const note = ` (${added} added, ${skipped} already had access; ${members.size} non-bot members checked)`;
     return formatWhitelistMessage(`<@&${targetId}>`) + note;
   }
 
 
-  async function postWhitelistMessage(interaction, msg) {
+  async function postWhitelistMessage(interaction, msg, { suppressMentions = false } = {}) {
     if (typeof msg !== "string" || msg.startsWith("❌")) return false;
     let channel = interaction.channel;
     const configuredId = readConfig()[interaction.guildId]?.whitelistChannelId;
@@ -831,7 +836,10 @@ const createExtras = function createExtras(ctx) {
       try { channel = await interaction.guild.channels.fetch(String(configuredId)); } catch { channel = null; }
     }
     if (!channel || !channel.isTextBased()) return false;
-    try { await channel.send({ content: msg }); return true; } catch { return false; }
+    try {
+      await channel.send({ content: msg, ...(suppressMentions ? { allowedMentions: { parse: [] } } : {}) });
+      return true;
+    } catch { return false; }
   }
 
   // ==================== HANDLER ====================
@@ -1116,7 +1124,7 @@ async function handleAdditionalUtilityCommand(interaction, commandName) {
         new ButtonBuilder().setLabel("Dashboard").setStyle(ButtonStyle.Link).setURL(`${CONFIG.apiBase}/dashboard`),
         new ButtonBuilder().setLabel("Redeem key").setStyle(ButtonStyle.Link).setURL(`${CONFIG.apiBase}/redeem`)
       );
-      return interaction.editReply({ content: `**Website FAQ**\n• Upload or manage a script from the dashboard.\n• The uploader runs /setuppanel in this server to create its access panel.\n• An Administrator uses /setwhitelistrole to select the whitelist-manager role.\n• That role (and Administrators) can grant access with /whitelist.\n• Use /sitehealth if the website or database seems unavailable.\n• Script source is stored by the website; a panel is needed before the bot can grant access.`, components: [row] }).catch(() => {}), true;
+      return interaction.editReply({ content: `**Website FAQ**\n• Upload or manage a script from the dashboard.\n• The uploader runs /setuppanel in this server to create its access panel.\n• An Administrator uses /setwhitelistrole to select the whitelist-manager role.\n• That role (and Administrators) can grant access with /whitelist to a user or role.\n• Premium script owners can use /freemode to temporarily allow keyless access.\n• Use /sitehealth if the website or database seems unavailable.\n• Script source is stored by the website; a panel is needed before the bot can grant access.`, components: [row] }).catch(() => {}), true;
     }
 
     if (commandName === "whitelistconfig") {
@@ -1356,6 +1364,10 @@ const commands = [
     .addIntegerOption(o => o.setName("days").setDescription("Duration in days (0=lifetime)").setRequired(true))
     .addUserOption(o => o.setName("user").setDescription("User to whitelist").setRequired(false))
     .addRoleOption(o => o.setName("role").setDescription("Role to whitelist").setRequired(false)),
+  new SlashCommandBuilder()
+    .setName("freemode")
+    .setDescription("Enable or disable keyless access for one of your scripts (Premium)")
+    .setDMPermission(false),
   new SlashCommandBuilder()
     .setName("compensate")
     .setDescription("Adjust an existing user's key for one of your scripts")
@@ -1872,35 +1884,43 @@ async function handleInteraction(interaction) {
       if (interaction.customId === "freemode_select") {
         await interaction.deferReply({ ephemeral: true }).catch(() => {});
         try {
+          if (!interaction.guild || !hasPermission(interaction.member, interaction.guildId) || !(await checkPremium(interaction.user.id))) {
+            return interaction.editReply({ content: "❌ You no longer have permission or Premium access to change free mode." }).catch(() => {});
+          }
           const scriptId = interaction.values[0];
           const tempData = freeModeTempData.get(interaction.user.id);
-          if (!tempData) return interaction.editReply({ content: "❌ Session expired. Please run /freemode again." }).catch(() => {});
+          if (!tempData || tempData.guildId !== String(interaction.guildId) || Date.now() - tempData.createdAt > 10 * 60 * 1000) {
+            freeModeTempData.delete(interaction.user.id);
+            return interaction.editReply({ content: "❌ Session expired. Please run /freemode again." }).catch(() => {});
+          }
 
           const { mode } = tempData;
+          if (!['enable', 'disable'].includes(mode)) return interaction.editReply({ content: "❌ Invalid free-mode selection. Run /freemode again." }).catch(() => {});
+          const myScripts = await getScriptsByOwner(interaction.user.id, { bypassCache: true });
+          if (!myScripts.some(script => String(script.id) === String(scriptId))) {
+            freeModeTempData.delete(interaction.user.id);
+            return interaction.editReply({ content: "❌ That script is not owned by you or is no longer available." }).catch(() => {});
+          }
           freeModeTempData.delete(interaction.user.id);
+
+          const enabled = mode === "enable";
+          await axios.post(`${CONFIG.apiBase}/api/freemode/update`,
+            { guildId: interaction.guildId, scriptId, enabled },
+            { headers: internalHeaders, timeout: 8000 }
+          );
 
           const cfg = readConfig();
           if (!cfg[interaction.guildId]) cfg[interaction.guildId] = {};
           if (!cfg[interaction.guildId].freeMode) cfg[interaction.guildId].freeMode = {};
-
-          const enabled = mode === "enable";
           if (enabled) cfg[interaction.guildId].freeMode[scriptId] = true;
           else delete cfg[interaction.guildId].freeMode[scriptId];
           writeConfig(cfg);
 
-          try {
-            await axios.post(`${CONFIG.apiBase}/api/freemode/update`,
-              { guildId: interaction.guildId, scriptId, enabled },
-              { headers: internalHeaders, timeout: 8000 }
-            );
-          } catch (err) {
-            console.error(`❌ freemode/update failed: ${describeAxiosError(err)}`);
-          }
-
           return interaction.editReply({
             content: `✅ Free mode has been **${enabled ? "ENABLED" : "DISABLED"}**!`
           }).catch(() => {});
-        } catch {
+        } catch (err) {
+          console.error(`❌ freemode/update failed: ${describeAxiosError(err)}`);
           return interaction.editReply({ content: "❌ Failed to update free mode." }).catch(() => {});
         }
       }
@@ -1908,11 +1928,15 @@ async function handleInteraction(interaction) {
       if (interaction.customId === "freemode_mode_select") {
         await interaction.deferReply({ ephemeral: true }).catch(() => {});
         try {
+          if (!interaction.guild || !hasPermission(interaction.member, interaction.guildId) || !(await checkPremium(interaction.user.id))) {
+            return interaction.editReply({ content: "❌ You no longer have permission or Premium access to change free mode." }).catch(() => {});
+          }
           const mode = interaction.values[0];
-          const myScripts = await getScriptsByOwner(interaction.user.id);
+          if (!['enable', 'disable'].includes(mode)) return interaction.editReply({ content: "❌ Invalid mode. Run /freemode again." }).catch(() => {});
+          const myScripts = await getScriptsByOwner(interaction.user.id, { bypassCache: true });
           if (myScripts.length === 0) return interaction.editReply({ content: "❌ You don't have any scripts yet." }).catch(() => {});
 
-          freeModeTempData.set(interaction.user.id, { mode });
+          freeModeTempData.set(interaction.user.id, { mode, guildId: String(interaction.guildId), createdAt: Date.now() });
           const select = new StringSelectMenuBuilder()
             .setCustomId("freemode_select").setPlaceholder("Select a script...").addOptions(scriptSelectOptions(myScripts));
 
@@ -2523,7 +2547,7 @@ async function handleInteraction(interaction) {
           new ButtonBuilder().setLabel("Plans").setStyle(ButtonStyle.Link).setURL(`${CONFIG.apiBase}/pricing`)
         );
         return interaction.reply({
-          content: `**Website and whitelist quick start**\n1. Upload/manage scripts from the dashboard.\n2. The uploader runs /setuppanel in this server.\n3. An Administrator runs /setwhitelistrole; members with that role can use /whitelist.\nWebsite: /sitehealth, /myplan, /myscripts, /scriptcount, /mypanels, /mykeys.\nPanels: /panelscripts, /panelchannel, /panelstatus, /paneloverview.\nAccess: /myaccess, /whitelistcheck, /whitelistactive, /whitelistcount, /whitelistmissing.\nReports: /whiteliststats, /whitelistrecent, /whitelistexpiring, /whitelistexpired, /whitelistaudit, /whitelistuserlist, /whitelistcsv.\nSettings/help: /whitelistconfig, /whitelistroleinfo, /whitelistchannelinfo, /websitefaq.`,
+          content: `**Website and whitelist quick start**\n1. Upload/manage scripts from the dashboard.\n2. The uploader runs /setuppanel in this server.\n3. An Administrator runs /setwhitelistrole; members with that role can use /whitelist.\nWebsite: /sitehealth, /myplan, /myscripts, /scriptcount, /mypanels, /mykeys.\nPanels: /panelscripts, /panelchannel, /panelstatus, /paneloverview.\nAccess: /myaccess, /whitelist, /whitelistcheck, /whitelistactive, /whitelistcount, /whitelistmissing.\nPremium: /freemode temporarily opens one of your scripts for keyless access.\nReports: /whiteliststats, /whitelistrecent, /whitelistexpiring, /whitelistexpired, /whitelistaudit, /whitelistuserlist, /whitelistcsv.\nSettings/help: /whitelistconfig, /whitelistroleinfo, /whitelistchannelinfo, /websitefaq.`,
           components: [row],
           ephemeral: true
         }).catch(() => {});
