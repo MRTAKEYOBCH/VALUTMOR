@@ -2436,6 +2436,79 @@ html[data-theme="emerald"] ::selection{background:rgba(52,211,153,.34)}
 html[data-theme="ocean"] .invite-note,html[data-theme="ocean"] .bot-select{border-color:rgba(99,199,255,.2)!important;background:rgba(99,199,255,.07)!important}
 html[data-theme="violet"] .invite-note,html[data-theme="violet"] .bot-select{border-color:rgba(167,139,250,.22)!important;background:rgba(167,139,250,.08)!important}
 html[data-theme="emerald"] .invite-note,html[data-theme="emerald"] .bot-select{border-color:rgba(52,211,153,.22)!important;background:rgba(52,211,153,.07)!important}
+
+/* ===== NOVA: new look (tabs, nav, cards, buttons). Off when theme = Classic ===== */
+html:not([data-theme]){
+  --bg:#07070d;--bg2:#0c0c16;--panel:#11111d;--panel2:#181828;
+  --line:rgba(255,255,255,.08);--line2:rgba(255,255,255,.17);
+  --gold:#a394ff;--amber:#ff8ad8;--chrome:#ececf8;--violet:#6c5cff;--violet2:#ff8ad8;--cyan:#7ae7ff;
+  --ink:#f5f5fb;--mute:#9b9cb5;--mute2:#6d6e88;--on-accent:#fff;
+  --shadow-glow:0 0 70px rgba(124,107,255,.18);
+  --grad-gold:linear-gradient(120deg,#6f5cff 0%,#b061ff 52%,#ff7ac6 100%);
+  --grad-mesh:radial-gradient(900px 560px at 85% -10%,rgba(124,107,255,.22),transparent 62%),radial-gradient(760px 520px at -8% 22%,rgba(255,122,198,.1),transparent 62%);
+}
+html[data-theme="ocean"]{--on-accent:#04121f}
+html[data-theme="violet"]{--on-accent:#fff}
+html[data-theme="emerald"]{--on-accent:#03140d}
+html:not([data-theme="classic"]){--radius:18px;--radius-lg:24px}
+html:not([data-theme="classic"]) body{background-color:var(--bg);background-image:var(--grad-mesh);background-size:auto;background-attachment:fixed}
+@keyframes novaIn{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:none}}
+html:not([data-theme="classic"]) main.wrap,html:not([data-theme="classic"]) .workspace-main{animation:novaIn .35s ease both}
+
+/* floating pill navigation */
+html:not([data-theme="classic"]) .nav{top:10px;width:min(1260px,calc(100% - 24px));margin:10px auto 0;border:1px solid var(--line2);border-radius:22px;background:rgba(14,14,24,.68);backdrop-filter:blur(22px) saturate(150%);box-shadow:0 18px 50px rgba(0,0,0,.35),inset 0 1px 0 rgba(255,255,255,.06)}
+html:not([data-theme="classic"]) .nav-in{height:64px;width:100%;padding:0 14px 0 16px}
+html:not([data-theme="classic"]) .brand-logo{height:44px;filter:none}
+html:not([data-theme="classic"]) .nav-links{gap:2px;margin-left:14px}
+html:not([data-theme="classic"]) .nav-links a{padding:8px 13px;border:1px solid transparent;border-radius:999px;color:var(--mute);font-size:13px;font-weight:600;letter-spacing:0;text-transform:none}
+html:not([data-theme="classic"]) .nav-links a:hover{color:var(--ink);background:rgba(255,255,255,.06)}
+html:not([data-theme="classic"]) .nav-links a.on{color:var(--ink);background:rgba(255,255,255,.09);border-color:rgba(255,255,255,.14);box-shadow:none}
+html:not([data-theme="classic"]) .nav-links a.on::after{content:"";position:absolute;left:50%;bottom:3px;width:14px;height:3px;margin-left:-7px;border-radius:3px;background:var(--grad-gold)}
+html:not([data-theme="classic"]) .theme-sel{border-radius:999px;padding:7px 12px;background:rgba(255,255,255,.05);border-color:var(--line2)}
+
+/* workspace tabs: sidebar becomes a pill tab bar */
+@media(min-width:901px){
+  html:not([data-theme="classic"]) .workspace-shell{grid-template-columns:minmax(0,1fr);gap:14px;margin-top:16px}
+  html:not([data-theme="classic"]) .workspace-sidebar{position:sticky;top:84px;z-index:20;min-height:0;display:flex;align-items:center;gap:10px;padding:6px;border:1px solid var(--line2);border-radius:999px;background:rgba(14,14,24,.72);box-shadow:0 14px 40px rgba(0,0,0,.28);overflow-x:auto}
+  html:not([data-theme="classic"]) .workspace-side-title{padding:0 14px 0 16px;white-space:nowrap;color:var(--mute2)}
+  html:not([data-theme="classic"]) .workspace-sidebar nav{display:flex;gap:4px}
+  html:not([data-theme="classic"]) .workspace-side-foot{display:none}
+}
+html:not([data-theme="classic"]) .workspace-nav-link{min-height:40px;margin:0;padding:8px 16px;border-radius:999px;color:var(--mute);white-space:nowrap}
+html:not([data-theme="classic"]) .workspace-nav-link:hover{color:var(--ink);background:rgba(255,255,255,.07);border-color:transparent;transform:none}
+html:not([data-theme="classic"]) .workspace-nav-link.is-active{color:var(--on-accent);background:var(--grad-gold);border-color:transparent;box-shadow:0 8px 24px rgba(0,0,0,.3)}
+html:not([data-theme="classic"]) .workspace-dock{border-radius:999px;border:1px solid var(--line2);background:rgba(14,14,24,.82)}
+
+/* cards and panels */
+html:not([data-theme="classic"]) .workspace-panel,html:not([data-theme="classic"]) .stat,html:not([data-theme="classic"]) .form,html:not([data-theme="classic"]) .sc,html:not([data-theme="classic"]) .plan,html:not([data-theme="classic"]) .box,html:not([data-theme="classic"]) .card,html:not([data-theme="classic"]) .steps>div{border:1px solid var(--line);border-radius:var(--radius-lg);background:linear-gradient(180deg,rgba(255,255,255,.05),rgba(255,255,255,.015)),var(--panel);box-shadow:0 22px 54px rgba(0,0,0,.3),inset 0 1px 0 rgba(255,255,255,.06)}
+html:not([data-theme="classic"]) .workspace-panel:before{display:none}
+html:not([data-theme="classic"]) .card::before{opacity:.9}
+html:not([data-theme="classic"]) .plan.prem{border-color:var(--gold);box-shadow:0 22px 60px rgba(0,0,0,.34),0 0 60px rgba(124,107,255,.12)}
+html:not([data-theme="classic"]) .plan:hover,html:not([data-theme="classic"]) .steps>div:hover{border-color:var(--line2);transform:translateY(-3px)}
+html:not([data-theme="classic"]) .workspace-panel .panel-kicker{color:var(--gold);letter-spacing:1.6px}
+html:not([data-theme="classic"]) .kv{border-radius:16px;border-color:var(--line);background:rgba(255,255,255,.02)}
+html:not([data-theme="classic"]) .steps>div::before{border:none;border-radius:50%;background:var(--grad-gold);color:var(--on-accent);box-shadow:0 8px 20px rgba(0,0,0,.3)}
+html:not([data-theme="classic"]) .cta-band{border-radius:28px;border:1px solid var(--line2);background:var(--panel2);box-shadow:0 26px 70px rgba(0,0,0,.34)}
+html:not([data-theme="classic"]) .cta-band::before{background:radial-gradient(circle,var(--gold),transparent 70%);opacity:.18}
+html:not([data-theme="classic"]) .term{transform:none;border-radius:24px;border-color:var(--line2);background:linear-gradient(180deg,rgba(255,255,255,.05),rgba(255,255,255,.01)),#0a0a13}
+html:not([data-theme="classic"]) .term-bar{background:rgba(255,255,255,.04)}
+html:not([data-theme="classic"]) .hero-stats>div{min-width:0;margin:0 10px 10px 0;padding:14px 20px;border:1px solid var(--line);border-radius:16px;background:rgba(255,255,255,.03)}
+html:not([data-theme="classic"]) .hero h1 em,html:not([data-theme="classic"]) .page-head h1 em{background:var(--grad-gold);-webkit-background-clip:text;background-clip:text;color:transparent}
+html:not([data-theme="classic"]) .h-row h2{text-transform:none;letter-spacing:-.3px;color:var(--ink)}
+
+/* buttons, badges, inputs */
+html:not([data-theme="classic"]) .btn{border-radius:999px;letter-spacing:0}
+html:not([data-theme="classic"]) .btn-gold{background:var(--grad-gold);color:var(--on-accent);border:none;text-shadow:none;box-shadow:0 10px 28px rgba(0,0,0,.34),inset 0 1px 0 rgba(255,255,255,.28)}
+html:not([data-theme="classic"]) .btn-gold:hover{filter:brightness(1.08);box-shadow:0 14px 34px rgba(0,0,0,.42),0 0 28px rgba(124,107,255,.28)}
+html:not([data-theme="classic"]) .btn-ghost{background:rgba(255,255,255,.05);border-color:var(--line2);color:var(--ink)}
+html:not([data-theme="classic"]) .btn-ghost:hover{background:rgba(255,255,255,.09);border-color:var(--gold)}
+html:not([data-theme="classic"]) .btn-discord{background:#5865f2;border-radius:999px}
+html:not([data-theme="classic"]) .badge.prem{background:var(--grad-gold);color:var(--on-accent);box-shadow:none}
+html:not([data-theme="classic"]) .badge.free{background:rgba(255,255,255,.06);border-color:var(--line2);color:var(--mute)}
+html:not([data-theme="classic"]) input,html:not([data-theme="classic"]) textarea,html:not([data-theme="classic"]) select{border-radius:14px;background:rgba(255,255,255,.04);border-color:var(--line2)}
+html:not([data-theme="classic"]) input:focus,html:not([data-theme="classic"]) textarea:focus,html:not([data-theme="classic"]) select:focus{border-color:var(--gold);box-shadow:0 0 0 4px rgba(124,107,255,.16)}
+html:not([data-theme="classic"]) .foot{border-top:1px solid var(--line)}
+@media(prefers-reduced-motion:reduce){html:not([data-theme="classic"]) main.wrap,html:not([data-theme="classic"]) .workspace-main{animation:none}}
 `;
 
 const SHARED_JS = `
@@ -2504,7 +2577,7 @@ ${FONTS}
     ${isAdminUser ? link("/admin/dashboard", "🛡️ Admin", "admin") : ""}
     <a href="${DISCORD_INVITE}" target="_blank" rel="noopener">Discord</a>
   </nav>
-  <div class="nav-right"><select id="themeSel" class="theme-sel" aria-label="Site theme" onchange="setTheme(this.value)"><option value="gold">Gold &amp; Chrome</option><option value="ocean">Ocean Blue</option><option value="violet">Violet Night</option><option value="emerald">Emerald</option></select>${right}</div>
+  <div class="nav-right"><select id="themeSel" class="theme-sel" aria-label="Site theme" onchange="setTheme(this.value)"><option value="gold">Nova (new look)</option><option value="ocean">Nova · Ocean</option><option value="violet">Nova · Violet</option><option value="emerald">Nova · Emerald</option><option value="classic">Classic (old look)</option></select>${right}</div>
 </div></header>
 ${workspace ? `<div class="workspace-shell">${workspaceSidebar(active)}<div class="workspace-main">${body}</div></div>${workspaceDock(active)}` : body}
 ${bare ? "" : `<footer class="foot"><div class="wrap foot-in">
