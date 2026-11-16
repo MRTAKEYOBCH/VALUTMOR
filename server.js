@@ -19,6 +19,7 @@ const GUILDS_FILE = path.join(DATA_DIR, "guilds.json");
 const PREMIUM_FILE = path.join(DATA_DIR, "premium.json");
 const PREMIUM_KEYS_FILE = path.join(DATA_DIR, "premium_keys.json");
 const HWID_COOLDOWN_FILE = path.join(DATA_DIR, "hwid_cooldowns.json");
+const PAYMENTS_FILE = path.join(DATA_DIR, "payments.json");
 
 const PUBLIC_DIR = path.join(__dirname, "public");
 
@@ -274,6 +275,7 @@ const STORE_KEYS = {
   [OBF_USAGE_FILE]: "obf_usage",
   [BLACKLIST_FILE]: "blacklist",
   [BOT_STATS_FILE]: "bot_stats",
+  [PAYMENTS_FILE]: "payments",
 };
 
 const STORE_DEFAULTS = {
@@ -287,6 +289,7 @@ const STORE_DEFAULTS = {
   obf_usage: {},
   blacklist: [],
   bot_stats: {},
+  payments: [],
 };
 
 const memoryStore = {};
@@ -581,6 +584,7 @@ async function initPostgres() {
       ["obf_usage", OBF_USAGE_FILE],
       ["blacklist", BLACKLIST_FILE],
       ["bot_stats", BOT_STATS_FILE],
+      ["payments", PAYMENTS_FILE],
     ]) {
       const result = await client.query("SELECT value FROM app_store WHERE key = $1", [key]);
       if (result.rowCount) {
@@ -2567,6 +2571,7 @@ ${FONTS}
     ${link("/", "Control room", "home")}
     ${link("/#features", "Capabilities", "features")}
     ${link("/pricing", "Plans", "pricing")}
+    ${link("/pay", "Pay", "pay")}
     ${link("/updates", "LABMOUR Updates", "updates")}
     ${link("/redeem", "Access key", "redeem")}
     ${link("/dashboard", "Workspace", "dashboard")}
@@ -2574,6 +2579,7 @@ ${FONTS}
     ${link("/obf", "Protection lab", "obf")}
     ${isAdminUser ? link("/admin/sources", "🕵️ Player Source", "sources") : ""}
     ${isAdminUser ? link("/admin/servers", "🤖 Bot Servers", "servers") : ""}
+    ${isAdminUser ? link("/admin/payments", "💸 Payments", "payments") : ""}
     ${isAdminUser ? link("/admin/dashboard", "🛡️ Admin", "admin") : ""}
     <a href="${DISCORD_INVITE}" target="_blank" rel="noopener">Discord</a>
   </nav>
@@ -4421,7 +4427,8 @@ app.get("/pricing", (req, res) => {
       </ol>
       <div style="margin-top:18px;display:flex;gap:10px;flex-wrap:wrap">
         <a class="btn btn-discord btn-sm" href="${DISCORD_INVITE}" target="_blank" rel="noopener">Join Discord</a>
-        <a class="btn btn-gold btn-sm" href="/redeem">Redeem a key</a>
+        <a class="btn btn-gold btn-sm" href="/pay">Pay with Apple Cash</a>
+        <a class="btn btn-ghost btn-sm" href="/redeem">Redeem a key</a>
       </div>
     </div>
     <div class="box faq">
@@ -5377,6 +5384,319 @@ app.post("/admin/premium-keys/create", isAdmin, (req, res) => {
   return res.json({ success: true, keys: created, plan, lifetime: isLifetime, durationMs: isLifetime ? null : durationMs });
 });
 
+// ==================== E-WALLET PAYMENTS (pay to phone number) ====================
+const PAY_PHONE = String(process.env.PAY_PHONE || "7279027507").replace(/[^\d+]/g, "");
+const PAY_ACCOUNT_NAME = String(process.env.PAY_ACCOUNT_NAME || "").trim();
+const PAY_WALLETS = String(process.env.PAY_WALLETS || "Apple Cash").split(",").map((w) => w.trim()).filter(Boolean);
+const PAY_WEBHOOK_URL = String(process.env.PAY_WEBHOOK_URL || "").trim();
+const PAY_PLANS = {
+  premium: { label: "Premium", amount: Math.round((parseFloat(process.env.PAY_PREMIUM_USD) || 2) * 100), days: 30 },
+  ultra: { label: "Ultra Premium", amount: Math.round((parseFloat(process.env.PAY_ULTRA_USD) || 5) * 100), days: 30 },
+};
+const PAY_OPEN = new Set(["awaiting", "submitted"]);
+
+function readPayments() { return readJSON(PAYMENTS_FILE, []); }
+function writePayments(data) { return writeJSON(PAYMENTS_FILE, Array.isArray(data) ? data : []); }
+function fmtIDR(cents) { return "$" + ((Number(cents) || 0) / 100).toFixed(2); }
+function cleanText(v, max) { return String(v == null ? "" : v).replace(/[\u0000-\u001f\u007f]/g, " ").trim().slice(0, max); }
+
+/** Adds plan time to a user the same way a redeemed Premium key does. */
+function grantPremiumPlan(userId, plan, durationMs, via) {
+  const now = Date.now();
+  const p = readPremium();
+  const existing = p[userId];
+  let newExpiry;
+  if (durationMs === null) newExpiry = null;
+  else if (existing && !existing.expiry) newExpiry = null;
+  else {
+    const current = existing && existing.expiry ? new Date(existing.expiry).getTime() : 0;
+    const base = current > now ? current : now;
+    newExpiry = new Date(base + durationMs).toISOString();
+  }
+  const wanted = String(plan).toLowerCase() === "ultra" ? "ultra" : "premium";
+  const prevPlan = existing && (!existing.expiry || new Date(existing.expiry) > new Date())
+    ? String(existing.plan || "premium").toLowerCase() : null;
+  const finalPlan = (prevPlan === "ultra" || wanted === "ultra") ? "ultra" : wanted;
+  p[userId] = { plan: finalPlan, expiry: newExpiry, since: existing?.since || new Date().toISOString(), updatedAt: new Date().toISOString(), via: via || "payment" };
+  writePremium(p);
+  return { plan: finalPlan, expiry: newExpiry };
+}
+
+function payStatusLabel(status) {
+  return { awaiting: "Waiting for your payment", submitted: "Waiting for staff to confirm", approved: "Approved", rejected: "Rejected", cancelled: "Cancelled" }[status] || status;
+}
+
+function payOrderCard(o) {
+  const plan = PAY_PLANS[o.plan] || { label: o.plan };
+  const rows = `<div class="kv">
+      <div><span>Order</span><b class="mono">#${escapeHtml(o.id)}</b></div>
+      <div><span>Plan</span><b>${escapeHtml(plan.label)}${plan.days ? " · " + plan.days + " days" : ""}</b></div>
+      <div><span>Wallet</span><b>${escapeHtml(o.wallet)}</b></div>
+      <div><span>Status</span><b>${escapeHtml(payStatusLabel(o.status))}</b></div>
+    </div>`;
+  if (o.status === "awaiting") {
+    return `<article class="workspace-panel pay-order" data-order="${escapeHtml(o.id)}" style="margin-top:18px">
+      <div class="panel-kicker">STEP 2 · SEND THE PAYMENT</div>
+      <h2>Send exactly <span class="mono">${escapeHtml(fmtIDR(o.amount))}</span></h2>
+      <p class="panel-copy">Use the exact amount. The extra cents identify your payment, so do not round it.</p>
+      <div class="kv">
+        <div><span>Amount</span><b>${escapeHtml(fmtIDR(o.amount))} <button class="btn btn-ghost btn-sm" type="button" data-copy="${escapeHtml((o.amount / 100).toFixed(2))}">Copy</button></b></div>
+        <div><span>Send to (${escapeHtml(o.wallet)})</span><b class="mono">${escapeHtml(PAY_PHONE)} <button class="btn btn-ghost btn-sm" type="button" data-copy="${escapeHtml(PAY_PHONE)}">Copy</button></b></div>
+        ${PAY_ACCOUNT_NAME ? `<div><span>Account name</span><b>${escapeHtml(PAY_ACCOUNT_NAME)}</b></div>` : ""}
+        <div><span>Order</span><b class="mono">#${escapeHtml(o.id)}</b></div>
+      </div>
+      <div class="stack" style="display:grid;gap:10px;margin-top:18px">
+        <input name="senderName" maxlength="60" placeholder="Name on your Apple Cash" autocomplete="off">
+        <input name="senderPhone" maxlength="20" placeholder="Your phone number (optional)" inputmode="tel" autocomplete="off">
+        <input name="note" maxlength="200" placeholder="Note or reference (optional)" autocomplete="off">
+        <button class="btn btn-gold btn-block" type="button" data-confirm>I have paid</button>
+        <button class="btn btn-ghost btn-block" type="button" data-cancel>Cancel order</button>
+      </div>
+    </article>`;
+  }
+  const extra = o.status === "submitted"
+    ? `<p class="panel-copy">Staff will check the payment and turn Premium on. This usually does not take long.</p>`
+    : o.status === "approved" ? `<p class="panel-copy">Your plan is active. Thank you!</p>`
+    : o.status === "rejected" ? `<p class="panel-copy">${o.resolutionNote ? escapeHtml(o.resolutionNote) : "This payment could not be confirmed."} Open a ticket on Discord if you think this is a mistake.</p>` : "";
+  return `<article class="workspace-panel" style="margin-top:18px"><div class="panel-kicker">${escapeHtml(fmtIDR(o.amount))}</div>${rows}${extra}</article>`;
+}
+
+app.get("/pay", requireAuth, (req, res) => {
+  const user = req.session.user;
+  const userId = String(user.id);
+  const csrf = getCsrfToken(req);
+  const orders = readPayments().filter((o) => o.userId === userId).sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt)));
+  const open = orders.filter((o) => PAY_OPEN.has(o.status));
+  const history = orders.filter((o) => !PAY_OPEN.has(o.status)).slice(0, 5);
+  const configured = !!PAY_PHONE;
+
+  const planOptions = Object.entries(PAY_PLANS).map(([key, p]) => `<option value="${escapeHtml(key)}">${escapeHtml(p.label)} — ${escapeHtml(fmtIDR(p.amount))} + a few cents / ${p.days} days</option>`).join("");
+  const walletOptions = PAY_WALLETS.map((w) => `<option value="${escapeHtml(w)}">${escapeHtml(w)}</option>`).join("");
+
+  const body = `<main class="wrap" style="padding-bottom:60px">
+    <div class="page-head">
+      <div class="panel-kicker">APPLE CASH PAYMENT</div>
+      <h1>Pay with <em>Apple Cash</em></h1>
+      <p>Send the payment straight to our phone number with ${escapeHtml(PAY_WALLETS.join(", "))}. No bank transfer needed.</p>
+    </div>
+    ${configured ? `<section class="workspace-grid">
+      <div class="workspace-panel">
+        <div class="panel-kicker">STEP 1 · CREATE AN ORDER</div>
+        <h2>Choose your plan</h2>
+        <div class="form" style="margin-top:16px;display:grid;gap:12px">
+          <label class="l">Plan<select id="payPlan">${planOptions}</select></label>
+          <label class="l">Pay with<select id="payWallet">${walletOptions}</select></label>
+          <button class="btn btn-gold" id="payCreate" type="button">Create order</button>
+        </div>
+      </div>
+      <aside class="workspace-panel">
+        <div class="panel-kicker">HOW IT WORKS</div>
+        <div class="kv" style="margin-top:14px"><div><span>1</span><b>Create an order</b></div><div><span>2</span><b>Send the exact amount</b></div><div><span>3</span><b>Press "I have paid"</b></div><div><span>4</span><b>Staff confirms, plan turns on</b></div></div>
+      </aside>
+    </section>` : `<div class="workspace-panel"><h2>Not available yet</h2><p class="panel-copy">Apple Cash payments are not set up yet. You can still buy Premium through a ticket on our <a href="${DISCORD_INVITE}" target="_blank" rel="noopener" style="color:var(--gold)">Discord</a>.</p></div>`}
+    ${open.map(payOrderCard).join("")}
+    ${history.length ? `<div class="h-row" style="margin-top:34px"><h2>Recent orders</h2><span class="ln"></span></div>${history.map(payOrderCard).join("")}` : ""}
+  </main>`;
+
+  const script = `
+var PAY_CSRF=${JSON.stringify(csrf)};
+async function payApi(url,body){
+  var r=await fetch(url,{method:'POST',headers:{'Content-Type':'application/json','X-CSRF-Token':PAY_CSRF},body:JSON.stringify(body||{})});
+  var d=await r.json().catch(function(){return {};});
+  return {ok:r.ok,d:d};
+}
+var createBtn=document.getElementById('payCreate');
+if(createBtn)createBtn.addEventListener('click',async function(){
+  createBtn.disabled=true;createBtn.textContent='Creating...';
+  var res=await payApi('/api/pay/orders',{plan:$('payPlan').value,wallet:$('payWallet').value});
+  if(!res.ok){toast(res.d.error||'Could not create order','err');createBtn.disabled=false;createBtn.textContent='Create order';return;}
+  location.reload();
+});
+document.addEventListener('click',async function(e){
+  var c=e.target.closest('[data-copy]');
+  if(c){copyText(c.dataset.copy);return;}
+  var card=e.target.closest('[data-order]');
+  if(!card)return;
+  var id=card.dataset.order;
+  if(e.target.closest('[data-confirm]')){
+    var name=card.querySelector('[name=senderName]').value.trim();
+    if(!name){toast('Enter the name on your Apple Cash','err');return;}
+    var b=e.target.closest('[data-confirm]');b.disabled=true;b.textContent='Sending...';
+    var res=await payApi('/api/pay/orders/'+id+'/confirm',{senderName:name,senderPhone:card.querySelector('[name=senderPhone]').value,note:card.querySelector('[name=note]').value});
+    if(!res.ok){toast(res.d.error||'Could not send','err');b.disabled=false;b.textContent='I have paid';return;}
+    toast('Sent. Staff will confirm your payment.','ok');setTimeout(function(){location.reload();},900);
+  } else if(e.target.closest('[data-cancel]')){
+    if(!confirm('Cancel this order?'))return;
+    var res2=await payApi('/api/pay/orders/'+id+'/cancel');
+    if(!res2.ok){toast(res2.d.error||'Could not cancel','err');return;}
+    location.reload();
+  }
+});
+`;
+  res.send(page({ req, title: "THE LAB — Pay with Apple Cash", active: "pay", body, script }));
+});
+
+app.post("/api/pay/orders", requireAuth, requireCsrf, (req, res) => {
+  if (!PAY_PHONE) return res.status(503).json({ error: "Apple Cash payments are not set up yet." });
+  const user = req.session.user;
+  const userId = String(user.id);
+  const planKey = String(req.body.plan || "");
+  const plan = PAY_PLANS[planKey];
+  if (!plan) return res.status(400).json({ error: "Choose a valid plan." });
+  const wallet = PAY_WALLETS.find((w) => w === String(req.body.wallet || ""));
+  if (!wallet) return res.status(400).json({ error: "Choose a valid payment method." });
+
+  const all = readPayments();
+  const openMine = all.filter((o) => o.userId === userId && PAY_OPEN.has(o.status));
+  if (openMine.length >= 3) return res.status(429).json({ error: "You already have 3 open orders. Finish or cancel one first." });
+
+  const usedAmounts = new Set(all.filter((o) => PAY_OPEN.has(o.status)).map((o) => o.amount));
+  let code = 0;
+  for (let i = 0; i < 60; i++) {
+    const c = 1 + crypto.randomInt(0, 49);
+    if (!usedAmounts.has(plan.amount + c)) { code = c; break; }
+  }
+  if (!code) return res.status(503).json({ error: "Could not reserve a payment amount. Try again." });
+
+  const order = {
+    id: crypto.randomBytes(4).toString("hex"),
+    userId, username: cleanText(user.username, 60),
+    plan: planKey, wallet,
+    baseAmount: plan.amount, uniqueCode: code, amount: plan.amount + code,
+    durationMs: plan.days * 86400000,
+    status: "awaiting", createdAt: new Date().toISOString(),
+  };
+  all.push(order);
+  writePayments(all);
+  return res.json({ success: true, order: { id: order.id, amount: order.amount } });
+});
+
+app.post("/api/pay/orders/:id/confirm", requireAuth, requireCsrf, (req, res) => {
+  const id = String(req.params.id);
+  if (!/^[a-f0-9]{8}$/.test(id)) return res.status(400).json({ error: "Invalid order." });
+  const all = readPayments();
+  const order = all.find((o) => o.id === id && o.userId === String(req.session.user.id));
+  if (!order) return res.status(404).json({ error: "Order not found." });
+  if (order.status !== "awaiting") return res.status(409).json({ error: "This order was already sent or closed." });
+  const senderName = cleanText(req.body.senderName, 60);
+  if (!senderName) return res.status(400).json({ error: "Enter the name on your Apple Cash." });
+  order.senderName = senderName;
+  order.senderPhone = cleanText(req.body.senderPhone, 20).replace(/[^\d+]/g, "");
+  order.note = cleanText(req.body.note, 200);
+  order.status = "submitted";
+  order.submittedAt = new Date().toISOString();
+  writePayments(all);
+
+  if (PAY_WEBHOOK_URL) {
+    void axios.post(PAY_WEBHOOK_URL, {
+      content: `💸 New payment to review: **${order.username}** · ${PAY_PLANS[order.plan].label} · ${fmtIDR(order.amount)} (${order.wallet}). Review: ${PUBLIC_ORIGIN}/admin/payments`,
+      allowed_mentions: { parse: [] },
+    }, { timeout: 8000 }).catch((err) => console.warn("⚠️ Payment webhook failed:", err.message));
+  }
+  return res.json({ success: true });
+});
+
+app.post("/api/pay/orders/:id/cancel", requireAuth, requireCsrf, (req, res) => {
+  const id = String(req.params.id);
+  if (!/^[a-f0-9]{8}$/.test(id)) return res.status(400).json({ error: "Invalid order." });
+  const all = readPayments();
+  const order = all.find((o) => o.id === id && o.userId === String(req.session.user.id));
+  if (!order) return res.status(404).json({ error: "Order not found." });
+  if (order.status !== "awaiting") return res.status(409).json({ error: "Only unpaid orders can be cancelled." });
+  order.status = "cancelled";
+  order.resolvedAt = new Date().toISOString();
+  writePayments(all);
+  return res.json({ success: true });
+});
+
+// ---- owner review ----
+app.get("/admin/payments", isAdmin, (req, res) => {
+  const csrf = getCsrfToken(req);
+  const all = readPayments().slice().sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt)));
+  const review = all.filter((o) => o.status === "submitted");
+  const waiting = all.filter((o) => o.status === "awaiting");
+  const done = all.filter((o) => !PAY_OPEN.has(o.status)).slice(0, 30);
+
+  const card = (o, actions) => {
+    const plan = PAY_PLANS[o.plan] || { label: o.plan };
+    return `<article class="workspace-panel" data-order="${escapeHtml(o.id)}" style="margin-top:14px">
+      <div class="panel-kicker">#${escapeHtml(o.id)} · ${escapeHtml(payStatusLabel(o.status))}</div>
+      <h2>${escapeHtml(fmtIDR(o.amount))} <span style="font-size:14px;color:var(--mute)">${escapeHtml(plan.label)} · ${escapeHtml(o.wallet)}</span></h2>
+      <div class="kv">
+        <div><span>User</span><b>${escapeHtml(o.username)} <span class="mono" style="font-size:11px">${escapeHtml(o.userId)}</span></b></div>
+        <div><span>Created</span><b>${escapeHtml(fmtDate(o.createdAt))}</b></div>
+        ${o.senderName ? `<div><span>Sender name</span><b>${escapeHtml(o.senderName)}</b></div>` : ""}
+        ${o.senderPhone ? `<div><span>Sender number</span><b class="mono">${escapeHtml(o.senderPhone)}</b></div>` : ""}
+        ${o.note ? `<div><span>Note</span><b>${escapeHtml(o.note)}</b></div>` : ""}
+        ${o.resolutionNote ? `<div><span>Reason</span><b>${escapeHtml(o.resolutionNote)}</b></div>` : ""}
+      </div>
+      ${actions ? `<div style="display:flex;gap:10px;margin-top:16px;flex-wrap:wrap"><button class="btn btn-gold btn-sm" type="button" data-approve>Approve and activate</button><button class="btn btn-ghost btn-sm" type="button" data-reject>Reject</button></div>` : ""}
+    </article>`;
+  };
+  const section = (title, list, actions, empty) => `<div class="h-row" style="margin-top:34px"><h2>${title} (${list.length})</h2><span class="ln"></span></div>${list.length ? list.map((o) => card(o, actions)).join("") : `<p class="panel-copy">${empty}</p>`}`;
+
+  const body = `<main class="wrap" style="padding-bottom:60px">
+    <div class="workspace-panel page-head">
+      <div class="panel-kicker">OWNER TOOL / PAYMENTS</div>
+      <h1>Apple Cash payments</h1>
+      <p>Open Apple Cash, check that the exact amount arrived, then approve. Approving turns the plan on right away.${PAY_PHONE ? "" : " <b>PAY_PHONE is not set, so users cannot create orders yet.</b>"}</p>
+    </div>
+    ${section("Needs review", review, true, "Nothing to review.")}
+    ${section("Waiting for payment", waiting, true, "No unpaid orders.")}
+    ${section("History", done, false, "No past orders yet.")}
+  </main>`;
+  const script = `
+var ADM_CSRF=${JSON.stringify(csrf)};
+document.addEventListener('click',async function(e){
+  var card=e.target.closest('[data-order]');if(!card)return;
+  var approve=e.target.closest('[data-approve]'),reject=e.target.closest('[data-reject]');
+  if(!approve&&!reject)return;
+  var id=card.dataset.order,body={};
+  if(approve&&!confirm('Approve order #'+id+' and activate the plan?'))return;
+  if(reject){var why=prompt('Reason for rejecting (shown to the user):','Payment not received');if(why===null)return;body.reason=why;}
+  var btn=approve||reject;btn.disabled=true;
+  try{
+    var r=await fetch('/api/admin/payments/'+id+'/'+(approve?'approve':'reject'),{method:'POST',headers:{'Content-Type':'application/json','X-CSRF-Token':ADM_CSRF},body:JSON.stringify(body)});
+    var d=await r.json().catch(function(){return {};});
+    if(!r.ok){toast(d.error||'Failed','err');btn.disabled=false;return;}
+    toast(approve?'Approved. Plan activated.':'Rejected.','ok');setTimeout(function(){location.reload();},700);
+  }catch(err){toast('Server error','err');btn.disabled=false;}
+});
+`;
+  res.send(page({ req, title: "THE LAB — Payments", active: "admin", body, script }));
+});
+
+app.post("/api/admin/payments/:id/approve", isAdmin, requireCsrf, (req, res) => {
+  const id = String(req.params.id);
+  if (!/^[a-f0-9]{8}$/.test(id)) return res.status(400).json({ error: "Invalid order." });
+  const all = readPayments();
+  const order = all.find((o) => o.id === id);
+  if (!order) return res.status(404).json({ error: "Order not found." });
+  if (!PAY_OPEN.has(order.status)) return res.status(409).json({ error: "This order is already closed." });
+  const result = grantPremiumPlan(order.userId, order.plan, order.durationMs, "payment");
+  order.status = "approved";
+  order.resolvedAt = new Date().toISOString();
+  order.resolvedBy = String(req.session.user.id);
+  writePayments(all);
+  console.log(`💸 Payment #${order.id} approved: ${order.plan} for ${order.userId} (${order.username}), expiry ${result.expiry || "lifetime"}`);
+  return res.json({ success: true, plan: result.plan, expiry: result.expiry });
+});
+
+app.post("/api/admin/payments/:id/reject", isAdmin, requireCsrf, (req, res) => {
+  const id = String(req.params.id);
+  if (!/^[a-f0-9]{8}$/.test(id)) return res.status(400).json({ error: "Invalid order." });
+  const all = readPayments();
+  const order = all.find((o) => o.id === id);
+  if (!order) return res.status(404).json({ error: "Order not found." });
+  if (!PAY_OPEN.has(order.status)) return res.status(409).json({ error: "This order is already closed." });
+  order.status = "rejected";
+  order.resolutionNote = cleanText(req.body.reason, 200) || "Payment not received";
+  order.resolvedAt = new Date().toISOString();
+  order.resolvedBy = String(req.session.user.id);
+  writePayments(all);
+  return res.json({ success: true });
+});
+
 // ==================== OWNER BOT SERVERS ====================
 function formatServerTime(iso) {
   if (!iso) return "never";
@@ -5476,6 +5796,7 @@ app.get("/admin/dashboard", isAdmin, (req, res) => {
     ["Premium keys (unused)", pkeys.filter((k) => !k.redeemedBy).length],
     ["Premium keys (redeemed)", pkeys.filter((k) => k.redeemedBy).length],
     ["Discord servers (all bots)", readJSON(GUILDS_FILE, []).length],
+    ["Payments to review", readPayments().filter((o) => o.status === "submitted").length],
   ];
   const body = `<main class="wrap center"><div class="card" style="width:min(560px,100%)">
     <h1>Admin overview</h1>
@@ -5484,6 +5805,7 @@ app.get("/admin/dashboard", isAdmin, (req, res) => {
       <a class="btn btn-gold btn-block" href="/admin/premium-keys">🔑 Premium Keys</a>
       <a class="btn btn-ghost btn-block" href="/admin/sources">🕵️ Player Source</a>
       <a class="btn btn-ghost btn-block" href="/admin/servers">🤖 Bot Servers</a>
+      <a class="btn btn-ghost btn-block" href="/admin/payments">💸 Payments</a>
       <a class="btn btn-ghost btn-block" href="/dashboard">Back to dashboard</a>
     </div>
   </div></main>`;
