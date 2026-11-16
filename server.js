@@ -2239,6 +2239,11 @@ input::placeholder,textarea::placeholder{color:#72767d}
 .bot-avatar{border-color:rgba(210,173,99,.35)!important}.bot-select{background:rgba(210,173,99,.08)!important}
 .invite-note{border-color:rgba(210,173,99,.18)!important;background:rgba(210,173,99,.055)!important}
 .guide-dot.selected{background:var(--gold)!important;color:var(--gold)!important}
+.update-card{padding:clamp(20px,3vw,32px);margin-bottom:18px}
+.update-card h2{font-family:'Sora',sans-serif;font-size:clamp(23px,3vw,32px);letter-spacing:-.8px;margin:14px 0 8px}
+.update-list{margin:18px 0 0;padding-left:20px;color:var(--mute);line-height:1.75}
+.update-list li{padding:0 0 11px 3px}
+.update-list li::marker{color:var(--gold)}
 @media(max-width:860px){
   .wrap{width:min(100% - 28px,1220px)}.nav-in{height:70px}.brand-logo{height:42px}.nav-links{top:70px;background:#111316;border-bottom-color:rgba(200,205,213,.17)}
   .hero{grid-template-columns:1fr;gap:38px;padding:82px 0 62px}.hero:before{top:28px;right:0}.hero h1{font-size:clamp(42px,10vw,66px)}.term{transform:none}.hero-stats>div{min-width:100px;padding-right:12px;margin-right:12px}.split{grid-template-columns:1fr;gap:32px}.workspace-grid{grid-template-columns:1fr}.invite-guide{position:static}
@@ -2286,6 +2291,7 @@ ${FONTS}
     ${link("/", "Control room", "home")}
     ${link("/#features", "Capabilities", "features")}
     ${link("/pricing", "Plans", "pricing")}
+    ${link("/updates", "Updates", "updates")}
     ${link("/redeem", "Access key", "redeem")}
     ${link("/dashboard", "Workspace", "dashboard")}
     ${link("/obf", "Protection lab", "obf")}
@@ -2298,7 +2304,7 @@ ${FONTS}
 ${body}
 ${bare ? "" : `<footer class="foot"><div class="wrap foot-in">
   <span>LABMOUR — Lua whitelisting</span>
-  <nav><a href="/pricing">Pricing</a><a href="/redeem">Redeem</a><a href="${BOT_INVITE}" target="_blank" rel="noopener">Invite bot</a><a href="${DISCORD_INVITE}" target="_blank" rel="noopener">Support</a></nav>
+  <nav><a href="/pricing">Pricing</a><a href="/updates">Updates</a><a href="/redeem">Redeem</a><a href="${BOT_INVITE}" target="_blank" rel="noopener">Invite bot</a><a href="${DISCORD_INVITE}" target="_blank" rel="noopener">Support</a></nav>
 </div></footer>`}
 <script>${SHARED_JS}${script || ""}</script>
 </body>
@@ -3806,6 +3812,59 @@ app.get("/", (req, res) => {
   </section>
 </main>`;
   res.send(page({ req, title: "THE LAB — Lua Protection System", active: "home", body }));
+});
+
+app.get("/updates", (req, res) => {
+  const releases = [
+    {
+      version: "1.4.3",
+      label: "LATEST UPDATE · @everyone",
+      items: [
+        "Fresh workspace design: aurora backdrop, cleaner cards, sharper sidebar.",
+        "Mobile tabs are now a floating pill dock that scrolls sideways, with custom icons.",
+        "New Profile tab: your stats, staff roles, and notifications in one page.",
+        "Every Premium and Ultra key now shows on Profile, with copy and share.",
+        "Share API key with one account: they request, you verify, and only then it activates. Anyone else who tries that key is blocked and reported to you in Profile.",
+        "Script license keys are listed masked, with a shortcut to reveal them."
+      ]
+    },
+    {
+      version: "1.3.3",
+      label: "PREVIOUS UPDATE · @everyone",
+      items: [
+        "New engine: XKingmor — our strongest VM yet, with opcode numbers mixed per build and layered byte keys. Premium and Ultra only; Free sees it locked and cannot use it, even through the API.",
+        "V11/V12 FPS drop fixed — heavy scripts went from about 12 seconds to about 1.2 seconds.",
+        "New Style UI, fully in English, back to the purple, white, and black theme.",
+        "Engine picker now lives inside Protect as well, with Macro selection next to the Obfuscator tab.",
+        "Bug fixes: HTML escaping on several pages, obfuscation configuration on save, and a 32-bit overflow in the session digest.",
+        "Safer builds: unsupported or failed compiles are reported instead of silently falling back to a weaker engine.",
+        "Improved V11 and V12 script compatibility.",
+        "Fixed loader and script execution issues.",
+        "Added support for more Luau syntax.",
+        "Older Protect scripts may update automatically.",
+        "Re-obfuscate old standalone files to get the fixes."
+      ]
+    }
+  ];
+  const body = `
+<main class="wrap">
+  <section class="page-head">
+    <div class="badge free" style="margin-bottom:14px">KINGMOR · RELEASE NOTES</div>
+    <h1>Product <em>updates</em></h1>
+    <p>Release highlights for Kingmor 1.4.3 and 1.3.3.</p>
+  </section>
+  <section style="padding:22px 0 72px">
+    ${releases.map((release, index) => `
+      <article class="workspace-panel update-card" aria-labelledby="release-${escapeHtml(release.version)}">
+        <div class="panel-kicker">${escapeHtml(release.label)}</div>
+        <h2 id="release-${escapeHtml(release.version)}">Kingmor ${escapeHtml(release.version)}</h2>
+        <ul class="update-list">
+          ${release.items.map(item => `<li>${escapeHtml(item)}</li>`).join("")}
+        </ul>
+      </article>`).join("")}
+  </section>
+</main>`;
+  res.send(page({ req, title: "Kingmor Updates | LABMOUR", active: "updates", body }));
 });
 
 app.get("/pricing", (req, res) => {
