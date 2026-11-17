@@ -1938,6 +1938,8 @@ function requireInternalSecret(req, res, next) {
 }
 
 // ==================== UI KIT ====================
+const SPLASH_HTML = `<div id="welcome" role="dialog" aria-label="Welcome to LABMOUR"><div class="w-small">WELCOME TO</div><div class="w-title" aria-hidden="true">${"LABMOUR".split("").map((c, i) => `<span style="animation-delay:${(0.35 + i * 0.07).toFixed(2)}s">${c}</span>`).join("")}</div><div class="w-bar"><i></i></div><div class="w-hint">tap anywhere to enter</div></div><script>(function(){var el=document.getElementById('welcome');if(!el)return;var done=false;function close(){if(done)return;done=true;el.classList.add('out');try{sessionStorage.setItem('labmour-welcomed','1');}catch(e){}setTimeout(function(){el.remove();document.documentElement.classList.remove('has-splash');},750);}el.addEventListener('click',close);setTimeout(close,3000);})();</script>`;
+
 const FONTS = `<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin><link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&family=JetBrains+Mono:wght@400;500;600;700&family=Sora:wght@400;500;600;700;800&display=swap" rel="stylesheet">`;
 
 const FAVICON = `<link rel="apple-touch-icon" sizes="192x192" href="/labmour-icon-192.png">
@@ -2513,12 +2515,107 @@ html:not([data-theme="classic"]) input,html:not([data-theme="classic"]) textarea
 html:not([data-theme="classic"]) input:focus,html:not([data-theme="classic"]) textarea:focus,html:not([data-theme="classic"]) select:focus{border-color:var(--gold);box-shadow:0 0 0 4px rgba(124,107,255,.16)}
 html:not([data-theme="classic"]) .foot{border-top:1px solid var(--line)}
 @media(prefers-reduced-motion:reduce){html:not([data-theme="classic"]) main.wrap,html:not([data-theme="classic"]) .workspace-main{animation:none}}
+
+/* ===== AETHER: major redesign layer (aurora glass, glowing borders, bento, welcome splash) ===== */
+@property --a{syntax:"<angle>";inherits:false;initial-value:0deg}
+@keyframes aeSpin{to{--a:360deg}}
+@keyframes aeDrift{0%{transform:translate3d(0,0,0) scale(1)}50%{transform:translate3d(6%,4%,0) scale(1.15)}100%{transform:translate3d(-5%,8%,0) scale(1.05)}}
+@keyframes aeShine{to{background-position:200% 0}}
+@keyframes aeFloat{0%,100%{transform:perspective(1400px) rotateY(-9deg) rotateX(4deg) translateY(0)}50%{transform:perspective(1400px) rotateY(-9deg) rotateX(4deg) translateY(-12px)}}
+@keyframes aeMarq{to{transform:translateX(-50%)}}
+@keyframes wRise{to{opacity:1;transform:none}}
+@keyframes wFade{to{opacity:1}}
+@keyframes wBar{to{transform:translateX(0)}}
+
+html:not([data-theme]){
+  --bg:#05050b;--bg2:#09091a;--panel:#0b0b17;--panel2:#12122a;
+  --line:rgba(255,255,255,.07);--line2:rgba(255,255,255,.16);
+  --gold:#7df3ff;--amber:#ffc46b;--chrome:#ececff;--violet:#8a7bff;--violet2:#ff6bd6;--cyan:#5ef2ff;
+  --ink:#f6f6ff;--mute:#9a9cc0;--mute2:#6a6c92;--on-accent:#07070f;
+  --shadow-glow:0 0 80px rgba(138,123,255,.2);
+  --grad-gold:linear-gradient(110deg,#5ef2ff 0%,#8a7bff 38%,#ff6bd6 72%,#ffc46b 100%);
+}
+html:not([data-theme="classic"]) body{background-image:none;background-color:var(--bg)}
+html:not([data-theme="classic"]) body::before{content:"";position:fixed;inset:-10%;z-index:-1;pointer-events:none;background:radial-gradient(38% 38% at 25% 25%,var(--cyan),transparent 70%),radial-gradient(34% 34% at 78% 22%,var(--violet2),transparent 70%),radial-gradient(40% 40% at 60% 85%,var(--violet),transparent 70%);opacity:.15;filter:blur(40px);animation:aeDrift 20s ease-in-out infinite alternate}
+html:not([data-theme="classic"]) body::after{content:"";position:fixed;inset:0;z-index:-1;pointer-events:none;opacity:.08;mix-blend-mode:overlay;background-image:url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='160' height='160'><filter id='n'><feTurbulence type='fractalNoise' baseFrequency='.9' numOctaves='2' stitchTiles='stitch'/></filter><rect width='100%' height='100%' filter='url(%23n)'/></svg>")}
+html:not([data-theme="classic"]) ::-webkit-scrollbar{width:10px;height:10px}
+html:not([data-theme="classic"]) ::-webkit-scrollbar-thumb{background:var(--grad-gold);border-radius:10px;border:2px solid var(--bg)}
+html:not([data-theme="classic"]) ::-webkit-scrollbar-track{background:transparent}
+
+/* navigation: glowing gradient-edge island */
+html:not([data-theme="classic"]) .nav{border:1px solid transparent;border-radius:26px;background:linear-gradient(rgba(10,10,20,.74),rgba(10,10,20,.74)) padding-box,linear-gradient(120deg,rgba(94,242,255,.55),rgba(255,107,214,.4),rgba(255,196,107,.45)) border-box;box-shadow:0 20px 60px rgba(0,0,0,.45),0 0 40px rgba(138,123,255,.12)}
+html:not([data-theme="classic"]) .nav-links a.on{color:var(--on-accent);background:var(--grad-gold);border-color:transparent;box-shadow:0 0 24px rgba(125,243,255,.35)}
+html:not([data-theme="classic"]) .nav-links a.on::after{display:none}
+html:not([data-theme="classic"]) .workspace-nav-link.is-active{box-shadow:0 0 26px rgba(125,243,255,.38)}
+
+/* cards: glowing conic border + cursor spotlight */
+html:not([data-theme="classic"]) .workspace-panel,html:not([data-theme="classic"]) .card,html:not([data-theme="classic"]) .plan,html:not([data-theme="classic"]) .stat,html:not([data-theme="classic"]) .sc,html:not([data-theme="classic"]) .box,html:not([data-theme="classic"]) .form,html:not([data-theme="classic"]) .steps>div,html:not([data-theme="classic"]) .rows>div{border:1px solid transparent;border-radius:var(--radius-lg);background:radial-gradient(280px circle at var(--mx,50%) var(--my,-60%),rgba(125,243,255,.11),transparent 70%) padding-box,linear-gradient(180deg,rgba(255,255,255,.045),rgba(255,255,255,.01)) padding-box,linear-gradient(var(--panel),var(--panel)) padding-box,conic-gradient(from var(--a,0deg),rgba(255,255,255,.08),rgba(125,243,255,.5),rgba(255,107,214,.45),rgba(255,196,107,.4),rgba(255,255,255,.08)) border-box;box-shadow:0 26px 64px rgba(0,0,0,.42)}
+html:not([data-theme="classic"]) .workspace-panel:hover,html:not([data-theme="classic"]) .card:hover,html:not([data-theme="classic"]) .plan:hover,html:not([data-theme="classic"]) .stat:hover,html:not([data-theme="classic"]) .sc:hover,html:not([data-theme="classic"]) .box:hover,html:not([data-theme="classic"]) .form:hover,html:not([data-theme="classic"]) .steps>div:hover,html:not([data-theme="classic"]) .rows>div:hover{animation:aeSpin 5s linear infinite}
+html:not([data-theme="classic"]) .card,html:not([data-theme="classic"]) .plan.prem{animation:aeSpin 7s linear infinite}
+html:not([data-theme="classic"]) .plan.prem{box-shadow:0 26px 70px rgba(0,0,0,.45),0 0 70px rgba(138,123,255,.2)}
+
+/* hero: oversized type, floating 3D terminal */
+html:not([data-theme="classic"]) .hero{grid-template-columns:minmax(0,1.15fr) minmax(0,.85fr)}
+html:not([data-theme="classic"]) .hero h1{font-size:clamp(44px,6.4vw,96px);line-height:.96;letter-spacing:-.045em;overflow-wrap:anywhere}
+html:not([data-theme="classic"]) .hero h1 em{background:linear-gradient(110deg,#5ef2ff,#8a7bff,#ff6bd6,#ffc46b,#5ef2ff);background-size:200% 100%;-webkit-background-clip:text;background-clip:text;color:transparent;animation:aeShine 6s linear infinite}
+html:not([data-theme="classic"]) .hero .badge{border:1px solid transparent;background:linear-gradient(rgba(10,10,20,.8),rgba(10,10,20,.8)) padding-box,linear-gradient(110deg,#5ef2ff,#ff6bd6,#ffc46b) border-box;color:var(--ink)!important;letter-spacing:.18em;font-size:11px}
+.welcome-back{margin:-4px 0 16px;color:var(--mute);font-size:14px}.welcome-back b{color:var(--ink)}
+html:not([data-theme="classic"]) .term{animation:aeFloat 9s ease-in-out infinite;transform-origin:center;box-shadow:0 40px 90px rgba(0,0,0,.55),0 0 80px rgba(138,123,255,.22)}
+html:not([data-theme="classic"]) .term:hover{animation-play-state:paused}
+html:not([data-theme="classic"]) .hero-stats>div{backdrop-filter:blur(10px)}
+html:not([data-theme="classic"]) .hero-stats b{background:var(--grad-gold);-webkit-background-clip:text;background-clip:text;color:transparent}
+html:not([data-theme="classic"]) .page-head h1{font-size:clamp(38px,6vw,76px);letter-spacing:-.045em;line-height:1}
+html:not([data-theme="classic"]) .section h2{font-size:clamp(30px,4.4vw,54px);letter-spacing:-.04em}
+
+/* marquee strip */
+.marquee{display:none}
+html:not([data-theme="classic"]) .marquee{display:block;overflow:hidden;margin:6px 0 4px;border-block:1px solid var(--line);-webkit-mask-image:linear-gradient(90deg,transparent,#000 12%,#000 88%,transparent);mask-image:linear-gradient(90deg,transparent,#000 12%,#000 88%,transparent)}
+.marquee-track{display:flex;width:max-content;animation:aeMarq 34s linear infinite}
+.marquee-track span{padding:15px 26px;font:700 12px var(--mono);letter-spacing:.28em;text-transform:uppercase;color:var(--mute);white-space:nowrap}
+.marquee-track span::before{content:"✦";margin-right:26px;color:var(--cyan)}
+
+/* bento feature grid */
+html:not([data-theme="classic"]) .split{grid-template-columns:1fr;gap:30px}
+html:not([data-theme="classic"]) .rows{display:grid;grid-template-columns:repeat(6,1fr);gap:14px}
+html:not([data-theme="classic"]) .rows>div{padding:26px;border-bottom:1px solid transparent}
+html:not([data-theme="classic"]) .rows>div:first-child{padding-top:26px}
+html:not([data-theme="classic"]) .rows>div:nth-child(1){grid-column:span 4}
+html:not([data-theme="classic"]) .rows>div:nth-child(2){grid-column:span 2}
+html:not([data-theme="classic"]) .rows>div:nth-child(3){grid-column:span 2}
+html:not([data-theme="classic"]) .rows>div:nth-child(4){grid-column:span 4}
+html:not([data-theme="classic"]) .rows>div:nth-child(5),html:not([data-theme="classic"]) .rows>div:nth-child(6){grid-column:span 3}
+html:not([data-theme="classic"]) .rows h3{display:flex;align-items:center;gap:10px;font-family:'Sora',sans-serif;font-size:18px;letter-spacing:-.02em}
+html:not([data-theme="classic"]) .rows h3::before{content:"";width:10px;height:10px;border-radius:50%;background:var(--grad-gold);box-shadow:0 0 16px var(--cyan)}
+@media(max-width:800px){html:not([data-theme="classic"]) .rows{grid-template-columns:1fr}html:not([data-theme="classic"]) .rows>div{grid-column:auto!important}html:not([data-theme="classic"]) .hero{grid-template-columns:1fr}}
+
+/* buttons: shine sweep */
+html:not([data-theme="classic"]) .btn{position:relative;overflow:hidden}
+html:not([data-theme="classic"]) .btn-gold::after{content:"";position:absolute;inset:0;background:linear-gradient(110deg,transparent 30%,rgba(255,255,255,.55) 50%,transparent 70%);transform:translateX(-120%);transition:transform .6s ease}
+html:not([data-theme="classic"]) .btn-gold:hover::after{transform:translateX(120%)}
+html:not([data-theme="classic"]) input:focus,html:not([data-theme="classic"]) textarea:focus,html:not([data-theme="classic"]) select:focus{border-color:var(--cyan);box-shadow:0 0 0 4px rgba(94,242,255,.14),0 0 28px rgba(138,123,255,.18)}
+
+/* welcome splash */
+#welcome{display:none;position:fixed;inset:0;z-index:9999;flex-direction:column;align-items:center;justify-content:center;gap:20px;background:#05050b;cursor:pointer;overflow:hidden;transition:opacity .7s ease,transform .7s ease}
+html.has-splash:not([data-theme="classic"]) #welcome{display:flex}
+#welcome.out{opacity:0;transform:scale(1.05);pointer-events:none}
+#welcome::before{content:"";position:absolute;inset:-20%;background:radial-gradient(40% 40% at 30% 30%,rgba(94,242,255,.4),transparent 70%),radial-gradient(40% 40% at 70% 65%,rgba(255,107,214,.35),transparent 70%),radial-gradient(35% 35% at 55% 20%,rgba(138,123,255,.35),transparent 70%);filter:blur(34px);animation:aeDrift 8s ease-in-out infinite alternate}
+.w-small{position:relative;font:700 13px var(--mono);letter-spacing:.55em;color:#c4c6e6;opacity:0;animation:wFade .8s .15s forwards}
+.w-title{position:relative;display:flex;font:800 clamp(46px,14vw,160px)/1 'Sora',sans-serif;letter-spacing:-.04em}
+.w-title span{display:inline-block;opacity:0;transform:translateY(60%) rotateX(-70deg);background:linear-gradient(110deg,#5ef2ff,#8a7bff 40%,#ff6bd6 75%,#ffc46b);-webkit-background-clip:text;background-clip:text;color:transparent;animation:wRise .9s cubic-bezier(.2,.9,.2,1) forwards}
+.w-bar{position:relative;width:min(280px,60vw);height:3px;border-radius:3px;background:rgba(255,255,255,.1);overflow:hidden}
+.w-bar i{display:block;height:100%;width:100%;background:linear-gradient(110deg,#5ef2ff,#ff6bd6,#ffc46b);transform:translateX(-100%);animation:wBar 2.7s .2s cubic-bezier(.4,0,.2,1) forwards}
+.w-hint{position:relative;font:600 11px var(--mono);letter-spacing:.3em;text-transform:uppercase;color:#7c7ea6;opacity:0;animation:wFade .8s 1.2s forwards}
+@media(prefers-reduced-motion:reduce){
+  html:not([data-theme="classic"]) body::before,html:not([data-theme="classic"]) .hero h1 em,html:not([data-theme="classic"]) .term,html:not([data-theme="classic"]) .card,html:not([data-theme="classic"]) .plan.prem,.marquee-track{animation:none}
+  html.has-splash #welcome{display:none!important}
+}
 `;
 
 const SHARED_JS = `
 function $(i){return document.getElementById(i);}
 function toast(msg,type){var t=document.createElement('div');t.className='toast '+(type||'');t.textContent=msg;document.body.appendChild(t);setTimeout(function(){t.classList.add('show');},10);setTimeout(function(){t.classList.remove('show');setTimeout(function(){t.remove();},300);},3400);}
 function toggleNav(){$('navLinks').classList.toggle('open');}
+document.addEventListener('pointermove',function(e){var c=e.target.closest&&e.target.closest('.workspace-panel,.card,.plan,.stat,.sc,.box,.form,.steps>div,.rows>div');if(!c)return;var r=c.getBoundingClientRect();c.style.setProperty('--mx',(e.clientX-r.left)+'px');c.style.setProperty('--my',(e.clientY-r.top)+'px');});
 function setTheme(t){try{if(t&&t!=='gold'){localStorage.setItem('labmour-theme',t);document.documentElement.setAttribute('data-theme',t);}else{localStorage.removeItem('labmour-theme');document.documentElement.removeAttribute('data-theme');}}catch(e){}}
 (function(){var s=document.getElementById('themeSel');if(!s)return;var t='gold';try{t=localStorage.getItem('labmour-theme')||'gold';}catch(e){}s.value=t;})();
 async function copyText(txt){try{await navigator.clipboard.writeText(txt);toast('Copied to clipboard','ok');}catch(e){toast('Copy failed','err');}}
@@ -2561,9 +2658,10 @@ function page({ req, title, active, body, script, bare, workspace = false }) {
 ${FAVICON}
 ${FONTS}
 <script>try{var __t=localStorage.getItem('labmour-theme');if(__t)document.documentElement.setAttribute('data-theme',__t);}catch(e){}</script>
+${active === "home" ? '<script>try{if(document.documentElement.getAttribute("data-theme")!=="classic"&&!sessionStorage.getItem("labmour-welcomed"))document.documentElement.classList.add("has-splash");}catch(e){}</script>' : ""}
 <style>${CSS}</style>
 </head>
-<body${workspace ? ' class="workspace-page"' : ""}>
+<body${workspace ? ' class="workspace-page"' : ""}>${active === "home" ? SPLASH_HTML : ""}
 <header class="nav"><div class="wrap nav-in">
   <a class="brand" href="/" aria-label="LABMOUR home"><img class="brand-logo" src="/labmour-logo.png" alt="LABMOUR Lua Whitelisting"></a>
   <button class="burger" onclick="toggleNav()" aria-label="Menu">☰</button>
@@ -2583,7 +2681,7 @@ ${FONTS}
     ${isAdminUser ? link("/admin/dashboard", "🛡️ Admin", "admin") : ""}
     <a href="${DISCORD_INVITE}" target="_blank" rel="noopener">Discord</a>
   </nav>
-  <div class="nav-right"><select id="themeSel" class="theme-sel" aria-label="Site theme" onchange="setTheme(this.value)"><option value="gold">Nova (new look)</option><option value="ocean">Nova · Ocean</option><option value="violet">Nova · Violet</option><option value="emerald">Nova · Emerald</option><option value="classic">Classic (old look)</option></select>${right}</div>
+  <div class="nav-right"><select id="themeSel" class="theme-sel" aria-label="Site theme" onchange="setTheme(this.value)"><option value="gold">Aether (new look)</option><option value="ocean">Aether · Ocean</option><option value="violet">Aether · Violet</option><option value="emerald">Aether · Emerald</option><option value="classic">Classic (old look)</option></select>${right}</div>
 </div></header>
 ${workspace ? `<div class="workspace-shell">${workspaceSidebar(active)}<div class="workspace-main">${body}</div></div>${workspaceDock(active)}` : body}
 ${bare ? "" : `<footer class="foot"><div class="wrap foot-in">
@@ -4287,7 +4385,8 @@ app.get("/", (req, res) => {
 <main class="wrap">
   <section class="hero">
     <div>
-      <div class="badge free" style="margin-bottom:18px;border-color:rgba(210,173,99,.34);color:var(--gold)">SYSTEM ONLINE · LUA PROTECTION WORKSPACE</div>
+      <div class="badge free" style="margin-bottom:18px;border-color:rgba(210,173,99,.34);color:var(--gold)">WELCOME TO LABMOUR · LUA PROTECTION WORKSPACE</div>
+      ${user ? `<div class="welcome-back">Welcome back, <b>${escapeHtml(user.username)}</b></div>` : ""}
       <h1>Protect the code.<br><em>Control the delivery.</em></h1>
       <p class="lead">LABMOUR is a command center for Lua sellers: encrypted source storage, device-bound access, Discord operations, and a protection lab that tells you what to fix before you ship.</p>
       <div class="hero-cta">
@@ -4315,6 +4414,8 @@ app.get("/", (req, res) => {
       </div>
     </div>
   </section>
+
+  <div class="marquee" aria-hidden="true"><div class="marquee-track"><span>Key + HWID lock</span><span>Discord control panel</span><span>Execution webhooks</span><span>Blacklists</span><span>Free mode</span><span>Self-service HWID reset</span><span>Lua obfuscator</span><span>Key + HWID lock</span><span>Discord control panel</span><span>Execution webhooks</span><span>Blacklists</span><span>Free mode</span><span>Self-service HWID reset</span><span>Lua obfuscator</span></div></div>
 
   <section class="section" id="features">
     <div class="split">
