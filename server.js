@@ -5,6 +5,7 @@ const crypto = require("crypto");
 const session = require("express-session");
 const axios = require("axios");
 const { Pool } = require("pg");
+const { legacyChunkBoundaries } = require("./legacy-chunks");
 
 const app = express();
 app.set("trust proxy", 1);
@@ -365,6 +366,40 @@ function writeJSON(file, data) {
   return queueStoreWrite(key, data);
 }
 
+// Critical script/key writes must report database failures to their caller.
+// Keep them serialized with ordinary store writes, but do not swallow errors.
+async function writeJSONChecked(file, data) {
+  const key = STORE_KEYS[file];
+  if (!key) {
+    fs.writeFileSync(file, JSON.stringify(data, null, 2));
+    return;
+  }
+  const previous = memoryStore[key];
+  memoryStore[key] = data;
+  const write = dbWriteQueue.then(() => pool.query(
+    `INSERT INTO app_store (key, value, updated_at)
+     VALUES ($1, $2::jsonb, NOW())
+     ON CONFLICT (key)
+     DO UPDATE SET value = EXCLUDED.value, updated_at = NOW()`,
+    [key, JSON.stringify(data)]
+  ));
+  dbWriteQueue = write.catch((err) => console.error(`❌ PostgreSQL write failed for ${key}:`, err.message));
+  try {
+    await write;
+  } catch (err) {
+    if (memoryStore[key] === data) memoryStore[key] = previous;
+    throw err;
+  }
+}
+
+async function readStoreFresh(key, fallback) {
+  if (!databaseReady) {
+    return Object.prototype.hasOwnProperty.call(memoryStore, key) ? memoryStore[key] : fallback;
+  }
+  const result = await pool.query("SELECT value FROM app_store WHERE key = $1", [key]);
+  return result.rowCount ? result.rows[0].value : fallback;
+}
+
 function readDB() { return readJSON(DB_FILE, []); }
 function writeDB(data) { return writeJSON(DB_FILE, data); }
 function readKeys() { return readJSON(KEYS_FILE, []); }
@@ -641,7 +676,6 @@ async function initPostgres() {
 
 async function saveScriptSource(scriptId, protectedSource) {
   const id = String(scriptId);
-  scriptSourceCache.set(id, protectedSource);
   try {
     await pool.query(
       `INSERT INTO script_sources (script_id, protected_source, updated_at)
@@ -650,18 +684,21 @@ async function saveScriptSource(scriptId, protectedSource) {
        DO UPDATE SET protected_source = EXCLUDED.protected_source, updated_at = NOW()`,
       [id, protectedSource]
     );
+    scriptSourceCache.set(id, protectedSource);
   } catch (e) {
     console.error("❌ PostgreSQL script source write failed:", e.message);
+    throw e;
   }
 }
 
 async function deleteScriptSource(scriptId) {
   const id = String(scriptId);
-  scriptSourceCache.delete(id);
   try {
     await pool.query("DELETE FROM script_sources WHERE script_id = $1", [id]);
+    scriptSourceCache.delete(id);
   } catch (e) {
     console.error("❌ PostgreSQL script source delete failed:", e.message);
+    throw e;
   }
 }
 
@@ -742,6 +779,16 @@ function readScriptSource(script) {
 
   // PostgreSQL is the source of truth. Local Lua files are only migration input at startup.
   return null;
+}
+
+async function readScriptSourceFresh(script) {
+  const id = String(script?.id || "");
+  if (!id || !databaseReady) return readScriptSource(script);
+  const result = await pool.query("SELECT protected_source FROM script_sources WHERE script_id = $1", [id]);
+  if (!result.rowCount) return null;
+  const protectedSource = result.rows[0].protected_source;
+  scriptSourceCache.set(id, protectedSource);
+  return unprotectSource(protectedSource, id);
 }
 
 // ==================== LUA OBFUSCATOR (KM-VM v7 — anti-static-analysis) ====================
@@ -3070,7 +3117,7 @@ app.post("/api/scripts", requireAuth, async (req, res) => {
   if (source.length > MAX_SOURCE_CHARS) return res.status(413).json({ error: `File too large. Maximum ${Math.floor(MAX_SOURCE_CHARS / (1024 * 1024))}MB.` });
 
   const userId = String(req.session.user.id);
-  const db = readDB();
+  const db = readDB().slice();
   const owned = db.filter((s) => String(s.ownerId) === userId).length;
   const premium = isPremium(userId);
   const limit = scriptLimitFor(userId);
@@ -3100,9 +3147,15 @@ app.post("/api/scripts", requireAuth, async (req, res) => {
     updatedAt: new Date().toISOString(),
   };
 
-  db.push(script);
-  writeDB(db);
-  await saveScriptSource(id, protectedPayload);
+  try {
+    await saveScriptSource(id, protectedPayload);
+    db.push(script);
+    await writeJSONChecked(DB_FILE, db);
+  } catch (e) {
+    await deleteScriptSource(id).catch(() => {});
+    console.error("❌ Script creation persistence failed:", e.message);
+    return res.status(503).json({ error: "The script could not be durably saved. Please retry." });
+  }
 
   console.log(`✅ Script created: "${script.name}" (${script.id}) by ${script.ownerId}`);
 
@@ -3116,10 +3169,11 @@ app.post("/api/scripts", requireAuth, async (req, res) => {
 
 app.put("/api/scripts/:id", requireAuth, async (req, res) => {
   const { name, source } = req.body;
-  const db = readDB();
+  const db = readDB().map((item) => ({ ...item }));
   const script = db.find((x) => x.id === req.params.id);
   if (!script) return res.status(404).json({ error: "Script not found" });
   if (script.ownerId !== req.session.user.id) return res.status(403).json({ error: "Forbidden" });
+  const previousProtectedSource = source !== undefined ? scriptSourceCache.get(String(script.id)) : undefined;
 
   if (name !== undefined) {
     if (typeof name !== "string" || !name.trim()) {
@@ -3136,7 +3190,11 @@ app.put("/api/scripts/:id", requireAuth, async (req, res) => {
       return res.status(413).json({ error: `File too large. Maximum ${Math.floor(MAX_SOURCE_CHARS / (1024 * 1024))}MB.` });
     }
     const protectedPayload = protectSource(source, script.id);
-    await saveScriptSource(script.id, protectedPayload);
+    try {
+      await saveScriptSource(script.id, protectedPayload);
+    } catch (e) {
+      return res.status(503).json({ error: "The script source could not be durably saved. Please retry." });
+    }
     script.protected = true;
     if (req.body.obfuscate !== undefined) {
       script.obfuscated = req.body.obfuscate === true || req.body.obfuscate === "true" || req.body.obfuscate === 1;
@@ -3146,7 +3204,15 @@ app.put("/api/scripts/:id", requireAuth, async (req, res) => {
   }
 
   script.updatedAt = new Date().toISOString();
-  writeDB(db);
+  try {
+    await writeJSONChecked(DB_FILE, db);
+  } catch (e) {
+    if (previousProtectedSource !== undefined) {
+      await saveScriptSource(script.id, previousProtectedSource).catch(() => {});
+    }
+    console.error("❌ Script update persistence failed:", e.message);
+    return res.status(503).json({ error: "Script metadata could not be durably saved. Please retry." });
+  }
 
   console.log(`✏️  Script updated: "${script.name}" (${script.id}) by ${script.ownerId}`);
 
@@ -3156,39 +3222,62 @@ app.put("/api/scripts/:id", requireAuth, async (req, res) => {
   });
 });
 
-app.post("/api/scripts/:id/toggle", requireAuth, (req, res) => {
-  const db = readDB();
+app.post("/api/scripts/:id/toggle", requireAuth, async (req, res) => {
+  const db = readDB().map((item) => ({ ...item }));
   const script = db.find((x) => x.id === req.params.id);
   if (!script) return res.status(404).json({ error: "Script not found" });
   if (script.ownerId !== req.session.user.id) return res.status(403).json({ error: "Forbidden" });
   script.enabled = !script.enabled;
-  writeDB(db);
+  try {
+    await writeJSONChecked(DB_FILE, db);
+  } catch (e) {
+    console.error("❌ Script toggle persistence failed:", e.message);
+    return res.status(503).json({ error: "Script status could not be durably saved. Please retry." });
+  }
   res.json({ success: true, enabled: script.enabled });
 });
 
 app.delete("/api/scripts/:id", requireAuth, async (req, res) => {
-  const db = readDB();
+  const db = readDB().slice();
   const index = db.findIndex((x) => x.id === req.params.id);
   if (index === -1) return res.status(404).json({ error: "Script not found" });
   if (db[index].ownerId !== req.session.user.id) return res.status(403).json({ error: "Forbidden" });
   const script = db[index];
-  await deleteScriptSource(script.id);
   db.splice(index, 1);
-  writeDB(db);
+  const oldSource = scriptSourceCache.get(String(script.id));
+  try {
+    await deleteScriptSource(script.id);
+    await writeJSONChecked(DB_FILE, db);
+  } catch (e) {
+    if (oldSource !== undefined && !scriptSourceCache.has(String(script.id))) {
+      await saveScriptSource(script.id, oldSource).catch(() => {});
+    }
+    console.error("❌ Script deletion persistence failed:", e.message);
+    return res.status(503).json({ error: "Script deletion could not be durably completed. Please retry." });
+  }
   res.json({ success: true });
 });
 
 app.delete("/api/scripts/internal/:id", requireInternalSecret, async (req, res) => {
   const requestOwnerId = req.headers["x-owner-id"];
   if (!requestOwnerId) return res.status(400).json({ error: "x-owner-id header required" });
-  const db = readDB();
+  const db = readDB().slice();
   const index = db.findIndex((x) => x.id === req.params.id);
   if (index === -1) return res.status(404).json({ error: "Script not found" });
   if (String(db[index].ownerId) !== String(requestOwnerId)) return res.status(403).json({ error: "You do not own this script" });
   const script = db[index];
-  await deleteScriptSource(script.id);
   db.splice(index, 1);
-  writeDB(db);
+  const oldSource = scriptSourceCache.get(String(script.id));
+  try {
+    await deleteScriptSource(script.id);
+    await writeJSONChecked(DB_FILE, db);
+  } catch (e) {
+    if (oldSource !== undefined && !scriptSourceCache.has(String(script.id))) {
+      await saveScriptSource(script.id, oldSource).catch(() => {});
+    }
+    console.error("❌ Internal script deletion persistence failed:", e.message);
+    return res.status(503).json({ error: "Script deletion could not be durably completed. Please retry." });
+  }
   res.json({ success: true, name: script.name });
 });
 
@@ -3846,10 +3935,8 @@ app.delete("/api/webhook/delete", requireInternalSecret, (req, res) => {
 
 // ==================== LOADER ENDPOINT ====================
 
-app.get("/api/loader/:id.lua", (req, res) => {
+app.get("/api/loader/:id.lua", async (req, res) => {
   const scriptId = req.params.id;
-  const db = readDB();
-  const script = db.find((x) => x.id === scriptId);
 
   function sendLua(body, status = 200) {
     const text = typeof body === "string" ? body : String(body);
@@ -3863,11 +3950,28 @@ app.get("/api/loader/:id.lua", (req, res) => {
     return res.end(text, "utf8");
   }
 
+  let db;
+  let botConfig;
+  let loaderKeys;
+  try {
+    [db, botConfig, loaderKeys] = await Promise.all([
+      readStoreFresh("scripts", []),
+      readStoreFresh("botconfig", {}),
+      readStoreFresh("keys", []),
+    ]);
+  } catch (e) {
+    console.error(`[loader] Could not read shared state for ${scriptId}:`, e.message);
+    return sendLua("-- Kingmor: Loader data temporarily unavailable", 503);
+  }
+  if (!Array.isArray(db)) db = [];
+  if (!Array.isArray(loaderKeys)) loaderKeys = [];
+  if (!botConfig || typeof botConfig !== "object" || Array.isArray(botConfig)) botConfig = {};
+  const script = db.find((x) => String(x.id) === String(scriptId));
+
   if (!script) {
     return sendLua("-- Kingmor: Script not found", 404);
   }
 
-  const botConfig = readBotConfig();
   const isFreeMode = getFreeModeStatus(botConfig, scriptId).freeMode;
   const base = getBaseUrl(req);
 
@@ -3906,10 +4010,9 @@ return`;
   function validateKey(providedKey) {
     if (isFreeMode) return { ok: true };
     if (!providedKey) return { ok: false, reason: "No Key Provided" };
-    const allKeys = readKeys();
-    const keyData = findKeyRecord(allKeys, providedKey, scriptId);
+    const keyData = findKeyRecord(loaderKeys, providedKey, scriptId);
     if (!keyData) {
-      console.warn(`[loader] Invalid Key scriptId=${scriptId} key=${normalizeKey(providedKey).slice(0, 8)}... totalKeys=${allKeys.length}`);
+      console.warn(`[loader] Invalid Key scriptId=${scriptId} key=${normalizeKey(providedKey).slice(0, 8)}... totalKeys=${loaderKeys.length}`);
       return { ok: false, reason: "Invalid Key" };
     }
     if (keyData.expiry && new Date(keyData.expiry) < new Date()) return { ok: false, reason: "Key Expired" };
@@ -4022,9 +4125,41 @@ ${sourceCode}`;
   if (isLoaderRequest) {
     if (!script.enabled) return sendLua(kickPlayer("Script Disabled"));
 
-    const plainSource = readScriptSource(script);
+    let plainSource;
+    try {
+      plainSource = await readScriptSourceFresh(script);
+    } catch (e) {
+      console.error(`[loader] Could not read source for ${scriptId}:`, e.message);
+      return sendLua(kickPlayer("Source Unavailable"), 503);
+    }
     if (plainSource == null || plainSource === "") return sendLua(kickPlayer("Source Missing"));
     const providedKey = (req.query.key || "").toLowerCase().trim();
+
+    // Backwards compatibility for older loaders which request ?chunk=N&parts=M.
+    // Authenticate each request and split the same deterministic payload used by
+    // current delivery; never respond with chunks for an invalid script key.
+    if (req.query.chunk != null) {
+      const auth = validateKey(providedKey);
+      if (!auth.ok) return sendLua(kickPlayer(auth.reason));
+      let legacyPayload = plainSource;
+      if (script.obfuscated === true && Buffer.byteLength(plainSource, "utf8") <= 80 * 1024) {
+        try {
+          legacyPayload = obfuscateLua(plainSource, deriveObfSeed(scriptId));
+        } catch (e) {
+          console.error("legacy chunk obfuscation failed:", e.message);
+          return sendLua(kickPlayer("Chunk Protect Error"));
+        }
+      }
+      const chunkNumber = Number(req.query.chunk);
+      const totalParts = Number(req.query.parts);
+      const boundaries = legacyChunkBoundaries(legacyPayload, CHUNK_SIZE);
+      const expectedParts = boundaries.length - 1;
+      if (!Number.isSafeInteger(chunkNumber) || !Number.isSafeInteger(totalParts) ||
+          totalParts !== expectedParts || chunkNumber < 1 || chunkNumber > expectedParts) {
+        return sendLua(kickPlayer("Invalid Chunk Request"), 400);
+      }
+      return sendLua(legacyPayload.slice(boundaries[chunkNumber - 1], boundaries[chunkNumber]));
+    }
 
     // ----- Pack part download (multi-instance safe: re-derive the SAME payload) -----
     // BUG FIX: this used to slice straight from plainSource (raw script).
@@ -4097,8 +4232,7 @@ ${sourceCode}`;
   const uid = req.query.uid || null;
   let userScriptKey = null;
   if (!isFreeMode && uid) {
-    const allKeys = readKeys();
-    const userKey = allKeys.find(k => String(k.userId) === String(uid) && k.scriptId === scriptId);
+      const userKey = loaderKeys.find(k => String(k.userId) === String(uid) && String(k.scriptId) === String(scriptId));
     if (userKey) {
       const isExpired = userKey.expiry && new Date(userKey.expiry) < new Date();
       if (!isExpired) userScriptKey = userKey.key;
@@ -4178,7 +4312,12 @@ app.post("/api/internal/store/:name", requireInternalSecret, async (req, res) =>
     return res.status(400).json({ error: "Expected object data" });
   }
   const file = storeFileFor(name);
-  await writeJSON(file, data);
+  try {
+    await writeJSONChecked(file, data);
+  } catch (e) {
+    console.error(`❌ Shared store persistence failed for ${name}:`, e.message);
+    return res.status(503).json({ error: `Could not persist ${name}. Please retry.` });
+  }
   console.log(`📦 Store synced from bot: ${name}`);
   res.json({ success: true, name });
 });
@@ -4201,7 +4340,12 @@ app.post("/api/keys/sync", requireInternalSecret, async (req, res) => {
     scriptId: k.scriptId != null ? String(k.scriptId) : k.scriptId,
     userId: k.userId != null ? String(k.userId) : k.userId,
   }));
-  await writeKeys(normalized);
+  try {
+    await writeJSONChecked(KEYS_FILE, normalized);
+  } catch (e) {
+    console.error("❌ Key sync persistence failed:", e.message);
+    return res.status(503).json({ error: "Keys could not be durably saved. Please retry." });
+  }
   console.log(`🔑 Keys synced from bot: ${normalized.length} total`);
   res.json({ success: true, count: normalized.length });
 });
@@ -4212,7 +4356,7 @@ app.get("/api/freemode/:guildId/:scriptId", requireInternalSecret, (req, res) =>
   res.json(status);
 });
 
-app.post("/api/freemode/update", requireInternalSecret, (req, res) => {
+app.post("/api/freemode/update", requireInternalSecret, async (req, res) => {
   const { guildId, scriptId, enabled, expiresAt } = req.body;
   if (!guildId || !scriptId) return res.status(400).json({ error: "guildId and scriptId are required" });
   if (typeof enabled !== "boolean") return res.status(400).json({ error: "enabled must be a boolean" });
@@ -4226,7 +4370,7 @@ app.post("/api/freemode/update", requireInternalSecret, (req, res) => {
     }
     normalizedExpiry = new Date(expiryMs).toISOString();
   }
-  const botConfig = readBotConfig();
+  const botConfig = JSON.parse(JSON.stringify(readBotConfig()));
   // Free mode is shared for this script; replace any prior guild entry so there is one timer.
   for (const guildConfig of Object.values(botConfig)) {
     if (guildConfig?.freeMode) delete guildConfig.freeMode[String(scriptId)];
@@ -4239,7 +4383,12 @@ app.post("/api/freemode/update", requireInternalSecret, (req, res) => {
       updatedAt: new Date().toISOString()
     };
   }
-  writeBotConfig(botConfig);
+  try {
+    await writeJSONChecked(BOT_CONFIG_FILE, botConfig);
+  } catch (e) {
+    console.error("❌ Free-mode persistence failed:", e.message);
+    return res.status(503).json({ error: "Free-mode state could not be durably saved. Please retry." });
+  }
   res.json({ success: true, freeMode: enabled, expiresAt: normalizedExpiry });
 });
 

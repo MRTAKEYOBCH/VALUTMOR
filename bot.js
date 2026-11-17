@@ -1447,7 +1447,20 @@ async function handleInteraction(interaction) {
       }
 
       if (isFreeMode) {
-        return { code: `loadstring(game:HttpGet("${CONFIG.apiBase}/api/loader/${scriptId}.lua"))()` };
+        const loaderUrl = JSON.stringify(`${CONFIG.apiBase}/api/loader/${encodeURIComponent(scriptId)}.lua`);
+        return {
+          code: `-- Free mode is keyless; clear a previous panel's key so it cannot leak into this script.
+pcall(function()
+  if type(getgenv) == "function" then
+    local _km_env = getgenv()
+    if type(_km_env) == "table" then _km_env.script_key = nil; _km_env.ScriptKey = nil end
+  end
+  if type(_G) == "table" then _G.script_key = nil; _G.ScriptKey = nil end
+  if type(shared) == "table" then shared.script_key = nil; shared.ScriptKey = nil end
+  script_key = nil
+end)
+loadstring(game:HttpGet(${loaderUrl}))()`
+        };
       }
 
       const validKey = readKeys().find(k =>
@@ -1463,10 +1476,11 @@ async function handleInteraction(interaction) {
 pcall(function()
   if type(getgenv) == "function" then
     local _km_env = getgenv()
-    if type(_km_env) == "table" then _km_env.script_key = _km_key end
+    if type(_km_env) == "table" then _km_env.script_key = _km_key; _km_env.ScriptKey = _km_key end
   end
 end)
-pcall(function() if type(_G) == "table" then _G.script_key = _km_key end end)
+pcall(function() if type(_G) == "table" then _G.script_key = _km_key; _G.ScriptKey = _km_key end end)
+pcall(function() if type(shared) == "table" then shared.script_key = _km_key; shared.ScriptKey = _km_key end end)
 script_key = _km_key
 loadstring(game:HttpGet(${loaderUrl}))()`
       };
