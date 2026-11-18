@@ -6034,6 +6034,17 @@ async function runLoaderChecks(req, script, botConfig, keys) {
     const kb = Buffer.byteLength(String(src), "utf8") / 1024;
     add(true, "Protected source saved", `${kb.toFixed(1)} KB, sent ${kb <= 400 ? "in one piece" : "as packed parts (large script)"}`);
   }
+  if (src != null && src !== "" && !srcErr) {
+    const text = String(src);
+    const head = text.slice(0, 120).replace(/\s+/g, " ");
+    const looksHtml = /^\s*<(!doctype|html|\?xml)/i.test(text);
+    const looksJson = /^\s*[\[{]\s*"/.test(text);
+    const hasBinary = /[\u0000-\u0008\u000e-\u001f]/.test(text.slice(0, 2000));
+    const badSrc = looksHtml || looksJson || hasBinary;
+    add(!badSrc, "Stored source looks like Lua",
+      badSrc ? (looksHtml ? "It starts like a web page (HTML), not Lua." : looksJson ? "It starts like JSON, not Lua." : "It contains unreadable binary characters.") : `Starts with: ${head}`,
+      "Re-upload the real script file in your dashboard.");
+  }
 
   const free = getFreeModeStatus(botConfig, script.id).freeMode;
   add(true, free ? "Free mode is ON (no key needed)" : "Key mode (a key is required)", "");
