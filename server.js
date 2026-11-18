@@ -5,7 +5,27 @@ const crypto = require("crypto");
 const session = require("express-session");
 const axios = require("axios");
 const { Pool } = require("pg");
-const { legacyChunkBoundaries } = require("./legacy-chunks");
+// Unicode-safe split points for older ?chunk=N&parts=M loader requests.
+function legacyChunkBoundaries(source, chunkSize) {
+  if (!Number.isSafeInteger(chunkSize) || chunkSize < 1) {
+    throw new RangeError("chunkSize must be a positive safe integer");
+  }
+  const text = String(source ?? "");
+  const parts = Math.max(1, Math.ceil(text.length / chunkSize));
+  const boundaries = [0];
+  for (let part = 1; part < parts; part++) {
+    let boundary = part * chunkSize;
+    if (boundary > 0 && boundary < text.length) {
+      const before = text.charCodeAt(boundary - 1);
+      const after = text.charCodeAt(boundary);
+      const splitsSurrogatePair = before >= 0xD800 && before <= 0xDBFF && after >= 0xDC00 && after <= 0xDFFF;
+      if (splitsSurrogatePair) boundary--;
+    }
+    boundaries.push(boundary);
+  }
+  boundaries.push(text.length);
+  return boundaries;
+}
 
 const app = express();
 app.set("trust proxy", 1);
@@ -1698,7 +1718,14 @@ function buildSecureLoader(plain, userKey, freeModeFlag, base, scriptId, doObfus
   // If no key was passed in the URL, resolve script_key at runtime (getgenv / _G)
   const useGlobalKey = !freeModeFlag && !uk;
 
-  const keyResolveLua = freeModeFlag
+  // Optional trace: set LABMOUR_DEBUG=true before the loader to print each step to the executor console
+  const dbgLua = `local _dbg=false
+pcall(function() if type(getgenv)=="function" and getgenv().LABMOUR_DEBUG then _dbg=true end end)
+pcall(function() if type(_G)=="table" and _G.LABMOUR_DEBUG then _dbg=true end end)
+local function dbg(m) if _dbg then pcall(warn,"[LABMOUR] "..tostring(m)) end end
+dbg("loader started")
+`;
+  const keyResolveBase = freeModeFlag
     ? `local uk = ""`
     : useGlobalKey
       ? `local uk = nil
@@ -1735,8 +1762,10 @@ if type(uk) ~= "string" or #uk < 4 then
 end
 uk = string.lower((tostring(uk):gsub("^%s+", ""):gsub("%s+$", "")))`
       : `local uk = ${JSON.stringify(uk)}`;
+  const keyResolveLua = dbgLua + keyResolveBase + `
+dbg("key resolved (" .. tostring(#tostring(uk)) .. " chars)")`;
 
-  const hwidBlock = freeModeFlag
+  const hwidBlock0 = freeModeFlag
     ? `pcall(function() httpget(${JSON.stringify(base + "/api/hwid/check?scriptId=" + scriptId + "&hwid=")} .. hwid) end)`
     : `do
   local ok,body = pcall(function()
@@ -1754,6 +1783,8 @@ uk = string.lower((tostring(uk):gsub("^%s+", ""):gsub("%s+$", "")))`
     return
   end
 end`;
+  const hwidBlock = hwidBlock0 + `
+dbg("hwid check passed")`;
 
   const httpgetFn = `local function httpget(url)
   local list = {}
@@ -1815,8 +1846,9 @@ local function run(src)
   if type(loader)~="function" then if lp then lp:Kick("[Kingmor] No loadstring") end return end
   local fn,err=loader(src)
   if not fn then warn("[Kingmor] compile:",err) if lp then lp:Kick("[Kingmor] Script compile error") end return end
+  dbg("running script")
   local ok,re=pcall(fn)
-  if not ok then warn("[Kingmor] runtime:",re) end
+  if not ok then warn("[Kingmor] runtime:",re) else dbg("script finished") end
 end`;
 
   // SMALL: inline — no extra HTTP (fixes download failed for normal scripts)
@@ -2662,6 +2694,20 @@ const SHARED_JS = `
 function $(i){return document.getElementById(i);}
 function toast(msg,type){var t=document.createElement('div');t.className='toast '+(type||'');t.textContent=msg;document.body.appendChild(t);setTimeout(function(){t.classList.add('show');},10);setTimeout(function(){t.classList.remove('show');setTimeout(function(){t.remove();},300);},3400);}
 function toggleNav(){$('navLinks').classList.toggle('open');}
+(function(){
+  function rec(m,s,l){try{var a=JSON.parse(sessionStorage.getItem('labmour-ui-errors')||'[]');a.push({t:Date.now(),m:String(m).slice(0,300),s:String(s||'').slice(0,160),l:l||0,p:location.pathname});sessionStorage.setItem('labmour-ui-errors',JSON.stringify(a.slice(-20)));}catch(e){}}
+  window.addEventListener('error',function(e){rec(e.message,e.filename,e.lineno);});
+  window.addEventListener('unhandledrejection',function(e){rec('Promise: '+((e.reason&&e.reason.message)||e.reason),'',0);});
+  window.addEventListener('load',function(){
+    try{
+      var a=JSON.parse(sessionStorage.getItem('labmour-ui-errors')||'[]');
+      if(!a.length||location.pathname==='/diagnostics')return;
+      var p=document.createElement('a');p.href='/diagnostics';p.textContent='⚠ '+a.length+' page issue'+(a.length>1?'s':'')+' - tap to see what is wrong';
+      p.style.cssText='position:fixed;left:50%;bottom:16px;transform:translateX(-50%);z-index:9000;padding:9px 16px;border-radius:999px;background:#2a1216;color:#ff9aa5;border:1px solid #ff5d6e;font:600 12px sans-serif;text-decoration:none;box-shadow:0 10px 30px rgba(0,0,0,.4)';
+      document.body.appendChild(p);
+    }catch(e){}
+  });
+})();
 document.addEventListener('pointermove',function(e){var c=e.target.closest&&e.target.closest('.workspace-panel,.card,.plan,.stat,.sc,.box,.form,.steps>div,.rows>div');if(!c)return;var r=c.getBoundingClientRect();c.style.setProperty('--mx',(e.clientX-r.left)+'px');c.style.setProperty('--my',(e.clientY-r.top)+'px');});
 function setTheme(t){try{if(t&&t!=='gold'){localStorage.setItem('labmour-theme',t);document.documentElement.setAttribute('data-theme',t);}else{localStorage.removeItem('labmour-theme');document.documentElement.removeAttribute('data-theme');}}catch(e){}}
 (function(){var s=document.getElementById('themeSel');if(!s)return;var t='gold';try{t=localStorage.getItem('labmour-theme')||'gold';}catch(e){}s.value=t;})();
@@ -2717,6 +2763,7 @@ ${active === "home" ? '<script>try{if(document.documentElement.getAttribute("dat
     ${link("/#features", "Capabilities", "features")}
     ${link("/pricing", "Plans", "pricing")}
     ${link("/pay", "Pay", "pay")}
+    ${user ? link("/diagnostics", "Diagnostics", "diag") : ""}
     ${link("/updates", "LABMOUR Updates", "updates")}
     ${link("/redeem", "Access key", "redeem")}
     ${link("/dashboard", "Workspace", "dashboard")}
@@ -3961,7 +4008,7 @@ app.get("/api/loader/:id.lua", async (req, res) => {
     ]);
   } catch (e) {
     console.error(`[loader] Could not read shared state for ${scriptId}:`, e.message);
-    return sendLua("-- Kingmor: Loader data temporarily unavailable", 503);
+    return sendLua(kickPlayer("Server Error: loader data unavailable"));
   }
   if (!Array.isArray(db)) db = [];
   if (!Array.isArray(loaderKeys)) loaderKeys = [];
@@ -3969,7 +4016,7 @@ app.get("/api/loader/:id.lua", async (req, res) => {
   const script = db.find((x) => String(x.id) === String(scriptId));
 
   if (!script) {
-    return sendLua("-- Kingmor: Script not found", 404);
+    return sendLua(kickPlayer("Script Not Found (check the loader URL)"));
   }
 
   const isFreeMode = getFreeModeStatus(botConfig, scriptId).freeMode;
@@ -4130,7 +4177,7 @@ ${sourceCode}`;
       plainSource = await readScriptSourceFresh(script);
     } catch (e) {
       console.error(`[loader] Could not read source for ${scriptId}:`, e.message);
-      return sendLua(kickPlayer("Source Unavailable"), 503);
+      return sendLua(kickPlayer("Source Unavailable (database error)"));
     }
     if (plainSource == null || plainSource === "") return sendLua(kickPlayer("Source Missing"));
     const providedKey = (req.query.key || "").toLowerCase().trim();
@@ -4228,33 +4275,33 @@ ${sourceCode}`;
     }
   }
 
-  // Browser page (copy loader)
-  const uid = req.query.uid || null;
+  // Browser page (copy loader). Never accept an arbitrary ?uid here: a key is
+  // shown only to the account that owns it, otherwise anyone could enumerate IDs.
+  const uid = req.session?.user?.id ? String(req.session.user.id) : null;
   let userScriptKey = null;
   if (!isFreeMode && uid) {
-      const userKey = loaderKeys.find(k => String(k.userId) === String(uid) && String(k.scriptId) === String(scriptId));
+    const userKey = loaderKeys.find(k => String(k.userId) === uid && String(k.scriptId) === String(scriptId));
     if (userKey) {
       const isExpired = userKey.expiry && new Date(userKey.expiry) < new Date();
       if (!isExpired) userScriptKey = userKey.key;
     }
   }
-
+  const loaderUrl = `${base}/api/loader/${encodeURIComponent(scriptId)}.lua`;
   const loaderDisplay = isFreeMode
-    ? `loadstring(game:HttpGet("${base}/api/loader/${scriptId}.lua"))()`
+    ? `script_key = nil;\nloadstring(game:HttpGet("${loaderUrl}"))()`
     : userScriptKey
-      ? `script_key="${userScriptKey}"\\nloadstring(game:HttpGet("${base}/api/loader/${scriptId}.lua"))()`
-      : `loadstring(game:HttpGet("${base}/api/loader/${scriptId}.lua"))()`;
-
+      ? `script_key = ${JSON.stringify(userScriptKey)};\nloadstring(game:HttpGet("${loaderUrl}"))()`
+      : `loadstring(game:HttpGet("${loaderUrl}"))()`;
   return res.status(200).send(page({
-    req, title: `THE LAB • ${script.name}`, active: "", bare: true,
+    req, title: `LABMOUR • ${script.name}`, active: "", bare: true,
     body: `<main class="wrap center"><div class="card" style="text-align:center;width:min(620px,100%)">
       <span class="badge prem">👑 Source protected</span>
       <h1 style="margin-top:14px">${escapeHtml(script.name)}</h1>
       <p>Copy the loader below and run it in your executor.</p>
-      <div class="code">${escapeHtml(loaderDisplay.replace(/\\\\n/g, "\\n"))}</div>
+      <div class="code">${escapeHtml(loaderDisplay)}</div>
       <div class="stack"><button class="btn btn-gold btn-block" onclick="copyText(LOADER)">Copy loader</button></div>
     </div></main>`,
-    script: `var LOADER=${JSON.stringify(loaderDisplay.replace(/\\n/g, "\n").replace(/\\\\n/g, "\n"))};`,
+    script: `var LOADER=${JSON.stringify(loaderDisplay)};`,
   }));
 });
 
@@ -5947,6 +5994,177 @@ app.post("/api/admin/payments/:id/reject", isAdmin, requireCsrf, (req, res) => {
   return res.json({ success: true });
 });
 
+// ==================== DIAGNOSTICS (loader + UI) ====================
+app.get("/api/diag/ping", (req, res) => res.json({ ok: true, t: Date.now() }));
+
+async function probeLoader(req, scriptId) {
+  try {
+    const r = await axios.get(`http://127.0.0.1:${PORT}/api/loader/${encodeURIComponent(scriptId)}.lua`, {
+      headers: { Host: req.get("host") || "", "User-Agent": "Roblox/WinInet", "X-Forwarded-Proto": "https" },
+      timeout: 8000, validateStatus: () => true, responseType: "text", transformResponse: (d) => d,
+    });
+    return { status: r.status, body: String(r.data || "") };
+  } catch (e) {
+    return { error: e.message };
+  }
+}
+
+function classifyProbe(p) {
+  if (p.error) return { ok: false, label: "Loader endpoint responds", detail: `The server could not reach its own loader URL: ${p.error}`, fix: "Check that the server is running and PORT is set correctly." };
+  const body = p.body || "";
+  const kb = (Buffer.byteLength(body, "utf8") / 1024).toFixed(1);
+  if (p.status === 200 && /secure loader/i.test(body)) return { ok: true, label: "Loader endpoint responds", detail: `HTTP 200, ${kb} KB, valid loader returned` };
+  const kick = body.match(/Kick\("\[Kingmor\] ([^"]+)"\)/);
+  if (kick) return { ok: false, label: "Loader endpoint responds", detail: `Players are kicked with: "${kick[1]}"`, fix: "Fix the item marked above that matches this message." };
+  if (/temporarily unavailable/i.test(body)) return { ok: false, label: "Loader endpoint responds", detail: `HTTP ${p.status}: the loader could not read its data and sends only a comment, so nothing runs.`, fix: "Check the 'Server data' checks at the top and the server logs." };
+  if (p.status === 404) return { ok: false, label: "Loader endpoint responds", detail: "HTTP 404: script not found.", fix: "The loader URL has the wrong script ID." };
+  return { ok: false, label: "Loader endpoint responds", detail: `HTTP ${p.status}, ${kb} KB, unexpected response.`, fix: "Open the loader URL in a browser and check the output." };
+}
+
+async function runLoaderChecks(req, script, botConfig, keys) {
+  const checks = [];
+  const add = (ok, label, detail, fix) => checks.push({ ok, label, detail: detail || "", fix: fix || "" });
+  add(!!script.enabled, "Script is enabled", script.enabled ? "" : "The loader kicks players with 'Script Disabled'.", "Turn the script on in your dashboard.");
+
+  let src = null, srcErr = null;
+  try { src = await readScriptSourceFresh(script); } catch (e) { srcErr = e.message; }
+  if (srcErr) add(false, "Protected source readable", srcErr, "The database could not return the source. Check DATABASE_URL and redeploy.");
+  else if (src == null || src === "") add(false, "Protected source saved", "No source is stored for this script. The loader kicks with 'Source Missing'.", "Re-upload the script in your dashboard.");
+  else {
+    const kb = Buffer.byteLength(String(src), "utf8") / 1024;
+    add(true, "Protected source saved", `${kb.toFixed(1)} KB, sent ${kb <= 400 ? "in one piece" : "as packed parts (large script)"}`);
+  }
+
+  const free = getFreeModeStatus(botConfig, script.id).freeMode;
+  add(true, free ? "Free mode is ON (no key needed)" : "Key mode (a key is required)", "");
+  if (!free) {
+    const sk = keys.filter((k) => String(k.scriptId) === String(script.id));
+    add(sk.length > 0, "A key exists for this script", `${sk.length} key(s)`, "Whitelist someone with /whitelist so a key exists.");
+  }
+
+  let panelGuilds = 0;
+  for (const g of Object.values(botConfig || {})) {
+    if (!g || typeof g !== "object") continue;
+    if ((g.panels && typeof g.panels === "object" && g.panels[script.id]) || String(g.panelScriptId) === String(script.id)) panelGuilds++;
+  }
+  add(panelGuilds > 0, "Discord panel set up", panelGuilds ? `${panelGuilds} server(s)` : "No server has a panel for this script.", "Run /setuppanel in your server and pick this script.");
+
+  const c = classifyProbe(await probeLoader(req, script.id));
+  checks.push(c);
+  return checks;
+}
+
+app.get("/diagnostics", requireAuth, async (req, res) => {
+  const user = req.session.user;
+  const admin = isAdminId(user.id);
+  const base = getBaseUrl(req);
+
+  // server-wide data checks
+  const sys = [];
+  const addSys = (ok, label, detail, fix) => sys.push({ ok, label, detail: detail || "", fix: fix || "" });
+  addSys(!!databaseReady, "Database connected", databaseReady ? "" : "Running without PostgreSQL. Data is not durable.", "Check DATABASE_URL on your host.");
+  let db = [], botConfig = {}, keys = [];
+  try {
+    [db, botConfig, keys] = await Promise.all([readStoreFresh("scripts", []), readStoreFresh("botconfig", {}), readStoreFresh("keys", [])]);
+    addSys(true, "Server data readable (scripts, bot config, keys)", `${Array.isArray(db) ? db.length : 0} scripts, ${Array.isArray(keys) ? keys.length : 0} keys`);
+  } catch (e) {
+    addSys(false, "Server data readable (scripts, bot config, keys)", `${e.name}: ${e.message}`, "This is the error that makes the loader send an empty comment. Fix it first, then redeploy.");
+  }
+  if (!Array.isArray(db)) db = [];
+  if (!Array.isArray(keys)) keys = [];
+  if (!botConfig || typeof botConfig !== "object" || Array.isArray(botConfig)) botConfig = {};
+  addSys(true, "Public address", base);
+  if (admin) {
+    const stats = readBotStats();
+    addSys(Object.keys(stats).length > 0, "Bots reporting their servers", `${Object.keys(stats).length} bot(s)`, "Bots send this every minute. If 0, check the bot's API URL and INTERNAL_API_SECRET.");
+    addSys(!!PAY_PHONE, "Payment number set", PAY_PHONE ? "" : "Users cannot create orders.", "Set PAY_PHONE on your host.");
+  }
+
+  const mine = db.filter((s) => admin || String(s.ownerId) === String(user.id)).slice(0, 12);
+  const perScript = await Promise.all(mine.map(async (s) => ({ s, checks: await runLoaderChecks(req, s, botConfig, keys) })));
+
+  const rowHtml = (c) => `<div class="dg-row ${c.ok ? "ok" : "bad"}"><span class="dg-ic">${c.ok ? "✓" : "✕"}</span><div><b>${escapeHtml(c.label)}</b>${c.detail ? `<span>${escapeHtml(c.detail)}</span>` : ""}${!c.ok && c.fix ? `<em>Fix: ${escapeHtml(c.fix)}</em>` : ""}</div></div>`;
+  const problems = (list) => list.filter((c) => !c.ok).length;
+  const totalProblems = problems(sys) + perScript.reduce((n, x) => n + problems(x.checks), 0);
+
+  const cards = perScript.map(({ s, checks }) => {
+    const bad = problems(checks);
+    return `<article class="workspace-panel" style="margin-top:18px">
+      <div class="panel-kicker">LOADER CHECK · ${escapeHtml(String(s.id))}</div>
+      <h2>${escapeHtml(s.name || "Untitled script")} <span class="dg-pill ${bad ? "bad" : "ok"}">${bad ? bad + " problem" + (bad > 1 ? "s" : "") : "All good"}</span></h2>
+      ${checks.map(rowHtml).join("")}
+    </article>`;
+  }).join("");
+
+  const body = `<main class="wrap" style="padding-bottom:60px">
+    <style>
+      .dg-row{display:flex;gap:12px;padding:11px 0;border-bottom:1px solid var(--line);font-size:13px}
+      .dg-row:last-child{border-bottom:none}
+      .dg-row div{display:flex;flex-direction:column;gap:3px;min-width:0}
+      .dg-row span{color:var(--mute)}
+      .dg-row em{font-style:normal;color:var(--amber)}
+      .dg-ic{flex:0 0 22px;height:22px;border-radius:50%;display:inline-flex;align-items:center;justify-content:center;font-weight:800;font-size:12px}
+      .dg-row.ok .dg-ic{background:rgba(52,211,153,.18);color:#34d399}
+      .dg-row.bad .dg-ic{background:rgba(255,93,110,.18);color:#ff5d6e}
+      .dg-pill{font-size:11px;font-weight:700;padding:3px 10px;border-radius:999px;vertical-align:middle;margin-left:8px;letter-spacing:.04em}
+      .dg-pill.ok{background:rgba(52,211,153,.16);color:#34d399}
+      .dg-pill.bad{background:rgba(255,93,110,.16);color:#ff5d6e}
+      .dg-err{padding:10px 12px;margin-top:8px;border:1px solid var(--line);border-radius:12px;font-size:12px;font-family:var(--mono);overflow-wrap:anywhere}
+    </style>
+    <div class="page-head">
+      <div class="panel-kicker">DIAGNOSTICS</div>
+      <h1>What is <em>wrong</em>?</h1>
+      <p>${totalProblems ? totalProblems + " problem" + (totalProblems > 1 ? "s" : "") + " found on the server side. Each one says how to fix it." : "The server side looks healthy."} The browser checks below run on your device.</p>
+    </div>
+    <article class="workspace-panel"><div class="panel-kicker">SERVER DATA</div>${sys.map(rowHtml).join("")}</article>
+    ${cards || '<article class="workspace-panel" style="margin-top:18px"><p class="panel-copy">No scripts to check yet.</p></article>'}
+    <article class="workspace-panel" style="margin-top:18px">
+      <div class="panel-kicker">UI CHECK · THIS BROWSER</div>
+      <div id="uiChecks"></div>
+      <div class="h-row" style="margin-top:22px"><h2 style="font-size:16px">Recorded page errors</h2><span class="ln"></span></div>
+      <div id="uiErrors"></div>
+      <div style="display:flex;gap:10px;margin-top:14px;flex-wrap:wrap"><button class="btn btn-ghost btn-sm" type="button" id="uiClear">Clear errors</button><button class="btn btn-ghost btn-sm" type="button" id="uiCopy">Copy report</button></div>
+    </article>
+  </main>`;
+
+  const script = `
+var rows=[];
+function chk(ok,label,detail,fix){rows.push({ok:ok,label:label,detail:detail||'',fix:fix||''});}
+function mk(tag,cls,text){var e=document.createElement(tag);if(cls)e.className=cls;if(text!=null)e.textContent=text;return e;}
+function render(){
+  var box=document.getElementById('uiChecks');box.textContent='';
+  rows.forEach(function(c){
+    var r=mk('div','dg-row '+(c.ok?'ok':'bad'));r.appendChild(mk('span','dg-ic',c.ok?'✓':'✕'));
+    var d=mk('div');d.appendChild(mk('b',null,c.label));
+    if(c.detail)d.appendChild(mk('span',null,c.detail));
+    if(!c.ok&&c.fix)d.appendChild(mk('em',null,'Fix: '+c.fix));
+    r.appendChild(d);box.appendChild(r);
+  });
+  var eb=document.getElementById('uiErrors');eb.textContent='';
+  var errs=[];try{errs=JSON.parse(sessionStorage.getItem('labmour-ui-errors')||'[]');}catch(e){}
+  if(!errs.length){eb.appendChild(mk('p','panel-copy','No page errors recorded in this session.'));}
+  errs.slice().reverse().forEach(function(x){eb.appendChild(mk('div','dg-err',new Date(x.t).toLocaleTimeString()+'  '+x.p+'  '+x.m+(x.s?'  ('+x.s.split('/').pop()+':'+x.l+')':'')));});
+}
+chk(true,'JavaScript is running','');
+try{localStorage.setItem('__t','1');localStorage.removeItem('__t');chk(true,'Browser storage works','');}catch(e){chk(false,'Browser storage works','Blocked (private mode or cookies off).','Theme choice and the welcome screen will not be remembered.');}
+var hasCss=!!(window.CSS&&CSS.supports);
+chk(hasCss&&CSS.supports('background','conic-gradient(red,blue)'),'Glowing card borders (conic-gradient)','','Update your browser.');
+chk(hasCss&&(CSS.supports('backdrop-filter','blur(4px)')||CSS.supports('-webkit-backdrop-filter','blur(4px)')),'Glass blur (backdrop-filter)','','Update your browser. Panels still work without it.');
+chk(!!(window.CSS&&CSS.registerProperty),'Animated borders (@property)','','Update your browser. The borders just will not rotate.');
+chk(true,'Theme: '+(document.documentElement.getAttribute('data-theme')||'Aether (default)'),'');
+chk(!!document.querySelector('.nav'),'Navigation bar rendered','','Reload the page. If it stays missing, a script error stopped the page (see below).');
+if(document.fonts&&document.fonts.check){chk(document.fonts.check('16px Sora'),'Sora font loaded','','Google Fonts may be blocked. The site falls back to a system font.');}
+fetch('/api/diag/ping').then(function(r){return r.json();}).then(function(d){chk(!!d.ok,'Server reachable from this browser','');render();}).catch(function(){chk(false,'Server reachable from this browser','The request failed.','Check your connection.');render();});
+document.getElementById('uiClear').addEventListener('click',function(){try{sessionStorage.removeItem('labmour-ui-errors');}catch(e){}render();});
+document.getElementById('uiCopy').addEventListener('click',function(){
+  var t=rows.map(function(c){return (c.ok?'[ok] ':'[FAIL] ')+c.label+(c.detail?' - '+c.detail:'');}).join('\\n');
+  t+='\\n\\nErrors:\\n'+(sessionStorage.getItem('labmour-ui-errors')||'none');copyText(t);
+});
+render();
+`;
+  res.send(page({ req, title: "LABMOUR — Diagnostics", active: "diag", body, script }));
+});
+
 // ==================== OWNER BOT SERVERS ====================
 function formatServerTime(iso) {
   if (!iso) return "never";
@@ -6056,6 +6274,7 @@ app.get("/admin/dashboard", isAdmin, (req, res) => {
       <a class="btn btn-ghost btn-block" href="/admin/sources">🕵️ Player Source</a>
       <a class="btn btn-ghost btn-block" href="/admin/servers">🤖 Bot Servers</a>
       <a class="btn btn-ghost btn-block" href="/admin/payments">💸 Payments</a>
+      <a class="btn btn-ghost btn-block" href="/diagnostics">🩺 Diagnostics</a>
       <a class="btn btn-ghost btn-block" href="/dashboard">Back to dashboard</a>
     </div>
   </div></main>`;
