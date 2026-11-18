@@ -1223,6 +1223,7 @@ function attachClientHandlers(client, botConfig) {
     const applicationId = client.application?.id || botConfig.clientId;
     botConfig.clientId = applicationId;
     console.log(`👑 [${botConfig.name}] Logged in as ${client.user.tag}`);
+    console.log(`📌 [${botConfig.name}] application=${client.application?.id || botConfig.clientId} servers=${client.guilds.cache.size}`);
     console.log(`🆔 Logged-in application ID: ${applicationId}`);
     console.log(`🧩 Command count: ${commands.length}`);
 
@@ -1369,6 +1370,9 @@ async function publishKeyDrop(interaction, { channel, keys, label, fileName, mes
 // Shared interaction handler (akan di-attach ke setiap bot)
 async function handleInteraction(interaction) {
   try {
+    if (interaction.isButton() || interaction.isStringSelectMenu() || interaction.isModalSubmit()) {
+      console.log(`[interaction] ${interaction.constructor.name} id=${interaction.customId} user=${interaction.user?.id} guild=${interaction.guildId} app=${interaction.applicationId}`);
+    }
     // ---- Acknowledge Discord within 3s (prevents "didn't respond in time") ----
     if (interaction.isButton()) {
       const cid0 = interaction.customId || "";
@@ -1447,20 +1451,7 @@ async function handleInteraction(interaction) {
       }
 
       if (isFreeMode) {
-        const loaderUrl = JSON.stringify(`${CONFIG.apiBase}/api/loader/${encodeURIComponent(scriptId)}.lua`);
-        return {
-          code: `-- Free mode is keyless; clear a previous panel's key so it cannot leak into this script.
-pcall(function()
-  if type(getgenv) == "function" then
-    local _km_env = getgenv()
-    if type(_km_env) == "table" then _km_env.script_key = nil; _km_env.ScriptKey = nil end
-  end
-  if type(_G) == "table" then _G.script_key = nil; _G.ScriptKey = nil end
-  if type(shared) == "table" then shared.script_key = nil; shared.ScriptKey = nil end
-  script_key = nil
-end)
-loadstring(game:HttpGet(${loaderUrl}))()`
-        };
+        return { code: `loadstring(game:HttpGet("${CONFIG.apiBase}/api/loader/${scriptId}.lua"))()` };
       }
 
       const validKey = readKeys().find(k =>
@@ -1472,17 +1463,7 @@ loadstring(game:HttpGet(${loaderUrl}))()`
       const keyLiteral = JSON.stringify(validKey.key);
       const loaderUrl = JSON.stringify(`${CONFIG.apiBase}/api/loader/${encodeURIComponent(validKey.scriptId)}.lua`);
       return {
-        code: `local _km_key = ${keyLiteral}
-pcall(function()
-  if type(getgenv) == "function" then
-    local _km_env = getgenv()
-    if type(_km_env) == "table" then _km_env.script_key = _km_key; _km_env.ScriptKey = _km_key end
-  end
-end)
-pcall(function() if type(_G) == "table" then _G.script_key = _km_key; _G.ScriptKey = _km_key end end)
-pcall(function() if type(shared) == "table" then shared.script_key = _km_key; shared.ScriptKey = _km_key end end)
-script_key = _km_key
-loadstring(game:HttpGet(${loaderUrl}))()`
+        code: `script_key=${keyLiteral};\nloadstring(game:HttpGet(${loaderUrl}))()`
       };
     }
 
@@ -3500,6 +3481,12 @@ ${sharedLoader}
           return interaction.editReply({ content: "❌ Failed to get user info." }).catch(() => {});
         }
       }
+    }
+
+    // Safety net: a panel button that matched nothing above must never fail silently
+    if (interaction.isButton() && !interaction.replied && !interaction.deferred) {
+      console.warn(`[interaction] Unhandled button id=${interaction.customId} guild=${interaction.guildId}`);
+      return interaction.reply({ content: "❌ This panel button is not recognized. Ask the owner to run /setuppanel again.", ephemeral: true }).catch(() => {});
     }
 
   } catch (err) {
