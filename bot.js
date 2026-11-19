@@ -1276,21 +1276,32 @@ function attachClientHandlers(client, botConfig) {
 }
 
 // ==================== PANEL EMBED ====================
-function panelDescription(scriptName, ownerId) {
+async function getPanelSenderLabel(channel, ownerId) {
+  const id = String(ownerId || "");
+  let user = channel?.client?.users?.cache?.get(id) || null;
+  if (!user && channel?.client?.users?.fetch) {
+    try { user = await channel.client.users.fetch(id); } catch {}
+  }
+  const name = user?.username ? `@${user.username}` : "User";
+  return `${name}${isOwnerId(id) ? " GOAT" : ""}`;
+}
+
+function panelDescription(scriptName, senderLabel) {
   return (
     `This control panel is for the project: **${scriptName}**\n\n` +
     "If you're a buyer, click on the buttons below to redeem your key, get the script or get your role.\n\n" +
     `**Script:** ${scriptName}\n` +
-    `**Sent by:** <@${ownerId}>`
+    `**Sent by:** ${senderLabel}`
   );
 }
 
 async function sendPanelEmbed(channel, title, scriptId, scriptName, ownerId, guildId) {
+  const senderLabel = await getPanelSenderLabel(channel, ownerId);
   const embed = new EmbedBuilder()
     .setTitle(title)
-    .setDescription(panelDescription(scriptName, ownerId))
+    .setDescription(panelDescription(scriptName, senderLabel))
     .setColor(0xFFD700)
-    .setFooter({ text: `Sent by ${ownerId} | ${scriptName}` });
+    .setFooter({ text: `Sent by ${senderLabel} | ${scriptName}` });
 
   const row1 = new ActionRowBuilder().addComponents(
     new ButtonBuilder().setCustomId("redeem_key").setLabel("Redeem Key").setEmoji("🔑").setStyle(ButtonStyle.Success),
