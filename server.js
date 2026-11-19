@@ -1691,6 +1691,16 @@ function scrambleSlice(plainBuf, key, seed, start, length) {
  * - Each part request re-reads source + scrambleSlice (any Railway replica works)
  * - Small chunks + retries + multi transport
  */
+// Scripts up to this size are sent inside one loader; bigger ones are sent as packed parts.
+// Tune without a code change: set LOADER_INLINE_MAX_KB on your host (default 400).
+const LOADER_INLINE_MAX_KB = parseInt(process.env.LOADER_INLINE_MAX_KB, 10) || 400;
+
+// Off by default: small scripts were failing to run after this extra pass, while
+// large scripts (which always skip it, see OBF_DELIVER_MAX below) ran fine. Until that
+// is root-caused, every script uses the same transit-only path that already works.
+// Set DELIVER_TIME_OBFUSCATION=true on the host to turn this extra pass back on.
+const DELIVER_TIME_OBFUSCATION = String(process.env.DELIVER_TIME_OBFUSCATION || "").toLowerCase() === "true";
+
 function buildSecureLoader(plain, userKey, freeModeFlag, base, scriptId, doObfuscate) {
   let payload = String(plain || "");
   // Deliver-time OBF expands size a lot and multiplies pack parts → more failure points.
@@ -1698,7 +1708,7 @@ function buildSecureLoader(plain, userKey, freeModeFlag, base, scriptId, doObfus
   // transit encryption only (still protected: KM1 at rest + scramble in transit).
   const plainBytes = Buffer.byteLength(payload, "utf8");
   const OBF_DELIVER_MAX = 80 * 1024; // stay well under INLINE after OBF bloat
-  if (doObfuscate && plainBytes > 0 && plainBytes <= OBF_DELIVER_MAX) {
+  if (DELIVER_TIME_OBFUSCATION && doObfuscate && plainBytes > 0 && plainBytes <= OBF_DELIVER_MAX) {
     try {
       payload = obfuscateLua(payload, deriveObfSeed(scriptId));
     } catch (e) {
@@ -1853,7 +1863,7 @@ end`;
 
   // SMALL: inline — no extra HTTP (fixes download failed for normal scripts)
   // Most executors tolerate several hundred KB in one HttpGet body
-  const INLINE_MAX = 400 * 1024;
+  const INLINE_MAX = LOADER_INLINE_MAX_KB * 1024;
   if (plainLen <= INLINE_MAX) {
     const enc = scrambleBuffer(plainBuf, key, seed);
     const b64 = enc.toString("base64");
@@ -4189,7 +4199,7 @@ ${sourceCode}`;
       const auth = validateKey(providedKey);
       if (!auth.ok) return sendLua(kickPlayer(auth.reason));
       let legacyPayload = plainSource;
-      if (script.obfuscated === true && Buffer.byteLength(plainSource, "utf8") <= 80 * 1024) {
+      if (DELIVER_TIME_OBFUSCATION && script.obfuscated === true && Buffer.byteLength(plainSource, "utf8") <= 80 * 1024) {
         try {
           legacyPayload = obfuscateLua(plainSource, deriveObfSeed(scriptId));
         } catch (e) {
@@ -4233,7 +4243,7 @@ ${sourceCode}`;
 
       // Must match buildSecureLoader OBF_DELIVER_MAX exactly
       let packPayload = plainSource;
-      if (script.obfuscated === true && Buffer.byteLength(plainSource, "utf8") <= 80 * 1024) {
+      if (DELIVER_TIME_OBFUSCATION && script.obfuscated === true && Buffer.byteLength(plainSource, "utf8") <= 80 * 1024) {
         try {
           packPayload = obfuscateLua(plainSource, deriveObfSeed(scriptId));
         } catch (e) {
@@ -6032,7 +6042,12 @@ async function runLoaderChecks(req, script, botConfig, keys) {
   else if (src == null || src === "") add(false, "Protected source saved", "No source is stored for this script. The loader kicks with 'Source Missing'.", "Re-upload the script in your dashboard.");
   else {
     const kb = Buffer.byteLength(String(src), "utf8") / 1024;
-    add(true, "Protected source saved", `${kb.toFixed(1)} KB, sent ${kb <= 400 ? "in one piece" : "as packed parts (large script)"}`);
+    add(true, "Protected source saved", `${kb.toFixed(1)} KB, sent ${kb <= LOADER_INLINE_MAX_KB ? "in one piece" : "as packed parts (large script)"}`);
+  }
+  if (src != null && src !== "") {
+    const willObf = DELIVER_TIME_OBFUSCATION && script.obfuscated === true && Buffer.byteLength(String(src), "utf8") <= 80 * 1024;
+    add(true, willObf ? "Extra obfuscation pass: ON for this script" : "Extra obfuscation pass: off for this script",
+      willObf ? "This script is small and marked Obfuscated, so it gets rewritten before sending." : "This script is sent the same transit-only way as large scripts.");
   }
   if (src != null && src !== "" && !srcErr) {
     const text = String(src);
