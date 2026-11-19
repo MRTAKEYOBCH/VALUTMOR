@@ -2725,10 +2725,10 @@ async function copyText(txt){try{await navigator.clipboard.writeText(txt);toast(
 `;
 
 const WORKSPACE_NAV_ITEMS = [
-  { href: "/dashboard", label: "Overview", key: "dashboard", icon: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m3 10 9-7 9 7"/><path d="M5 9v11h14V9M9 20v-7h6v7"/></svg>' },
-  { href: "/dashboard#protect", label: "Protect", key: "protect", icon: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3 20 6v5c0 5-3.5 8.5-8 10-4.5-1.5-8-5-8-10V6z"/><path d="m9 12 2 2 4-4"/></svg>' },
-  { href: "/obf", label: "Obfuscator", key: "obf", icon: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 4 4 8l4 4M16 4l4 4-4 4M14 3l-4 18"/></svg>' },
-  { href: "/profile", label: "Profile", key: "profile", icon: '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M4 21c.8-4.1 3.5-6 8-6s7.2 1.9 8 6"/></svg>' },
+  { href: "/dashboard", label: "Dashboard", key: "dashboard", icon: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m3 10 9-7 9 7"/><path d="M5 9v11h14V9M9 20v-7h6v7"/></svg>' },
+  { href: "/dashboard?tab=setup#script-setup", label: "Script Setup", key: "scriptsetup", icon: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3 20 6v5c0 5-3.5 8.5-8 10-4.5-1.5-8-5-8-10V6z"/><path d="m9 12 2 2 4-4"/></svg>' },
+  { href: "/obf", label: "Obf", key: "obf", icon: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 4 4 8l4 4M16 4l4 4-4 4M14 3l-4 18"/></svg>' },
+  { href: "/profile#profile-premium-title", label: "Keys", key: "keys", icon: '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="8" cy="15" r="4"/><path d="M11 12 21 2m-4 0h4v4M12 15h3v3h3v3h3"/></svg>' },
 ];
 function workspaceNavItems(active) {
   return WORKSPACE_NAV_ITEMS.map((item) => `<a class="workspace-nav-link${active === item.key ? " is-active" : ""}" href="${item.href}"${active === item.key ? ' aria-current="page"' : ""}>${item.icon}<span>${item.label}</span></a>`).join("");
@@ -2769,21 +2769,14 @@ ${active === "home" ? '<script>try{if(document.documentElement.getAttribute("dat
   <a class="brand" href="/" aria-label="LABMOUR home"><img class="brand-logo" src="/labmour-logo.png" alt="LABMOUR Lua Whitelisting"></a>
   <button class="burger" onclick="toggleNav()" aria-label="Menu">☰</button>
   <nav class="nav-links" id="navLinks">
-    ${link("/", "Control room", "home")}
-    ${link("/#features", "Capabilities", "features")}
-    ${link("/pricing", "Plans", "pricing")}
-    ${link("/pay", "Pay", "pay")}
-    ${user ? link("/diagnostics", "Diagnostics", "diag") : ""}
-    ${link("/updates", "LABMOUR Updates", "updates")}
-    ${link("/redeem", "Access key", "redeem")}
-    ${link("/dashboard", "Workspace", "dashboard")}
-    ${user ? link("/profile", "Profile", "profile") : ""}
-    ${link("/obf", "Protection lab", "obf")}
+    ${user ? link("/dashboard", "Dashboard", "dashboard") : ""}
+    ${user ? link("/dashboard?tab=setup#script-setup", "Script Setup", "scriptsetup") : ""}
+    ${user ? link("/obf", "Obf", "obf") : ""}
+    ${user ? link("/profile#profile-premium-title", "Keys", "keys") : ""}
     ${isAdminUser ? link("/admin/sources", "🕵️ Player Source", "sources") : ""}
     ${isAdminUser ? link("/admin/servers", "🤖 Bot Servers", "servers") : ""}
     ${isAdminUser ? link("/admin/payments", "💸 Payments", "payments") : ""}
     ${isAdminUser ? link("/admin/dashboard", "🛡️ Admin", "admin") : ""}
-    <a href="${DISCORD_INVITE}" target="_blank" rel="noopener">Discord</a>
   </nav>
   <div class="nav-right"><select id="themeSel" class="theme-sel" aria-label="Site theme" onchange="setTheme(this.value)"><option value="gold">Aether (new look)</option><option value="ocean">Aether · Ocean</option><option value="violet">Aether · Violet</option><option value="emerald">Aether · Emerald</option><option value="classic">Classic (old look)</option></select>${right}</div>
 </div></header>
@@ -4931,7 +4924,7 @@ app.get("/profile", requireAuth, async (req, res) => {
   </main>`;
   const script = `window.LABMOUR_PROFILE_CSRF=${JSON.stringify(csrfToken)};var profileScript=document.createElement('script');profileScript.src='/profile.js';document.body.appendChild(profileScript);`;
   res.set("Cache-Control", "no-store, private");
-  res.send(page({ req, title: "LABMOUR — Profile", active: "profile", body, script, workspace: true }));
+  res.send(page({ req, title: "LABMOUR — Profile", active: "keys", body, script, workspace: true }));
 });
 
 app.get("/api/profile/premium-keys/:fingerprint/reveal", requireAuth, (req, res) => {
@@ -5280,7 +5273,7 @@ app.get("/dashboard", requireAuth, (req, res) => {
     </div>
   </section>
 
-  <div class="h-row"><h2>Upload a script</h2><div class="ln"></div></div>
+  <div class="h-row" id="script-setup"><h2>Upload a script</h2><div class="ln"></div></div>
   ${limitAlert}
   <section class="form">
     <input id="scriptName" placeholder="Script name">
@@ -5417,7 +5410,8 @@ async function saveEdit(){
 $('editModal').addEventListener('click',function(e){if(e.target.id==='editModal')closeEdit();});
 document.addEventListener('keydown',function(e){if(e.key==='Escape'&&$('editModal').classList.contains('show'))closeEdit();});`;
 
-  res.send(page({ req, title: "THE LAB — Dashboard", active: "dashboard", body, script, workspace: true }));
+  const activeDashboardTab = req.query.tab === "setup" ? "scriptsetup" : "dashboard";
+  res.send(page({ req, title: "THE LAB — Dashboard", active: activeDashboardTab, body, script, workspace: true }));
 });
 
 // ==================== ADMIN: PLAYER SOURCE ====================
