@@ -15,7 +15,8 @@ const {
   StringSelectMenuBuilder,
   StringSelectMenuOptionBuilder,
   AttachmentBuilder,
-  ChannelType
+  ChannelType,
+  ActivityType
 } = require("discord.js");
 
 const fs = require("fs");
@@ -1219,6 +1220,7 @@ const commands = [
 // ==================== ATTACH HANDLERS TO A CLIENT ====================
 function attachClientHandlers(client, botConfig) {
   client.once("ready", async () => {
+    client.user.setActivity("https://luarmor.net/", { type: ActivityType.Watching });
     const rest = new REST({ version: "10" }).setToken(botConfig.token);
     const applicationId = client.application?.id || botConfig.clientId;
     botConfig.clientId = applicationId;
@@ -1434,19 +1436,6 @@ async function handleInteraction(interaction) {
       return { embeds: [embed], components: [] };
     }
 
-    function scriptVersionRow(scriptId) {
-      return new ActionRowBuilder().addComponents(
-        new ButtonBuilder()
-          .setCustomId(`get_script_format:pc:${scriptId}`)
-          .setLabel("💻 PC Version")
-          .setStyle(ButtonStyle.Primary),
-        new ButtonBuilder()
-          .setCustomId(`get_script_format:mobile:${scriptId}`)
-          .setLabel("📱 Mobile Version")
-          .setStyle(ButtonStyle.Success)
-      );
-    }
-
     async function resolveLoaderCode(scriptId) {
       let isFreeMode = false;
       try {
@@ -1487,12 +1476,12 @@ async function handleInteraction(interaction) {
           await interaction.deferReply({ ephemeral: true }).catch(() => {});
         }
         try {
-          const [, format, scriptId] = customId.split(":");
+          const [, , scriptId] = customId.split(":");
           const loader = await resolveLoaderCode(scriptId);
           if (!loader.code) {
             return interaction.editReply(notWhitelistedReply()).catch(() => {});
           }
-          const content = format === "mobile" ? loader.code : `\`\`\`lua\n${loader.code}\n\`\`\``;
+          const content = `\`\`\`lua\n${loader.code}\n\`\`\``;
           return interaction.editReply({ content, components: [] }).catch(() => {});
         } catch (err) {
           console.error("Get script format error:", err);
@@ -1514,8 +1503,8 @@ async function handleInteraction(interaction) {
           }
 
           return interaction.editReply({
-            content: "Choose the version for your device:",
-            components: [scriptVersionRow(scriptId)]
+            content: `\`\`\`lua\n${loader.code}\n\`\`\``,
+            components: []
           }).catch(() => {});
         } catch (err) {
           console.error("Get script error:", err);
