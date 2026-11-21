@@ -1393,7 +1393,6 @@ async function handleInteraction(interaction) {
       const cid0 = interaction.customId || "";
       if (
         cid0.startsWith("get_script:") ||
-        cid0.startsWith("get_script_format:") ||
         cid0.startsWith("get_role:") ||
         cid0.startsWith("reset_hwid:") ||
         cid0.startsWith("get_stats:")
@@ -1410,7 +1409,6 @@ async function handleInteraction(interaction) {
       let sid = null;
       const cid = interaction.customId || "";
       if (cid.startsWith("get_script:")) sid = cid.split(":")[2] || null;
-      else if (cid.startsWith("get_script_format:")) sid = cid.split(":")[2] || null;
       else if (cid.startsWith("get_role:")) sid = cid.split(":")[1] || null;
       else if (cid.startsWith("reset_hwid:")) sid = cid.split(":")[1] || null;
       else if (cid.startsWith("get_stats:")) sid = cid.split(":")[1] || null;
@@ -1436,19 +1434,6 @@ async function handleInteraction(interaction) {
         )
         .setTimestamp();
       return { embeds: [embed], components: [] };
-    }
-
-    function scriptVersionRow(scriptId) {
-      return new ActionRowBuilder().addComponents(
-        new ButtonBuilder()
-          .setCustomId(`get_script_format:pc:${scriptId}`)
-          .setLabel("💻 PC Version")
-          .setStyle(ButtonStyle.Primary),
-        new ButtonBuilder()
-          .setCustomId(`get_script_format:mobile:${scriptId}`)
-          .setLabel("📱 Mobile Version")
-          .setStyle(ButtonStyle.Success)
-      );
     }
 
     async function resolveLoaderCode(scriptId) {
@@ -1486,24 +1471,6 @@ async function handleInteraction(interaction) {
     if (interaction.isButton()) {
       const customId = interaction.customId;
 
-      if (customId.startsWith("get_script_format:")) {
-        if (!interaction.deferred && !interaction.replied) {
-          await interaction.deferReply({ ephemeral: true }).catch(() => {});
-        }
-        try {
-          const [, format, scriptId] = customId.split(":");
-          const loader = await resolveLoaderCode(scriptId);
-          if (!loader.code) {
-            return interaction.editReply(notWhitelistedReply()).catch(() => {});
-          }
-          const content = format === "mobile" ? loader.code : `\`\`\`lua\n${loader.code}\n\`\`\``;
-          return interaction.editReply({ content, components: [] }).catch(() => {});
-        } catch (err) {
-          console.error("Get script format error:", err);
-          return interaction.editReply({ content: "❌ Failed to prepare the script.", components: [] }).catch(() => {});
-        }
-      }
-
       if (customId.startsWith("get_script:")) {
         if (!interaction.deferred && !interaction.replied) {
           await interaction.deferReply({ ephemeral: true }).catch(() => {});
@@ -1518,8 +1485,8 @@ async function handleInteraction(interaction) {
           }
 
           return interaction.editReply({
-            content: "Choose the version for your device:",
-            components: [scriptVersionRow(scriptId)]
+            content: `\`\`\`lua\n${loader.code}\n\`\`\``,
+            components: []
           }).catch(() => {});
         } catch (err) {
           console.error("Get script error:", err);
