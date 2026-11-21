@@ -1226,8 +1226,8 @@ function attachClientHandlers(client, botConfig) {
     console.log(`👑 [${botConfig.name}] Logged in as ${client.user.tag}`);
     console.log(`📌 [${botConfig.name}] application=${client.application?.id || botConfig.clientId} servers=${client.guilds.cache.size}`);
 
-    // Only the main bot (id "1") shows this status; other bots are left as-is.
-    if (botConfig.id === "1") {
+    // Only the second bot (id "2") shows this status; other bots are left as-is.
+    if (botConfig.id === "2") {
       try {
         client.user.setPresence({
           activities: [{ name: "luamour.net", type: ActivityType.Watching }],
