@@ -79,12 +79,18 @@ const BOT_4_AVATAR = process.env.BOT_4_AVATAR || "/labmour-icon-192.png";
 const BOT_STATS_FILE = path.join(DATA_DIR, "bot_stats.json");
 
 /** Catalog of selectable bots for the website */
+function getBotAvatar(botId, fallback) {
+  const stats = readBotStats();
+  const entry = stats[String(botId)];
+  return (entry && entry.avatar) || fallback;
+}
+
 function getBotCatalog() {
   return [
-    { id: "1", name: BOT_1_NAME, tag: BOT_1_TAG, avatar: BOT_1_AVATAR, invite: BOT_INVITE, clientId: BOT_1_CLIENT_ID, full: true },
-    { id: "2", name: BOT_2_NAME, tag: BOT_2_TAG, avatar: BOT_2_AVATAR, invite: BOT_INVITE_2, clientId: BOT_2_CLIENT_ID, full: !!BOT_2_CLIENT_ID },
-    { id: "3", name: BOT_3_NAME, tag: BOT_3_TAG, avatar: BOT_3_AVATAR, invite: BOT_INVITE_3, clientId: BOT_3_CLIENT_ID, full: !!BOT_3_CLIENT_ID },
-    { id: "4", name: BOT_4_NAME, tag: BOT_4_TAG, avatar: BOT_4_AVATAR, invite: BOT_INVITE_4, clientId: BOT_4_CLIENT_ID, full: !!BOT_4_CLIENT_ID },
+    { id: "1", name: BOT_1_NAME, tag: BOT_1_TAG, avatar: getBotAvatar("1", BOT_1_AVATAR), invite: BOT_INVITE, clientId: BOT_1_CLIENT_ID, full: true },
+    { id: "2", name: BOT_2_NAME, tag: BOT_2_TAG, avatar: getBotAvatar("2", BOT_2_AVATAR), invite: BOT_INVITE_2, clientId: BOT_2_CLIENT_ID, full: !!BOT_2_CLIENT_ID },
+    { id: "3", name: BOT_3_NAME, tag: BOT_3_TAG, avatar: getBotAvatar("3", BOT_3_AVATAR), invite: BOT_INVITE_3, clientId: BOT_3_CLIENT_ID, full: !!BOT_3_CLIENT_ID },
+    { id: "4", name: BOT_4_NAME, tag: BOT_4_TAG, avatar: getBotAvatar("4", BOT_4_AVATAR), invite: BOT_INVITE_4, clientId: BOT_4_CLIENT_ID, full: !!BOT_4_CLIENT_ID },
   ];
 }
 
@@ -4348,7 +4354,8 @@ app.get("/api/admin/guilds", isAdmin, (req, res) => {
 });
 
 app.post("/api/admin/guilds/update", requireInternalSecret, async (req, res) => {
-  const { guilds, botId, botName, clientId } = req.body || {};
+  const { guilds, botId, botName, clientId, avatar } = req.body || {};
+  const safeAvatar = typeof avatar === "string" && /^https:\/\/cdn\.discordapp\.com\//.test(avatar) ? avatar : null;
   if (!guilds || !Array.isArray(guilds)) return res.status(400).json({ error: "Invalid guilds data" });
 
   const id = String(botId || "1");
@@ -4364,6 +4371,7 @@ app.post("/api/admin/guilds/update", requireInternalSecret, async (req, res) => 
     })),
     botName: botName || null,
     clientId: clientId || null,
+    avatar: safeAvatar || (stats[id] && stats[id].avatar) || null,
     updatedAt: new Date().toISOString(),
   };
   await writeBotStats(stats);

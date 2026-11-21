@@ -675,6 +675,7 @@ async function updateGuildsList(client, botConfig = null) {
         botId,
         botName: client.user?.tag || botConfig?.name || null,
         clientId: botConfig?.clientId || null,
+        avatar: client.user?.displayAvatarURL ? client.user.displayAvatarURL({ extension: "png", size: 128 }) : null,
       },
       { headers: internalHeaders, timeout: 8000 }
     );
