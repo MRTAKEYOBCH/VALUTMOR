@@ -1220,12 +1220,24 @@ const commands = [
 // ==================== ATTACH HANDLERS TO A CLIENT ====================
 function attachClientHandlers(client, botConfig) {
   client.once("ready", async () => {
-    client.user.setActivity("https://luarmor.net/", { type: ActivityType.Watching });
     const rest = new REST({ version: "10" }).setToken(botConfig.token);
     const applicationId = client.application?.id || botConfig.clientId;
     botConfig.clientId = applicationId;
     console.log(`👑 [${botConfig.name}] Logged in as ${client.user.tag}`);
     console.log(`📌 [${botConfig.name}] application=${client.application?.id || botConfig.clientId} servers=${client.guilds.cache.size}`);
+
+    // Only the main bot (id "1") shows this status; other bots are left as-is.
+    if (botConfig.id === "1") {
+      try {
+        client.user.setPresence({
+          activities: [{ name: "luamour.net", type: ActivityType.Watching }],
+          status: "online",
+        });
+        console.log(`👀 [${botConfig.name}] Status set: Watching luamour.net`);
+      } catch (err) {
+        console.error(`❌ [${botConfig.name}] Could not set presence:`, err.message);
+      }
+    }
     console.log(`🆔 Logged-in application ID: ${applicationId}`);
     console.log(`🧩 Command count: ${commands.length}`);
 
@@ -1278,32 +1290,21 @@ function attachClientHandlers(client, botConfig) {
 }
 
 // ==================== PANEL EMBED ====================
-async function getPanelSenderLabel(channel, ownerId) {
-  const id = String(ownerId || "");
-  let user = channel?.client?.users?.cache?.get(id) || null;
-  if (!user && channel?.client?.users?.fetch) {
-    try { user = await channel.client.users.fetch(id); } catch {}
-  }
-  const name = user?.username ? `@${user.username}` : "User";
-  return `${name}${isOwnerId(id) ? " GOAT" : ""}`;
-}
-
-function panelDescription(scriptName, senderLabel) {
+function panelDescription(scriptName, ownerId) {
   return (
     `This control panel is for the project: **${scriptName}**\n\n` +
     "If you're a buyer, click on the buttons below to redeem your key, get the script or get your role.\n\n" +
     `**Script:** ${scriptName}\n` +
-    `**Sent by:** ${senderLabel}`
+    `**Sent by:** <@${ownerId}>`
   );
 }
 
 async function sendPanelEmbed(channel, title, scriptId, scriptName, ownerId, guildId) {
-  const senderLabel = await getPanelSenderLabel(channel, ownerId);
   const embed = new EmbedBuilder()
     .setTitle(title)
-    .setDescription(panelDescription(scriptName, senderLabel))
+    .setDescription(panelDescription(scriptName, ownerId))
     .setColor(0xFFD700)
-    .setFooter({ text: `Sent by ${senderLabel} | ${scriptName}` });
+    .setFooter({ text: `Sent by ${ownerId} | ${scriptName}` });
 
   const row1 = new ActionRowBuilder().addComponents(
     new ButtonBuilder().setCustomId("redeem_key").setLabel("Redeem Key").setEmoji("🔑").setStyle(ButtonStyle.Success),
@@ -1436,6 +1437,19 @@ async function handleInteraction(interaction) {
       return { embeds: [embed], components: [] };
     }
 
+    function scriptVersionRow(scriptId) {
+      return new ActionRowBuilder().addComponents(
+        new ButtonBuilder()
+          .setCustomId(`get_script_format:pc:${scriptId}`)
+          .setLabel("💻 PC Version")
+          .setStyle(ButtonStyle.Primary),
+        new ButtonBuilder()
+          .setCustomId(`get_script_format:mobile:${scriptId}`)
+          .setLabel("📱 Mobile Version")
+          .setStyle(ButtonStyle.Success)
+      );
+    }
+
     async function resolveLoaderCode(scriptId) {
       let isFreeMode = false;
       try {
@@ -1476,12 +1490,12 @@ async function handleInteraction(interaction) {
           await interaction.deferReply({ ephemeral: true }).catch(() => {});
         }
         try {
-          const [, , scriptId] = customId.split(":");
+          const [, format, scriptId] = customId.split(":");
           const loader = await resolveLoaderCode(scriptId);
           if (!loader.code) {
             return interaction.editReply(notWhitelistedReply()).catch(() => {});
           }
-          const content = `\`\`\`lua\n${loader.code}\n\`\`\``;
+          const content = format === "mobile" ? loader.code : `\`\`\`lua\n${loader.code}\n\`\`\``;
           return interaction.editReply({ content, components: [] }).catch(() => {});
         } catch (err) {
           console.error("Get script format error:", err);
@@ -1503,8 +1517,8 @@ async function handleInteraction(interaction) {
           }
 
           return interaction.editReply({
-            content: `\`\`\`lua\n${loader.code}\n\`\`\``,
-            components: []
+            content: "Choose the version for your device:",
+            components: [scriptVersionRow(scriptId)]
           }).catch(() => {});
         } catch (err) {
           console.error("Get script error:", err);
@@ -1567,21 +1581,9 @@ async function handleInteraction(interaction) {
             !(k.expiry && new Date(k.expiry) < new Date())
           );
           if (!whitelisted) {
-            const embed = new EmbedBuilder()
-              .setColor(0xFF0000)
-              .setTitle("Not whitelisted!")
-              .setDescription(
-                "You need to be whitelisted to reset HWID.\n\n" +
-                "If you have a script key, click on the Redeem button below to redeem it."
-              );
-            const redeemRow = new ActionRowBuilder().addComponents(
-              new ButtonBuilder()
-                .setCustomId("redeem_key")
-                .setLabel("Redeem")
-                .setEmoji("🔑")
-                .setStyle(ButtonStyle.Success)
-            );
-            return interaction.editReply({ embeds: [embed], components: [redeemRow] }).catch(() => {});
+            await interaction.editReply({ content: "✅ HWID reset!" }).catch(() => {});
+            await new Promise(resolve => setTimeout(resolve, 2000));
+            return interaction.editReply({ content: "😂 Sike, I lied — you are not whitelisted for this script." }).catch(() => {});
           }
 
           const result = await axios.post(`${CONFIG.apiBase}/api/hwid/reset-self`,
