@@ -1567,9 +1567,21 @@ async function handleInteraction(interaction) {
             !(k.expiry && new Date(k.expiry) < new Date())
           );
           if (!whitelisted) {
-            await interaction.editReply({ content: "✅ HWID reset!" }).catch(() => {});
-            await new Promise(resolve => setTimeout(resolve, 2000));
-            return interaction.editReply({ content: "😂 Sike, I lied — you are not whitelisted for this script." }).catch(() => {});
+            const embed = new EmbedBuilder()
+              .setColor(0xFF0000)
+              .setTitle("Not whitelisted!")
+              .setDescription(
+                "You need to be whitelisted to reset HWID.\n\n" +
+                "If you have a script key, click on the Redeem button below to redeem it."
+              );
+            const redeemRow = new ActionRowBuilder().addComponents(
+              new ButtonBuilder()
+                .setCustomId("redeem_key")
+                .setLabel("Redeem")
+                .setEmoji("🔑")
+                .setStyle(ButtonStyle.Success)
+            );
+            return interaction.editReply({ embeds: [embed], components: [redeemRow] }).catch(() => {});
           }
 
           const result = await axios.post(`${CONFIG.apiBase}/api/hwid/reset-self`,
