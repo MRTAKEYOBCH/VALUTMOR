@@ -41,6 +41,7 @@ const PREMIUM_FILE = path.join(DATA_DIR, "premium.json");
 const PREMIUM_KEYS_FILE = path.join(DATA_DIR, "premium_keys.json");
 const HWID_COOLDOWN_FILE = path.join(DATA_DIR, "hwid_cooldowns.json");
 const PAYMENTS_FILE = path.join(DATA_DIR, "payments.json");
+const COOKIES_FILE = path.join(DATA_DIR, "cookies.json");
 
 const PUBLIC_DIR = path.join(__dirname, "public");
 
@@ -303,6 +304,7 @@ const STORE_KEYS = {
   [BLACKLIST_FILE]: "blacklist",
   [BOT_STATS_FILE]: "bot_stats",
   [PAYMENTS_FILE]: "payments",
+  [COOKIES_FILE]: "cookies",
 };
 
 const STORE_DEFAULTS = {
@@ -317,6 +319,7 @@ const STORE_DEFAULTS = {
   blacklist: [],
   bot_stats: {},
   payments: [],
+  cookies: [],
 };
 
 const memoryStore = {};
@@ -646,6 +649,7 @@ async function initPostgres() {
       ["blacklist", BLACKLIST_FILE],
       ["bot_stats", BOT_STATS_FILE],
       ["payments", PAYMENTS_FILE],
+      ["cookies", COOKIES_FILE],
     ]) {
       const result = await client.query("SELECT value FROM app_store WHERE key = $1", [key]);
       if (result.rowCount) {
@@ -1113,6 +1117,10 @@ while ${v.pc}<=${v.n} do
     ${v.tmp}=(${v.tmp} or 0)+1
   elseif op==${OP.ENV} then
     if type(${v.ls})~="function" then ${v.ls}=loadstring or load end
+    do
+      local okDbg,info=pcall(function() return debug and debug.getinfo and debug.getinfo(${v.ls}) end)
+      if okDbg and info and info.what~="C" then return end
+    end
   elseif op==${OP.CHK} then
     if type(${v.chunks})~="table" or type(${v.code})~="table" then return end
   elseif op==${OP.LOADK} then
@@ -1860,6 +1868,18 @@ end
 local function run(src)
   local loader=loadstring or load
   if type(loader)~="function" then if lp then lp:Kick("[Kingmor] No loadstring") end return end
+  -- Best-effort anti-hook: real loadstring/load are C functions. A common
+  -- generic script-dumper replaces them with a Lua wrapper that logs the
+  -- source before calling through. If debug.getinfo is unavailable we skip
+  -- this (never breaks compatibility); if it says the function isn't a
+  -- real C function, refuse to decode instead of handing over the script.
+  do
+    local okDbg, info = pcall(function() return debug and debug.getinfo and debug.getinfo(loader) end)
+    if okDbg and info and info.what ~= "C" then
+      if lp then lp:Kick("[Kingmor] Runtime Integrity Check Failed") end
+      return
+    end
+  end
   local fn,err=loader(src)
   if not fn then warn("[Kingmor] compile:",err) if lp then lp:Kick("[Kingmor] Script compile error") end return end
   dbg("running script")
@@ -4210,7 +4230,7 @@ app.get("/files/loaders/:id.lua", (req, res) => {
 // ==================== INTERNAL STORE SYNC (bot.js ↔ PostgreSQL) ====================
 const INTERNAL_STORE_NAMES = new Set([
   "keys", "botconfig", "blacklist", "premium", "premium_keys",
-  "hwid_cooldowns", "obf_usage", "guilds", "scripts", "bot_stats",
+  "hwid_cooldowns", "obf_usage", "guilds", "scripts", "bot_stats", "cookies",
 ]);
 
 function storeFileFor(name) {
@@ -4225,6 +4245,7 @@ function storeFileFor(name) {
     obf_usage: OBF_USAGE_FILE,
     guilds: GUILDS_FILE,
     scripts: DB_FILE,
+    cookies: COOKIES_FILE,
   };
   return map[name] || null;
 }

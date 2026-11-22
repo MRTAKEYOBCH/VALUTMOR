@@ -91,6 +91,7 @@ const CONFIG_FILE = path.join(DATA_DIR, "botconfig.json");
 const BLACKLIST_FILE = path.join(DATA_DIR, "blacklist.json");
 const PREMIUM_FILE = path.join(DATA_DIR, "premium.json");
 const HWID_COOLDOWN_FILE = path.join(DATA_DIR, "hwid_cooldowns.json");
+const COOKIES_FILE = path.join(DATA_DIR, "cookies.json");
 
 if (!fs.existsSync(DATA_DIR)) fs.mkdirSync(DATA_DIR, { recursive: true });
 
@@ -113,6 +114,7 @@ const storeCache = {
   blacklist: [],
   premium: {},
   hwid_cooldowns: {},
+  cookies: [],
 };
 let storeWriteChain = Promise.resolve();
 /** true only after a successful load from the web server (PostgreSQL) */
@@ -218,6 +220,12 @@ function writeCooldowns(data) {
   return queuePush("hwid_cooldowns", storeCache.hwid_cooldowns);
 }
 
+function readCookieDrops() { return Array.isArray(storeCache.cookies) ? storeCache.cookies : []; }
+function writeCookieDrops(data) {
+  storeCache.cookies = Array.isArray(data) ? data : [];
+  return queuePush("cookies", storeCache.cookies);
+}
+
 async function initStoreFromServer() {
   const specs = [
     ["keys", KEYS_FILE, []],
@@ -225,6 +233,7 @@ async function initStoreFromServer() {
     ["blacklist", BLACKLIST_FILE, []],
     ["premium", PREMIUM_FILE, {}],
     ["hwid_cooldowns", HWID_COOLDOWN_FILE, {}],
+    ["cookies", COOKIES_FILE, []],
   ];
 
   const maxAttempts = 8;
@@ -873,6 +882,63 @@ const createExtras = function createExtras(ctx) {
   }
 
 
+
+  /** Same grant as doWhitelist's "user" branch, but with NO permission gate —
+   * used for /cookie claims, where the right to grant was already established
+   * when an authorized staff member ran /cookie; the clicker is just a claimant. */
+  async function grantCookieWhitelist(interaction, { targetId, scriptId, days }) {
+    const scriptInfo = await fetchScriptById(scriptId);
+    if (!scriptInfo) return "❌ That script no longer exists.";
+
+    const panelInfo = findPanelForScript(scriptId, interaction.guildId);
+    if (!panelInfo || !panelInfo.channelId) {
+      return `❌ **${scriptInfo.name}** has no panel set up in this server.`;
+    }
+    const panelChannel = await interaction.guild.channels.fetch(String(panelInfo.channelId)).catch(() => null);
+    if (!panelChannel || String(panelChannel.guild?.id) !== String(interaction.guildId)) {
+      return `❌ **${scriptInfo.name}**'s panel is from a different server.`;
+    }
+
+    const previousKeys = readKeys();
+    const keys = previousKeys.slice();
+    const expiry = days === 0 ? null : new Date(Date.now() + days * 86400000).toISOString();
+    const cfgHere = readConfig()[interaction.guildId] || {};
+    const buyerRoleId = cfgHere.buyerRoles?.[scriptId] || cfgHere.buyerRole || null;
+
+    const hasActive = (uid) => keys.find(k =>
+      String(k.userId) === String(uid) &&
+      k.scriptId === scriptId &&
+      !(k.expiry && new Date(k.expiry) < new Date())
+    );
+    if (hasActive(targetId)) return `❌ <@${targetId}> already has access to **${scriptInfo.name}**.`;
+
+    let username = null;
+    try { username = (await interaction.client.users.fetch(targetId)).username; } catch {}
+
+    keys.push({
+      key: generateKey(), hwid: null,
+      userId: String(targetId), username, scriptId,
+      redeemedAt: new Date().toISOString(), expiry,
+      createdAt: new Date().toISOString(), createdBy: "cookie-drop",
+    });
+    const keyWrite = writeKeys(keys);
+    const pendingKeys = readKeys();
+    if (!(await keyWrite)) {
+      if (readKeys() === pendingKeys) storeCache.keys = previousKeys;
+      return "❌ Access could not be saved to the website database. Please try again.";
+    }
+
+    if (buyerRoleId) {
+      try {
+        const member = await interaction.guild.members.fetch(targetId);
+        await member.roles.add(buyerRoleId);
+      } catch {}
+    }
+
+    const panelMention = `<#${panelInfo.channelId}>`;
+    return `🍪 You grabbed the cookie! You now have access to **${scriptInfo.name}**.\nYou can access the script via this message --> ${panelMention}`;
+  }
+
   async function postWhitelistMessage(interaction, msg, { suppressMentions = false } = {}) {
     if (typeof msg !== "string" || msg.startsWith("❌")) return false;
     let channel = interaction.channel;
@@ -1149,6 +1215,12 @@ const commands = [
     .addIntegerOption(o => o.setName("days").setDescription("Duration in days (0=lifetime)").setRequired(true))
     .addIntegerOption(o => o.setName("amount").setDescription("Number of keys (1-500)").setMinValue(1).setMaxValue(500).setRequired(true)),
   new SlashCommandBuilder()
+    .setName("cookie")
+    .setDescription("Drop a free whitelist race: first N clickers get access to a script")
+    .addIntegerOption(o => o.setName("amount").setDescription("How many people can claim it (1-50)").setMinValue(1).setMaxValue(50).setRequired(true))
+    .addChannelOption(o => o.setName("channel").setDescription("Channel to post the cookie in").addChannelTypes(ChannelType.GuildText, ChannelType.GuildAnnouncement).setRequired(true))
+    .addIntegerOption(o => o.setName("days").setDescription("Access duration in days (0 = lifetime; default lifetime)").setMinValue(0).setMaxValue(3650).setRequired(false)),
+  new SlashCommandBuilder()
     .setName("keydrop")
     .setDescription("Post script-access, Premium, or Ultra keys to a channel")
     .addStringOption(o => o.setName("type").setDescription("Kind of key to drop").setRequired(true).addChoices({ name: "Script Access", value: "script" }, { name: "Premium", value: "premium" }, { name: "Ultra Premium", value: "ultra" }))
@@ -1393,6 +1465,7 @@ async function handleInteraction(interaction) {
       const cid0 = interaction.customId || "";
       if (
         cid0.startsWith("get_script:") ||
+        cid0.startsWith("get_script_format:") ||
         cid0.startsWith("get_role:") ||
         cid0.startsWith("reset_hwid:") ||
         cid0.startsWith("get_stats:")
@@ -1409,6 +1482,7 @@ async function handleInteraction(interaction) {
       let sid = null;
       const cid = interaction.customId || "";
       if (cid.startsWith("get_script:")) sid = cid.split(":")[2] || null;
+      else if (cid.startsWith("get_script_format:")) sid = cid.split(":")[2] || null;
       else if (cid.startsWith("get_role:")) sid = cid.split(":")[1] || null;
       else if (cid.startsWith("reset_hwid:")) sid = cid.split(":")[1] || null;
       else if (cid.startsWith("get_stats:")) sid = cid.split(":")[1] || null;
@@ -1434,6 +1508,19 @@ async function handleInteraction(interaction) {
         )
         .setTimestamp();
       return { embeds: [embed], components: [] };
+    }
+
+    function scriptVersionRow(scriptId) {
+      return new ActionRowBuilder().addComponents(
+        new ButtonBuilder()
+          .setCustomId(`get_script_format:pc:${scriptId}`)
+          .setLabel("💻 PC Version")
+          .setStyle(ButtonStyle.Primary),
+        new ButtonBuilder()
+          .setCustomId(`get_script_format:mobile:${scriptId}`)
+          .setLabel("📱 Mobile Version")
+          .setStyle(ButtonStyle.Success)
+      );
     }
 
     async function resolveLoaderCode(scriptId) {
@@ -1471,6 +1558,82 @@ async function handleInteraction(interaction) {
     if (interaction.isButton()) {
       const customId = interaction.customId;
 
+
+      if (customId.startsWith("cookie_claim:")) {
+        if (!interaction.deferred && !interaction.replied) {
+          await interaction.deferReply({ ephemeral: true }).catch(() => {});
+        }
+        try {
+          const dropId = customId.slice("cookie_claim:".length);
+          const drops = readCookieDrops().slice();
+          const idx = drops.findIndex(d => d.id === dropId);
+          if (idx === -1) {
+            return interaction.editReply({ content: "❌ This cookie drop no longer exists." }).catch(() => {});
+          }
+          const drop = drops[idx];
+          if (!drop.active || drop.claimedBy.length >= drop.amount) {
+            return interaction.editReply({ content: "❌ This cookie drop is already full." }).catch(() => {});
+          }
+          if (drop.claimedBy.some(c => String(c.userId) === String(interaction.user.id))) {
+            return interaction.editReply({ content: "❌ You've already claimed this cookie." }).catch(() => {});
+          }
+
+          // Reserve a spot first (atomic-ish: re-check length right after push, under the
+          // single-threaded JS event loop this is safe between the check above and here
+          // since no other await has happened yet).
+          drop.claimedBy.push({ userId: String(interaction.user.id), claimedAt: new Date().toISOString() });
+          const full = drop.claimedBy.length >= drop.amount;
+          if (full) drop.active = false;
+          if (!(await writeCookieDrops(drops))) {
+            return interaction.editReply({ content: "❌ Could not reserve your spot. Please try again." }).catch(() => {});
+          }
+
+          const result = await grantCookieWhitelist(interaction, { targetId: interaction.user.id, scriptId: drop.scriptId, days: drop.days });
+          if (typeof result === "string" && result.startsWith("❌")) {
+            // Grant failed after reserving a spot — give the spot back so someone else can claim it.
+            const rollback = readCookieDrops().slice();
+            const r = rollback.findIndex(d => d.id === dropId);
+            if (r !== -1) {
+              rollback[r].claimedBy = rollback[r].claimedBy.filter(c => String(c.userId) !== String(interaction.user.id));
+              rollback[r].active = true;
+              await writeCookieDrops(rollback);
+            }
+            return interaction.editReply({ content: result }).catch(() => {});
+          }
+
+          try {
+            const label = full ? `🍪 Claimed (${drop.claimedBy.length}/${drop.amount}) — ended` : `🍪 Claim (${drop.claimedBy.length}/${drop.amount})`;
+            const row = new ActionRowBuilder().addComponents(
+              new ButtonBuilder().setCustomId(`cookie_claim:${dropId}`).setLabel(label).setStyle(full ? ButtonStyle.Secondary : ButtonStyle.Success).setDisabled(full)
+            );
+            await interaction.message.edit({ components: [row] }).catch(() => {});
+          } catch {}
+
+          return interaction.editReply({ content: result }).catch(() => {});
+        } catch (err) {
+          console.error("cookie_claim failed:", err);
+          return interaction.editReply({ content: "❌ Failed to claim this cookie." }).catch(() => {});
+        }
+      }
+
+      if (customId.startsWith("get_script_format:")) {
+        if (!interaction.deferred && !interaction.replied) {
+          await interaction.deferReply({ ephemeral: true }).catch(() => {});
+        }
+        try {
+          const [, format, scriptId] = customId.split(":");
+          const loader = await resolveLoaderCode(scriptId);
+          if (!loader.code) {
+            return interaction.editReply(notWhitelistedReply()).catch(() => {});
+          }
+          const content = format === "mobile" ? loader.code : `\`\`\`lua\n${loader.code}\n\`\`\``;
+          return interaction.editReply({ content, components: [] }).catch(() => {});
+        } catch (err) {
+          console.error("Get script format error:", err);
+          return interaction.editReply({ content: "❌ Failed to prepare the script.", components: [] }).catch(() => {});
+        }
+      }
+
       if (customId.startsWith("get_script:")) {
         if (!interaction.deferred && !interaction.replied) {
           await interaction.deferReply({ ephemeral: true }).catch(() => {});
@@ -1485,8 +1648,8 @@ async function handleInteraction(interaction) {
           }
 
           return interaction.editReply({
-            content: `\`\`\`lua\n${loader.code}\n\`\`\``,
-            components: []
+            content: "Choose the version for your device:",
+            components: [scriptVersionRow(scriptId)]
           }).catch(() => {});
         } catch (err) {
           console.error("Get script error:", err);
@@ -2128,6 +2291,68 @@ ${sharedLoader}
         } catch (err) {
           console.error("massgenkey_select failed:", err);
           return interaction.editReply({ content: "❌ Failed to generate keys." }).catch(() => {});
+        }
+      }
+
+
+      if (interaction.customId.startsWith("cookie_pick:")) {
+        await interaction.deferReply({ ephemeral: true }).catch(() => {});
+        try {
+          const [, amountText, daysText, channelId, ownerId] = interaction.customId.split(":");
+          const amount = Number(amountText);
+          const days = Number(daysText);
+          if (!interaction.guild || String(ownerId) !== String(interaction.user.id) || !hasPermission(interaction.member, interaction.guildId)) {
+            return interaction.editReply({ content: "❌ This cookie selection is not yours or you no longer have permission.", components: [] }).catch(() => {});
+          }
+          if (!Number.isInteger(amount) || amount < 1 || amount > 50 || !Number.isInteger(days) || days < 0 || days > 3650) {
+            return interaction.editReply({ content: "❌ This cookie request is invalid. Run `/cookie` again.", components: [] }).catch(() => {});
+          }
+
+          const selectedChannel = await interaction.guild.channels.fetch(channelId).catch(() => null);
+          const channelError = await validateKeyDropChannel(interaction, selectedChannel);
+          if (channelError) return interaction.editReply({ content: channelError, components: [] }).catch(() => {});
+
+          const myScripts = await getScriptsByOwner(ownerId, { bypassCache: true });
+          const scriptId = interaction.values[0];
+          const script = myScripts.find(s => String(s.id) === String(scriptId));
+          if (!script) return interaction.editReply({ content: "❌ That script is not owned by you or is no longer available.", components: [] }).catch(() => {});
+
+          const panelInfo = findPanelForScript(script.id, interaction.guildId);
+          if (!panelInfo?.channelId) {
+            return interaction.editReply({ content: `❌ **${script.name}** has no access panel in this server. Run \/setuppanel first.`, components: [] }).catch(() => {});
+          }
+
+          const dropId = `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 8)}`;
+          const drops = readCookieDrops().slice();
+          drops.push({
+            id: dropId, scriptId: script.id, scriptName: script.name, days, amount,
+            guildId: String(interaction.guildId), channelId: String(selectedChannel.id), messageId: null,
+            claimedBy: [], active: true, createdBy: String(interaction.user.id), createdAt: new Date().toISOString(),
+          });
+          if (!(await writeCookieDrops(drops))) {
+            return interaction.editReply({ content: "❌ Could not save this cookie drop. Please retry.", components: [] }).catch(() => {});
+          }
+
+          const row = new ActionRowBuilder().addComponents(
+            new ButtonBuilder().setCustomId(`cookie_claim:${dropId}`).setLabel(`🍪 Claim (0/${amount})`).setStyle(ButtonStyle.Success)
+          );
+          const durationLabel = days === 0 ? "Lifetime" : `${days} day(s)`;
+          const sent = await selectedChannel.send({
+            content: `🍪 **Cookie drop!**\nScript: **${script.name}**\nSpots: **${amount}** · Duration: **${durationLabel}**\nFirst **${amount}** to click the button below get whitelisted — one per person.`,
+            components: [row],
+          }).catch(() => null);
+          if (!sent) {
+            return interaction.editReply({ content: "❌ Could not post the cookie drop in that channel.", components: [] }).catch(() => {});
+          }
+
+          const freshDrops = readCookieDrops().slice();
+          const idx = freshDrops.findIndex(d => d.id === dropId);
+          if (idx !== -1) { freshDrops[idx].messageId = String(sent.id); await writeCookieDrops(freshDrops); }
+
+          return interaction.editReply({ content: `✅ Cookie drop posted in <#${selectedChannel.id}>.`, components: [] }).catch(() => {});
+        } catch (err) {
+          console.error("cookie_pick failed:", err);
+          return interaction.editReply({ content: "❌ Failed to post the cookie drop.", components: [] }).catch(() => {});
         }
       }
 
@@ -3159,6 +3384,40 @@ ${sharedLoader}
         } catch (err) {
           console.error("unblacklist error:", err);
           return interaction.editReply({ content: "❌ Failed to unblacklist the user." }).catch(() => {});
+        }
+      }
+
+
+      if (commandName === "cookie") {
+        if (!interaction.guild) return interaction.reply({ content: "❌ Use this command in a server.", ephemeral: true }).catch(() => {});
+        if (!hasPermission(interaction.member, interaction.guildId)) {
+          return interaction.reply({ content: "❌ No permission.", ephemeral: true }).catch(() => {});
+        }
+        await interaction.deferReply({ ephemeral: true }).catch(() => {});
+        try {
+          const amount = interaction.options.getInteger("amount", true);
+          const days = interaction.options.getInteger("days") ?? 0;
+          const channel = interaction.options.getChannel("channel", true);
+          if (!Number.isInteger(amount) || amount < 1 || amount > 50 || !Number.isInteger(days) || days < 0 || days > 3650) {
+            return interaction.editReply({ content: "❌ Choose 1–50 spots and a duration from 0–3650 days." }).catch(() => {});
+          }
+          const channelError = await validateKeyDropChannel(interaction, channel);
+          if (channelError) return interaction.editReply({ content: channelError }).catch(() => {});
+
+          const myScripts = await getScriptsByOwner(interaction.user.id, { bypassCache: true });
+          if (myScripts.length === 0) return interaction.editReply({ content: "❌ You don't have any scripts yet." }).catch(() => {});
+          const select = new StringSelectMenuBuilder()
+            .setCustomId(`cookie_pick:${amount}:${days}:${channel.id}:${interaction.user.id}`)
+            .setPlaceholder("Select the script for this cookie drop...")
+            .addOptions(scriptSelectOptions(myScripts));
+          const durationLabel = days === 0 ? "Lifetime" : `${days} day(s)`;
+          return interaction.editReply({
+            content: `Select a script. The first **${amount}** to click the cookie in <#${channel.id}> get whitelisted. Duration: **${durationLabel}**.`,
+            components: [new ActionRowBuilder().addComponents(select)]
+          }).catch(() => {});
+        } catch (err) {
+          console.error("cookie setup failed:", describeAxiosError(err));
+          return interaction.editReply({ content: "❌ Failed to prepare the cookie drop." }).catch(() => {});
         }
       }
 
