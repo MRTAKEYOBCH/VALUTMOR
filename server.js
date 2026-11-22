@@ -2669,8 +2669,8 @@ async function copyText(txt){try{await navigator.clipboard.writeText(txt);toast(
 
 const WORKSPACE_NAV_ITEMS = [
   { href: "/dashboard", label: "Overview", key: "dashboard", icon: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m3 10 9-7 9 7"/><path d="M5 9v11h14V9M9 20v-7h6v7"/></svg>' },
-  { href: "/dashboard#protect", label: "Protect", key: "protect", icon: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3 20 6v5c0 5-3.5 8.5-8 10-4.5-1.5-8-5-8-10V6z"/><path d="m9 12 2 2 4-4"/></svg>' },
   { href: "/obf", label: "Obfuscator", key: "obf", icon: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 4 4 8l4 4M16 4l4 4-4 4M14 3l-4 18"/></svg>' },
+  { href: "/free", label: "Free", key: "free", icon: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 12v8H4v-8M2 7h20v5H2zM12 22V7M12 7c-1-3-3-4-4.5-3S6 7 12 7Zm0 0c1-3 3-4 4.5-3S18 7 12 7Z"/></svg>' },
   { href: "/profile", label: "Profile", key: "profile", icon: '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M4 21c.8-4.1 3.5-6 8-6s7.2 1.9 8 6"/></svg>' },
 ];
 function workspaceNavItems(active) {
@@ -2711,15 +2711,11 @@ ${active === "home" ? '<script>try{if(document.documentElement.getAttribute("dat
   <a class="brand" href="/" aria-label="VALUTMOR home"><img class="brand-logo" src="/labmour-logo.png" alt="VALUTMOR Lua Whitelisting"></a>
   <button class="burger" onclick="toggleNav()" aria-label="Menu">☰</button>
   <nav class="nav-links" id="navLinks">
-    ${link("/", "Control room", "home")}
-    ${link("/#features", "Capabilities", "features")}
-    ${link("/pay", "Pay", "pay")}
-    ${user ? link("/diagnostics", "Diagnostics", "diag") : ""}
-    ${link("/updates", "VALUTMOR Updates", "updates")}
-    ${link("/redeem", "Access key", "redeem")}
     ${link("/dashboard", "Workspace", "dashboard")}
     ${user ? link("/profile", "Profile", "profile") : ""}
     ${link("/obf", "Protection lab", "obf")}
+    ${user ? link("/free", "Free", "free") : ""}
+    ${link("/updates", "VALUTMOR Updates", "updates")}
     ${isAdminUser ? link("/admin/sources", "🕵️ Player Source", "sources") : ""}
     ${isAdminUser ? link("/admin/servers", "🤖 Bot Servers", "servers") : ""}
     ${isAdminUser ? link("/admin/payments", "💸 Payments", "payments") : ""}
@@ -2946,7 +2942,7 @@ app.get("/api/scripts", requireAuth, (req, res) => {
   res.json(
     db
       .filter((s) => s.ownerId === userId)
-      .map((s) => ({ id: s.id, name: s.name, enabled: s.enabled, createdAt: s.createdAt }))
+      .map((s) => ({ id: s.id, name: s.name, enabled: s.enabled, createdAt: s.createdAt, freeUntil: s.freeUntil || null }))
   );
 });
 
@@ -3759,7 +3755,8 @@ app.get("/api/hwid/check", (req, res) => {
   }
 
   const botConfig = readBotConfig();
-  const isFreeMode = getFreeModeStatus(botConfig, scriptId).freeMode;
+  const freeTabScript = readDB().find((x) => String(x.id) === String(scriptId));
+  const isFreeMode = getFreeModeStatus(botConfig, scriptId).freeMode || isScriptFreeUntilActive(freeTabScript);
 
   if (isFreeMode) {
     triggerWebhookAsync({ scriptId, key: null, hwid, userId: null, username: null });
@@ -3916,7 +3913,7 @@ app.get("/api/loader/:id.lua", async (req, res) => {
     return sendLua(kickPlayer("Script Not Found (check the loader URL)"));
   }
 
-  const isFreeMode = getFreeModeStatus(botConfig, scriptId).freeMode;
+  const isFreeMode = getFreeModeStatus(botConfig, scriptId).freeMode || isScriptFreeUntilActive(script);
   const base = getBaseUrl(req);
 
   function kickPlayer(reason) {
@@ -5910,8 +5907,10 @@ async function runLoaderChecks(req, script, botConfig, keys) {
       "Re-upload the real script file in your dashboard.");
   }
 
-  const free = getFreeModeStatus(botConfig, script.id).freeMode;
-  add(true, free ? "Free mode is ON (no key needed)" : "Key mode (a key is required)", "");
+  const freeTab = isScriptFreeUntilActive(script);
+  const free = getFreeModeStatus(botConfig, script.id).freeMode || freeTab;
+  add(true, free ? "Free mode is ON (no key needed)" : "Key mode (a key is required)",
+    freeTab ? `Free tab: free until ${new Date(script.freeUntil).toLocaleString()}` : "");
   if (!free) {
     const sk = keys.filter((k) => String(k.scriptId) === String(script.id));
     add(sk.length > 0, "A key exists for this script", `${sk.length} key(s)`, "Whitelist someone with /whitelist so a key exists.");
@@ -6038,6 +6037,238 @@ document.getElementById('uiCopy').addEventListener('click',function(){
 render();
 `;
   res.send(page({ req, title: "VALUTMOR — Diagnostics", active: "diag", body, script }));
+});
+
+// ==================== FREE TAB (quick upload, time-limited, no key) ====================
+const FREE_UNIT_MS = { minutes: 60 * 1000, hours: 60 * 60 * 1000, days: 24 * 60 * 60 * 1000 };
+const FREE_MIN_MS = 5 * 60 * 1000;        // 5 minutes
+const FREE_MAX_MS = 90 * 24 * 60 * 60 * 1000; // 90 days
+
+/** Turns a user-supplied amount + unit into milliseconds, clamped to a sane range. */
+function parseFreeDuration(amount, unit) {
+  const n = Number(amount);
+  const unitMs = FREE_UNIT_MS[String(unit)];
+  if (!unitMs || !Number.isFinite(n) || n <= 0) return null;
+  const ms = Math.round(n * unitMs);
+  if (ms < FREE_MIN_MS || ms > FREE_MAX_MS) return null;
+  return ms;
+}
+
+/** True while a script's standalone free window (set from the Free tab) is still open. */
+function isScriptFreeUntilActive(script) {
+  if (!script || !script.freeUntil) return false;
+  const t = new Date(script.freeUntil).getTime();
+  return Number.isFinite(t) && t > Date.now();
+}
+
+app.post("/api/free/create", requireAuth, async (req, res) => {
+  const { name, source, duration } = req.body || {};
+  if (!name || typeof name !== "string") return res.status(400).json({ error: "Script name is required" });
+  if (!source || typeof source !== "string" || !source.trim()) return res.status(400).json({ error: "Lua source is required" });
+  if (source.length > MAX_SOURCE_CHARS) return res.status(413).json({ error: `File too large. Maximum ${Math.floor(MAX_SOURCE_CHARS / (1024 * 1024))}MB.` });
+  const durationMs = parseFreeDuration(req.body.durationAmount, req.body.durationUnit);
+  if (!durationMs) return res.status(400).json({ error: "Enter a valid time between 5 minutes and 90 days." });
+
+  const userId = String(req.session.user.id);
+  const db = readDB().slice();
+  const owned = db.filter((s) => String(s.ownerId) === userId).length;
+  const premium = isPremium(userId);
+  const limit = scriptLimitFor(userId);
+  if (owned >= limit) {
+    return res.status(403).json({
+      error: isUltra(userId)
+        ? `Script limit reached (${owned}/${limit}).`
+        : premium
+          ? `Premium allows ${limit} scripts (${owned}/${limit}). Upgrade to Ultra for unlimited.`
+          : `Free plan allows ${limit} scripts (${owned}/${limit}). Redeem Premium (${SCRIPT_LIMIT.premium}) or Ultra (unlimited).`,
+      limitReached: true, count: owned, limit, premium, plan: getUserPlan(userId) || "free",
+    });
+  }
+
+  const id = generateId();
+  const filename = `${id}.lua`;
+  const protectedPayload = protectSource(source, id);
+  const freeUntil = new Date(Date.now() + durationMs).toISOString();
+
+  const script = {
+    id, name: name.trim().slice(0, 100), filename, enabled: true,
+    protected: true, obfuscated: false,
+    ownerId: userId, ownerUsername: req.session.user.username,
+    guildId: null, freeUntil, createdAt: new Date().toISOString(),
+    updatedAt: new Date().toISOString(),
+  };
+
+  try {
+    await saveScriptSource(id, protectedPayload);
+    db.push(script);
+    await writeJSONChecked(DB_FILE, db);
+  } catch (e) {
+    await deleteScriptSource(id).catch(() => {});
+    console.error("❌ Free script creation persistence failed:", e.message);
+    return res.status(503).json({ error: "The script could not be durably saved. Please retry." });
+  }
+
+  console.log(`🎁 Free script created: "${script.name}" (${script.id}) by ${script.ownerId}, free until ${freeUntil}`);
+
+  const base = getBaseUrl(req);
+  res.json({
+    success: true,
+    script: { id: script.id, name: script.name, freeUntil },
+    loader: `loadstring(game:HttpGet("${base}/api/loader/${id}.lua"))()`,
+  });
+});
+
+app.post("/api/free/:id/end", requireAuth, async (req, res) => {
+  const db = readDB().map((item) => ({ ...item }));
+  const script = db.find((x) => String(x.id) === String(req.params.id));
+  if (!script) return res.status(404).json({ error: "Script not found" });
+  if (String(script.ownerId) !== String(req.session.user.id)) return res.status(403).json({ error: "Forbidden" });
+  script.freeUntil = null;
+  script.updatedAt = new Date().toISOString();
+  try {
+    await writeJSONChecked(DB_FILE, db);
+  } catch (e) {
+    return res.status(503).json({ error: "Could not save. Please retry." });
+  }
+  res.json({ success: true });
+});
+
+app.get("/api/free/list", requireAuth, (req, res) => {
+  const db = readDB();
+  const userId = String(req.session.user.id);
+  const base = getBaseUrl(req);
+  const list = db
+    .filter((s) => String(s.ownerId) === userId && s.freeUntil)
+    .map((s) => ({
+      id: s.id, name: s.name, freeUntil: s.freeUntil,
+      active: isScriptFreeUntilActive(s),
+      loader: `loadstring(game:HttpGet("${base}/api/loader/${s.id}.lua"))()`,
+    }))
+    .sort((a, b) => String(b.freeUntil).localeCompare(String(a.freeUntil)));
+  res.json(list);
+});
+
+app.get("/free", requireAuth, (req, res) => {
+  const body = `<main class="wrap" style="padding:40px 0 60px">
+  <div class="h-row"><h2>Free scripts</h2><div class="ln"></div></div>
+  <p style="color:var(--mute);margin-bottom:20px;max-width:640px">
+    Upload a script, choose your own amount of time, and get a loadstring with no key needed.
+    It locks itself automatically once the time is up.
+  </p>
+
+  <section class="form">
+    <input id="freeName" placeholder="Script name" maxlength="100">
+    <label class="l" style="margin-top:12px">Free for</label>
+    <div style="display:flex;gap:10px;grid-column:1/-1;margin-bottom:8px">
+      <input id="freeAmount" type="number" min="1" step="1" value="1" placeholder="Amount" style="width:120px;padding:12px 14px;border-radius:12px;border:1px solid var(--line2);background:var(--panel);color:var(--ink);font:inherit">
+      <select id="freeUnit" style="flex:1;padding:12px 14px;border-radius:12px;border:1px solid var(--line2);background:var(--panel);color:var(--ink);font:inherit">
+        <option value="minutes">Minutes</option>
+        <option value="hours" selected>Hours</option>
+        <option value="days">Days</option>
+      </select>
+    </div>
+    <p style="color:var(--mute2);font-size:12px;margin:-8px 0 14px;grid-column:1/-1">Between 5 minutes and 90 days.</p>
+    <div class="file-row">
+      <label class="btn btn-ghost btn-sm" for="freeFile">Choose .lua / .txt file</label>
+      <input id="freeFile" type="file" accept=".lua,.txt,text/plain">
+      <span id="freeFileName">No file selected</span>
+    </div>
+    <textarea id="freeSource" placeholder="Or paste your Lua source here" style="min-height:260px"></textarea>
+    <div style="display:flex;gap:10px;flex-wrap:wrap;grid-column:1/-1">
+      <button class="btn btn-gold" id="freeBtn" type="button" onclick="createFree()">Create free script</button>
+    </div>
+  </section>
+
+  <div id="freeResult" class="workspace-panel" style="display:none;margin-top:18px">
+    <div class="panel-kicker">READY</div>
+    <h2 id="freeResultName" style="margin-bottom:6px"></h2>
+    <p class="panel-copy" id="freeResultExpiry" style="margin-bottom:14px"></p>
+    <div class="term" style="margin:0 0 14px"><div class="term-bar"><span></span><span></span><span></span></div><pre id="freeResultCode" class="mono" style="padding:16px;white-space:pre-wrap;word-break:break-all"></pre></div>
+    <button class="btn btn-ghost btn-sm" type="button" onclick="copyText($('freeResultCode').textContent)">Copy loadstring</button>
+  </div>
+
+  <div class="h-row" style="margin-top:36px"><h2 style="font-size:18px">Your free scripts</h2><div class="ln"></div></div>
+  <div id="freeList"><p class="panel-copy">Loading…</p></div>
+</main>`;
+
+  const script = `
+var MAX=${MAX_SOURCE_CHARS};
+function readFreeFile(input){
+  var f=input.files&&input.files[0]; if(!f)return;
+  if(f.size>MAX){toast('File is too large','err');input.value='';return;}
+  $('freeFileName').textContent=f.name;
+  var r=new FileReader();
+  r.onload=function(){ $('freeSource').value=String(r.result||''); };
+  r.readAsText(f);
+}
+$('freeFile').addEventListener('change',function(){readFreeFile(this);});
+
+function fmtLeft(iso){
+  var ms=new Date(iso).getTime()-Date.now();
+  if(ms<=0)return 'Expired';
+  var m=Math.floor(ms/60000), h=Math.floor(m/60), d=Math.floor(h/24);
+  if(d>0)return d+'d '+(h%24)+'h left';
+  if(h>0)return h+'h '+(m%60)+'m left';
+  return Math.max(1,m)+'m left';
+}
+
+async function createFree(){
+  var name=$('freeName').value.trim();
+  var source=$('freeSource').value;
+  var amount=$('freeAmount').value;
+  var unit=$('freeUnit').value;
+  if(!name){toast('Enter a script name','err');return;}
+  if(!source.trim()){toast('Add a script (upload or paste)','err');return;}
+  if(!amount||Number(amount)<=0){toast('Enter how long it should stay free','err');return;}
+  var btn=$('freeBtn');btn.disabled=true;btn.textContent='Creating...';
+  try{
+    var r=await fetch('/api/free/create',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({name:name,source:source,durationAmount:amount,durationUnit:unit})});
+    var d=await r.json().catch(function(){return {};});
+    if(!r.ok){toast(d.error||'Could not create','err');btn.disabled=false;btn.textContent='Create free script';return;}
+    $('freeResult').style.display='';
+    $('freeResultName').textContent=d.script.name;
+    $('freeResultExpiry').textContent='Free until '+new Date(d.script.freeUntil).toLocaleString();
+    $('freeResultCode').textContent=d.loader;
+    $('freeName').value='';$('freeSource').value='';$('freeAmount').value='1';$('freeFileName').textContent='No file selected';$('freeFile').value='';
+    toast('Free script created','ok');
+    loadFreeList();
+  }catch(e){toast('Server error','err');}
+  btn.disabled=false;btn.textContent='Create free script';
+}
+
+async function endFree(id,btn){
+  if(!confirm('End free access now? A key will be required after this.'))return;
+  btn.disabled=true;
+  try{
+    var r=await fetch('/api/free/'+id+'/end',{method:'POST'});
+    var d=await r.json().catch(function(){return {};});
+    if(!r.ok){toast(d.error||'Could not end','err');btn.disabled=false;return;}
+    toast('Free access ended','ok');
+    loadFreeList();
+  }catch(e){toast('Server error','err');btn.disabled=false;}
+}
+
+async function loadFreeList(){
+  var box=$('freeList');
+  try{
+    var r=await fetch('/api/free/list');
+    var list=await r.json();
+    if(!Array.isArray(list)||!list.length){box.innerHTML='<p class="panel-copy">No free scripts yet.</p>';return;}
+    box.innerHTML=list.map(function(s){
+      return '<div class="workspace-panel" style="margin-top:12px">'
+        +'<div class="panel-kicker">'+(s.active?'ACTIVE':'EXPIRED')+'</div>'
+        +'<h2 style="margin-bottom:4px">'+s.name.replace(/</g,'&lt;')+'</h2>'
+        +'<p class="panel-copy" style="margin-bottom:12px">'+(s.active?fmtLeft(s.freeUntil):'No longer free — needs a key now')+'</p>'
+        +'<div style="display:flex;gap:10px;flex-wrap:wrap">'
+        +'<button class="btn btn-ghost btn-sm" type="button" onclick="copyText('+JSON.stringify(s.loader)+')">Copy loadstring</button>'
+        +(s.active?'<button class="btn btn-ghost btn-sm" type="button" onclick="endFree(\\''+s.id+'\\',this)">End free now</button>':'')
+        +'</div></div>';
+    }).join('');
+  }catch(e){box.innerHTML='<p class="panel-copy">Could not load your free scripts.</p>';}
+}
+loadFreeList();
+`;
+  res.send(page({ req, title: "VALUTMOR — Free", active: "free", body, script, workspace: true }));
 });
 
 // ==================== OWNER BOT SERVERS ====================
