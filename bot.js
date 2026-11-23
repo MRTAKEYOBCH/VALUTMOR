@@ -699,6 +699,7 @@ const cooldownTempData = new Map();
 const resetHwidUserTempData = new Map();
 const compensateTempData = new Map();
 const cookieClaimLocks = new Set();
+const getScriptClaimLocks = new Set();
 let lastCookieDropStyle = -1;
 const COOKIE_DROP_STYLES = [
   { title: "Fresh cookie just dropped!", body: "Be quick — the first few claimers get access." },
@@ -1522,7 +1523,6 @@ async function handleInteraction(interaction) {
       const cid0 = interaction.customId || "";
       if (
         cid0.startsWith("get_script:") ||
-        cid0.startsWith("get_script_format:") ||
         cid0.startsWith("get_role:") ||
         cid0.startsWith("reset_hwid:") ||
         cid0.startsWith("get_stats:")
@@ -1539,7 +1539,6 @@ async function handleInteraction(interaction) {
       let sid = null;
       const cid = interaction.customId || "";
       if (cid.startsWith("get_script:")) sid = cid.split(":")[2] || null;
-      else if (cid.startsWith("get_script_format:")) sid = cid.split(":")[2] || null;
       else if (cid.startsWith("get_role:")) sid = cid.split(":")[1] || null;
       else if (cid.startsWith("reset_hwid:")) sid = cid.split(":")[1] || null;
       else if (cid.startsWith("get_stats:")) sid = cid.split(":")[1] || null;
@@ -1565,19 +1564,6 @@ async function handleInteraction(interaction) {
         )
         .setTimestamp();
       return { embeds: [embed], components: [] };
-    }
-
-    function scriptVersionRow(scriptId) {
-      return new ActionRowBuilder().addComponents(
-        new ButtonBuilder()
-          .setCustomId(`get_script_format:pc:${scriptId}`)
-          .setLabel("💻 PC Version")
-          .setStyle(ButtonStyle.Primary),
-        new ButtonBuilder()
-          .setCustomId(`get_script_format:mobile:${scriptId}`)
-          .setLabel("📱 Mobile Version")
-          .setStyle(ButtonStyle.Success)
-      );
     }
 
     async function resolveLoaderCode(scriptId) {
@@ -1697,24 +1683,6 @@ async function handleInteraction(interaction) {
         }
       }
 
-      if (customId.startsWith("get_script_format:")) {
-        if (!interaction.deferred && !interaction.replied) {
-          await interaction.deferReply({ ephemeral: true }).catch(() => {});
-        }
-        try {
-          const [, format, scriptId] = customId.split(":");
-          const loader = await resolveLoaderCode(scriptId);
-          if (!loader.code) {
-            return interaction.editReply(notWhitelistedReply()).catch(() => {});
-          }
-          const content = format === "mobile" ? loader.code : `\`\`\`lua\n${loader.code}\n\`\`\``;
-          return interaction.editReply({ content, components: [] }).catch(() => {});
-        } catch (err) {
-          console.error("Get script format error:", err);
-          return interaction.editReply({ content: "❌ Failed to prepare the script.", components: [] }).catch(() => {});
-        }
-      }
-
       if (customId.startsWith("get_script:")) {
         if (!interaction.deferred && !interaction.replied) {
           await interaction.deferReply({ ephemeral: true }).catch(() => {});
@@ -1722,19 +1690,118 @@ async function handleInteraction(interaction) {
         try {
           const parts = customId.split(":");
           const scriptId = parts[2];
+          if (!interaction.guild || !scriptId) {
+            return interaction.editReply({ content: "❌ This script button is not valid in this server." }).catch(() => {});
+          }
+
+          const scriptInfo = await fetchScriptById(scriptId);
+          if (!scriptInfo) {
+            return interaction.editReply({ content: "❌ This script no longer exists." }).catch(() => {});
+          }
+          const panelInfo = findPanelForScript(scriptId, interaction.guildId);
+          if (!panelInfo || !panelInfo.channelId || String(panelInfo.guildId) !== String(interaction.guildId)) {
+            return interaction.editReply({ content: "❌ This script is not configured for this server." }).catch(() => {});
+          }
+          const panelChannel = await interaction.guild.channels.fetch(String(panelInfo.channelId)).catch(() => null);
+          if (!panelChannel || String(panelChannel.guild?.id) !== String(interaction.guildId)) {
+            return interaction.editReply({ content: "❌ The script panel channel could not be verified in this server." }).catch(() => {});
+          }
+
+          // Serialize claims per user/script so simultaneous button clicks cannot
+          // overwrite each other's key writes or leave the access counter stale.
+          const claimLockKey = `${scriptId}:${interaction.user.id}`;
+          if (getScriptClaimLocks.has(claimLockKey)) {
+            return interaction.editReply({ content: "⏳ Your script access is already being processed. Please wait a moment." }).catch(() => {});
+          }
+          getScriptClaimLocks.add(claimLockKey);
+          let activeKey = null;
+          let newlyWhitelisted = false;
+          try {
+            // Re-read the latest in-memory store after acquiring the lock.
+            const previousKeys = readKeys();
+            const keys = previousKeys.slice();
+            activeKey = keys.find(k =>
+              String(k.userId) === String(interaction.user.id) &&
+              String(k.scriptId) === String(scriptId) &&
+              !(k.expiry && new Date(k.expiry) < new Date())
+            );
+            if (!activeKey) {
+              const now = new Date().toISOString();
+              const newKey = {
+                key: generateKey(),
+                hwid: null,
+                userId: String(interaction.user.id),
+                username: interaction.user.username || null,
+                scriptId: String(scriptId),
+                redeemedAt: now,
+                expiry: null,
+                createdAt: now,
+                createdBy: `get-script:${interaction.user.id}`
+              };
+              const saved = await writeKeys([...keys, newKey]);
+              if (!saved) {
+                return interaction.editReply({ content: "❌ Your whitelist could not be saved to the database. Please try again in a moment." }).catch(() => {});
+              }
+              activeKey = newKey;
+              newlyWhitelisted = true;
+            }
+          } finally {
+            getScriptClaimLocks.delete(claimLockKey);
+          }
+
+          // Count unique active Discord accounts whitelisted for this script.
+          const currentKeys = readKeys();
+          const activeScriptKeys = currentKeys.filter(k =>
+            String(k.scriptId) === String(scriptId) &&
+            k.userId != null &&
+            !(k.expiry && new Date(k.expiry) < new Date())
+          );
+          const recipientIds = [...new Set(activeScriptKeys.map(k => String(k.userId)))];
+          const accessCount = recipientIds.length;
+
+          // Update the original panel so its count changes immediately for everyone.
+          try {
+            const panelEmbed = interaction.message.embeds?.[0]
+              ? EmbedBuilder.from(interaction.message.embeds[0])
+              : new EmbedBuilder().setTitle(`${scriptInfo.name} Control Panel`);
+            const baseDescription = panelDescription(scriptInfo.name, String(parts[1] || scriptInfo.ownerId || ""));
+            panelEmbed.setDescription(`${baseDescription}\n\n**People with access:** ${accessCount}`);
+            await interaction.message.edit({ embeds: [panelEmbed] });
+          } catch (countError) {
+            console.warn("Could not update Get Script access count on panel:", countError?.message || countError);
+          }
+
+          const cfgHere = readConfig()[interaction.guildId] || {};
+          const buyerRoleId = cfgHere.buyerRoles?.[scriptId] || cfgHere.buyerRole || null;
+          if (buyerRoleId) {
+            try { await interaction.member.roles.add(buyerRoleId); } catch (err) {
+              console.warn("Get Script buyer role could not be added:", err?.message || err);
+            }
+          }
+
+          // Publicly show who received access; never post their private key/loader here.
+          if (newlyWhitelisted) {
+            await panelChannel.send({
+              content: `📥 <@${interaction.user.id}> got access to **${scriptInfo.name}**.\n👥 **People with access: ${accessCount}**`,
+              allowedMentions: { users: [interaction.user.id], parse: [] }
+            }).catch(err => console.warn("Get Script receipt could not be posted:", err?.message || err));
+          }
 
           const loader = await resolveLoaderCode(scriptId);
           if (!loader.code) {
-            return interaction.editReply(notWhitelistedReply()).catch(() => {});
+            return interaction.editReply({ content: "❌ Your whitelist was saved, but the loader could not be prepared. Please press Get Script again or contact the script owner." }).catch(() => {});
           }
 
           return interaction.editReply({
-            content: "Choose the version for your device:",
-            components: [scriptVersionRow(scriptId)]
+            content: `✅ You are now whitelisted for **${scriptInfo.name}**. Here is your script:
+\`\`\`lua
+${loader.code}
+\`\`\``,
+            components: []
           }).catch(() => {});
         } catch (err) {
           console.error("Get script error:", err);
-          return interaction.editReply({ content: "❌ Failed to get script. Please try again." }).catch(() => {});
+          return interaction.editReply({ content: "❌ Failed to get script. Please try again.", components: [] }).catch(() => {});
         }
       }
 
