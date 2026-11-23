@@ -1707,47 +1707,15 @@ async function handleInteraction(interaction) {
             return interaction.editReply({ content: "❌ The script panel channel could not be verified in this server." }).catch(() => {});
           }
 
-          // Serialize claims per user/script so simultaneous button clicks cannot
-          // overwrite each other's key writes or leave the access counter stale.
-          const claimLockKey = `${scriptId}:${interaction.user.id}`;
-          if (getScriptClaimLocks.has(claimLockKey)) {
-            return interaction.editReply({ content: "⏳ Your script access is already being processed. Please wait a moment." }).catch(() => {});
-          }
-          getScriptClaimLocks.add(claimLockKey);
-          let activeKey = null;
-          let newlyWhitelisted = false;
-          try {
-            // Re-read the latest in-memory store after acquiring the lock.
-            const previousKeys = readKeys();
-            const keys = previousKeys.slice();
-            activeKey = keys.find(k =>
-              String(k.userId) === String(interaction.user.id) &&
-              String(k.scriptId) === String(scriptId) &&
-              !(k.expiry && new Date(k.expiry) < new Date())
-            );
-            if (!activeKey) {
-              const now = new Date().toISOString();
-              const newKey = {
-                key: generateKey(),
-                hwid: null,
-                userId: String(interaction.user.id),
-                username: interaction.user.username || null,
-                scriptId: String(scriptId),
-                redeemedAt: now,
-                expiry: null,
-                createdAt: now,
-                createdBy: `get-script:${interaction.user.id}`
-              };
-              const saved = await writeKeys([...keys, newKey]);
-              if (!saved) {
-                return interaction.editReply({ content: "❌ Your whitelist could not be saved to the database. Please try again in a moment." }).catch(() => {});
-              }
-              activeKey = newKey;
-              newlyWhitelisted = true;
-            }
-          } finally {
-            getScriptClaimLocks.delete(claimLockKey);
-          }
+          // Get Script is a delivery action, not a whitelist-grant action.
+          // Only an existing, unexpired key (or active Free Mode) authorizes
+          // delivery. Never mint a key here: doing so lets any panel visitor
+          // whitelist themselves simply by pressing this button.
+          const activeKey = readKeys().find(k =>
+            String(k.userId) === String(interaction.user.id) &&
+            String(k.scriptId) === String(scriptId) &&
+            !(k.expiry && new Date(k.expiry) < new Date())
+          );
 
           // Count unique active Discord accounts whitelisted for this script.
           const currentKeys = readKeys();
@@ -1779,18 +1747,16 @@ async function handleInteraction(interaction) {
             }
           }
 
-          // Publicly show who received access; never post their private key/loader here.
-          if (newlyWhitelisted) {
-            await panelChannel.send({
-              content: `📥 <@${interaction.user.id}> got access to **${scriptInfo.name}**.\n👥 **People with access: ${accessCount}**`,
-              allowedMentions: { users: [interaction.user.id], parse: [] }
-            }).catch(err => console.warn("Get Script receipt could not be posted:", err?.message || err));
-          }
-
           const loader = await resolveLoaderCode(scriptId);
           if (!loader.code) {
-            return interaction.editReply({ content: "❌ Your whitelist was saved, but the loader could not be prepared. Please press Get Script again or contact the script owner." }).catch(() => {});
+            return interaction.editReply(notWhitelistedReply()).catch(() => {});
           }
+
+          // Publicly show successful delivery only after authorization succeeds.
+          await panelChannel.send({
+            content: `📥 <@${interaction.user.id}> accessed **${scriptInfo.name}**.\n👥 **People with access: ${accessCount}**`,
+            allowedMentions: { users: [interaction.user.id], parse: [] }
+          }).catch(err => console.warn("Get Script receipt could not be posted:", err?.message || err));
 
           return interaction.editReply({
             content: `✅ You are now whitelisted for **${scriptInfo.name}**. Here is your script:
