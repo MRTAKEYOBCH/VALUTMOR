@@ -1299,9 +1299,8 @@ const commands = [
     .addRoleOption(o => o.setName("role").setDescription("Role whose members' HWIDs should be reset").setRequired(false)),
   new SlashCommandBuilder()
     .setName("blacklist")
-    .setDescription("Blacklist a user or role from your script")
-    .addUserOption(o => o.setName("user").setDescription("User to blacklist").setRequired(false))
-    .addRoleOption(o => o.setName("role").setDescription("Role to blacklist").setRequired(false))
+    .setDescription("Blacklist a user from your script")
+    .addUserOption(o => o.setName("user").setDescription("User to blacklist").setRequired(true))
     .addStringOption(o => o.setName("reason").setDescription("Reason").setRequired(false)),
   new SlashCommandBuilder()
     .setName("unblacklist")
@@ -1730,28 +1729,6 @@ async function handleInteraction(interaction) {
             return interaction.editReply(notWhitelistedReply()).catch(() => {});
           }
 
-          // Count unique active Discord accounts whitelisted for this script.
-          const currentKeys = readKeys();
-          const activeScriptKeys = currentKeys.filter(k =>
-            String(k.scriptId) === String(scriptId) &&
-            k.userId != null &&
-            !(k.expiry && new Date(k.expiry) < new Date())
-          );
-          const recipientIds = [...new Set(activeScriptKeys.map(k => String(k.userId)))];
-          const accessCount = recipientIds.length;
-
-          // Update the original panel so its count changes immediately for everyone.
-          try {
-            const panelEmbed = interaction.message.embeds?.[0]
-              ? EmbedBuilder.from(interaction.message.embeds[0])
-              : new EmbedBuilder().setTitle(`${scriptInfo.name} Control Panel`);
-            const baseDescription = panelDescription(scriptInfo.name, String(parts[1] || scriptInfo.ownerId || ""));
-            panelEmbed.setDescription(`${baseDescription}\n\n**People with access:** ${accessCount}`);
-            await interaction.message.edit({ embeds: [panelEmbed] });
-          } catch (countError) {
-            console.warn("Could not update Get Script access count on panel:", countError?.message || countError);
-          }
-
           const cfgHere = readConfig()[interaction.guildId] || {};
           const buyerRoleId = cfgHere.buyerRoles?.[scriptId] || cfgHere.buyerRole || null;
           if (buyerRoleId) {
@@ -1766,14 +1743,11 @@ async function handleInteraction(interaction) {
             return interaction.editReply(notWhitelistedReply()).catch(() => {});
           }
 
-          // Publicly show successful delivery only after authorization succeeds.
-          await panelChannel.send({
-            content: `📥 <@${interaction.user.id}> accessed **${scriptInfo.name}**.\n👥 **People with access: ${accessCount}**`,
-            allowedMentions: { users: [interaction.user.id], parse: [] }
-          }).catch(err => console.warn("Get Script receipt could not be posted:", err?.message || err));
+          // Do not post a public receipt naming the user or announcing the access count.
+          // The panel's access-count field above remains available without a public claim message.
 
           return interaction.editReply({
-            content: `✅ You are now whitelisted for **${scriptInfo.name}**. Here is your script:
+            content: `✅ Your access to **${scriptInfo.name}** is verified. Here is your script:
 \`\`\`lua
 ${loader.code}
 \`\`\``,
@@ -3394,57 +3368,15 @@ ${sharedLoader}
         await interaction.deferReply({ ephemeral: true }).catch(() => {});
         try {
           const targetUser = interaction.options.getUser("user");
-          const targetRole = interaction.options.getRole("role");
           const reason = interaction.options.getString("reason") || "No reason provided";
-          if (!!targetUser === !!targetRole) {
-            return interaction.editReply({ content: "❌ Select exactly one user or role to blacklist." }).catch(() => {});
-          }
-          if (targetRole) {
-            const checkedRole = validateRoleOption(interaction, targetRole);
-            if (!checkedRole.ok) return interaction.editReply({ content: checkedRole.error }).catch(() => {});
+          if (!targetUser) {
+            return interaction.editReply({ content: "❌ Select a user to blacklist." }).catch(() => {});
           }
 
           const guildScripts = await getPanelScriptsForGuild(interaction.guild);
           const myScripts = guildScripts.map(entry => entry.script);
           if (myScripts.length === 0) {
             return interaction.editReply({ content: "❌ This server has no active script panels to blacklist users from." }).catch(() => {});
-          }
-
-          if (targetRole) {
-            async function applyRoleBlacklist(scriptId, scriptName) {
-              const bl = readBlacklist();
-              if (bl.some(b => b.type === "role" && String(b.roleId) === String(targetRole.id) && String(b.scriptId || "") === String(scriptId))) {
-                return `❌ <@&${targetRole.id}> is already blacklisted from **${scriptName}**.`;
-              }
-              bl.push({
-                type: "role",
-                roleId: String(targetRole.id),
-                scriptId: String(scriptId),
-                reason,
-                blacklistedBy: interaction.user.id,
-                blacklistedAt: new Date().toISOString()
-              });
-              await writeBlacklist(bl);
-              const revoked = await revokeRoleScriptKeys(interaction.guild, targetRole.id, scriptId);
-              return `🚫 **<@&${targetRole.id}>** has been blacklisted from **${scriptName}**.\n${revoked.removed} existing key(s) revoked for ${revoked.members} member(s) with this role.${revoked.fetchFailed ? " Full member fetch failed; only cached members were checked. Enable Server Members Intent for complete revocation." : ""}`;
-            }
-
-            if (myScripts.length === 1) {
-              const msg = await applyRoleBlacklist(myScripts[0].id, myScripts[0].name);
-              const posted = await postConfiguredGuildMessage(interaction, msg);
-              return interaction.editReply({
-                content: posted ? "✅ Role blacklist complete. The notice was sent to the configured whitelist channel." : msg
-              }).catch(() => {});
-            }
-
-            const roleSelect = new StringSelectMenuBuilder()
-              .setCustomId(`blacklistrole_select:${targetRole.id}:${Buffer.from(reason).toString("base64url").slice(0, 35)}:${interaction.guildId}`)
-              .setPlaceholder("Select a script to blacklist this role from...")
-              .addOptions(scriptSelectOptions(myScripts));
-            return interaction.editReply({
-              content: `Select which script to blacklist role <@&${targetRole.id}> from:`,
-              components: [new ActionRowBuilder().addComponents(roleSelect)]
-            }).catch(() => {});
           }
 
           async function applyBlacklist(scriptId, scriptName) {
