@@ -525,6 +525,38 @@ async function getPanelScriptsForGuild(guild) {
   return results.sort((a, b) => String(a.script.name || "").localeCompare(String(b.script.name || "")));
 }
 
+/** Scripts owned by this user AND panelled in this specific Discord server. */
+async function getOwnedPanelScriptsForGuild(guild, ownerId) {
+  const entries = await getPanelScriptsForGuild(guild);
+  return entries
+    .filter(entry => String(entry.panel?.ownerId || "") === String(ownerId))
+    .map(entry => entry.script);
+}
+
+/** Revoke existing keys for members of a blacklisted role, for this script only. */
+async function revokeRoleScriptKeys(guild, roleId, scriptId) {
+  let members;
+  let fetchFailed = false;
+  try {
+    members = await guild.members.fetch();
+  } catch {
+    fetchFailed = true;
+    members = guild.members.cache;
+  }
+  const memberIds = new Set(
+    members
+      .filter(member => !member.user.bot && member.roles.cache.has(String(roleId)))
+      .map(member => String(member.id))
+  );
+  const before = readKeys();
+  const after = before.filter(key =>
+    !(memberIds.has(String(key.userId)) && String(key.scriptId) === String(scriptId))
+  );
+  const removed = before.length - after.length;
+  if (removed > 0) await persistKeys(after);
+  return { members: memberIds.size, removed, fetchFailed };
+}
+
 /** Does this script have a panel set up anywhere? */
 function scriptHasPanel(scriptId) {
   return !!findPanelForScript(scriptId);
@@ -666,6 +698,24 @@ const webhookTempData = new Map();
 const cooldownTempData = new Map();
 const resetHwidUserTempData = new Map();
 const compensateTempData = new Map();
+const cookieClaimLocks = new Set();
+let lastCookieDropStyle = -1;
+const COOKIE_DROP_STYLES = [
+  { title: "Fresh cookie just dropped!", body: "Be quick — the first few claimers get access." },
+  { title: "A little access treat is here!", body: "Tap claim below while spots are still open." },
+  { title: "Cookie time!", body: "Grab a spot and unlock the script." },
+  { title: "Surprise script drop!", body: "Limited spots are available. First come, first served." },
+  { title: "The cookie jar is open!", body: "Claim your access before the jar is empty." },
+  { title: "Free access alert!", body: "Claim below to get whitelisted for this script." }
+];
+function chooseCookieDropStyle() {
+  if (COOKIE_DROP_STYLES.length < 2) return COOKIE_DROP_STYLES[0];
+  let index;
+  do { index = Math.floor(Math.random() * COOKIE_DROP_STYLES.length); }
+  while (index === lastCookieDropStyle);
+  lastCookieDropStyle = index;
+  return COOKIE_DROP_STYLES[index];
+}
 
 // ==================== CLIENTS (multi-bot) ====================
 const clients = []; // semua Client yang aktif
@@ -805,6 +855,7 @@ const createExtras = function createExtras(ctx) {
       `${mention}\nYou have been whitelisted for **${scriptInfo.name}**!\nYou can access the script via this message --> ${panelMention}`;
 
     if (targetType === "user") {
+      if (isBlacklisted(targetId, scriptId)) return `❌ <@${targetId}> is blacklisted from **${scriptInfo.name}** and cannot be whitelisted.`;
       if (hasActive(targetId)) return `❌ <@${targetId}> already has access to **${scriptInfo.name}**.`;
 
       let username = null;
@@ -842,6 +893,7 @@ const createExtras = function createExtras(ctx) {
       return "❌ Role not found or invalid in this server.";
     }
     if (!role) return "❌ Role not found or invalid in this server.";
+    if (isRoleBlacklisted(targetId, scriptId)) return `❌ <@&${targetId}> is blacklisted from **${scriptInfo.name}** and cannot be whitelisted.`;
 
     let allMembers;
     try {
@@ -851,10 +903,11 @@ const createExtras = function createExtras(ctx) {
       return "❌ I couldn't fetch the full member list, so no one was whitelisted. Ask an Administrator to enable the Server Members Intent for the bot, then try again.";
     }
     const members = allMembers.filter(m => !m.user.bot && m.roles.cache.has(String(targetId)));
-    let added = 0, skipped = 0;
+    let added = 0, skipped = 0, blacklisted = 0;
     const membersToUpdateRole = [];
 
     for (const [, member] of members) {
+      if (isBlacklisted(member.id, scriptId)) { blacklisted++; continue; }
       if (hasActive(member.id)) { skipped++; continue; }
       keys.push({
         key: generateKey(), hwid: null,
@@ -877,7 +930,7 @@ const createExtras = function createExtras(ctx) {
       }
     }
 
-    const note = ` (${added} added, ${skipped} already had access; ${members.size} non-bot members checked)`;
+    const note = ` (${added} added, ${skipped} already had access, ${blacklisted} individually blacklisted; ${members.size} non-bot members checked)`;
     return formatWhitelistMessage(`<@&${targetId}>`) + note;
   }
 
@@ -894,6 +947,8 @@ const createExtras = function createExtras(ctx) {
     if (!panelInfo || !panelInfo.channelId) {
       return `❌ **${scriptInfo.name}** has no panel set up in this server.`;
     }
+    const blacklistReason = await checkUserBlacklisted(interaction, scriptId);
+    if (blacklistReason) return `❌ You are blacklisted from **${scriptInfo.name}** and cannot claim this cookie.`;
     const panelChannel = await interaction.guild.channels.fetch(String(panelInfo.channelId)).catch(() => null);
     if (!panelChannel || String(panelChannel.guild?.id) !== String(interaction.guildId)) {
       return `❌ **${scriptInfo.name}**'s panel is from a different server.`;
@@ -1112,9 +1167,10 @@ const createExtras = function createExtras(ctx) {
         const days = parseInt(daysStr, 10);
         const scriptId = interaction.values[0];
 
-        if (!scriptHasPanel(scriptId)) {
+        const guildPanel = findPanelForScript(scriptId, interaction.guildId);
+        if (!guildPanel?.channelId) {
           await interaction.editReply({
-            content: "❌ That script has no panel. Run `/setuppanel` for it first.",
+            content: "❌ That script is not configured in this server. Run `/setuppanel` here first.",
             components: []
           }).catch(() => {});
           return true;
@@ -1247,8 +1303,9 @@ const commands = [
     .addStringOption(o => o.setName("reason").setDescription("Reason").setRequired(false)),
   new SlashCommandBuilder()
     .setName("unblacklist")
-    .setDescription("Remove a user from the blacklist for this server's scripts")
-    .addUserOption(o => o.setName("user").setDescription("User to unblacklist").setRequired(true)),
+    .setDescription("Remove a user or role from this server's script blacklists")
+    .addUserOption(o => o.setName("user").setDescription("User to unblacklist").setRequired(false))
+    .addRoleOption(o => o.setName("role").setDescription("Role to unblacklist").setRequired(false)),
   new SlashCommandBuilder()
     .setName("setwhitelistchannel")
     .setDescription("Choose the channel used for whitelist activity")
@@ -1565,16 +1622,30 @@ async function handleInteraction(interaction) {
         }
         try {
           const dropId = customId.slice("cookie_claim:".length);
+          if (cookieClaimLocks.has(dropId)) {
+            return interaction.editReply({ content: "⏳ Someone is claiming this cookie right now. Please tap again in a moment." }).catch(() => {});
+          }
+          cookieClaimLocks.add(dropId);
           const drops = readCookieDrops().slice();
           const idx = drops.findIndex(d => d.id === dropId);
           if (idx === -1) {
+            cookieClaimLocks.delete(dropId);
             return interaction.editReply({ content: "❌ This cookie drop no longer exists." }).catch(() => {});
           }
           const drop = drops[idx];
+          drop.claimedBy = Array.isArray(drop.claimedBy) ? drop.claimedBy : [];
+          if (!interaction.guild || String(drop.guildId) !== String(interaction.guildId) ||
+              String(drop.channelId) !== String(interaction.channelId) ||
+              (drop.messageId && String(drop.messageId) !== String(interaction.message.id))) {
+            cookieClaimLocks.delete(dropId);
+            return interaction.editReply({ content: "❌ This cookie drop belongs to a different server or message." }).catch(() => {});
+          }
           if (!drop.active || drop.claimedBy.length >= drop.amount) {
+            cookieClaimLocks.delete(dropId);
             return interaction.editReply({ content: "❌ This cookie drop is already full." }).catch(() => {});
           }
           if (drop.claimedBy.some(c => String(c.userId) === String(interaction.user.id))) {
+            cookieClaimLocks.delete(dropId);
             return interaction.editReply({ content: "❌ You've already claimed this cookie." }).catch(() => {});
           }
 
@@ -1585,6 +1656,7 @@ async function handleInteraction(interaction) {
           const full = drop.claimedBy.length >= drop.amount;
           if (full) drop.active = false;
           if (!(await writeCookieDrops(drops))) {
+            cookieClaimLocks.delete(dropId);
             return interaction.editReply({ content: "❌ Could not reserve your spot. Please try again." }).catch(() => {});
           }
 
@@ -1598,19 +1670,28 @@ async function handleInteraction(interaction) {
               rollback[r].active = true;
               await writeCookieDrops(rollback);
             }
+            cookieClaimLocks.delete(dropId);
             return interaction.editReply({ content: result }).catch(() => {});
           }
 
-          try {
-            const label = full ? `🍪 Claimed (${drop.claimedBy.length}/${drop.amount}) — ended` : `🍪 Claim (${drop.claimedBy.length}/${drop.amount})`;
-            const row = new ActionRowBuilder().addComponents(
-              new ButtonBuilder().setCustomId(`cookie_claim:${dropId}`).setLabel(label).setStyle(full ? ButtonStyle.Secondary : ButtonStyle.Success).setDisabled(full)
-            );
-            await interaction.message.edit({ components: [row] }).catch(() => {});
-          } catch {}
+          const latestDrop = readCookieDrops().find(d => d.id === dropId) || drop;
+          const claimedCount = Array.isArray(latestDrop.claimedBy) ? latestDrop.claimedBy.length : drop.claimedBy.length;
+          const isFull = !latestDrop.active || claimedCount >= latestDrop.amount;
+          const label = isFull ? `🍪 Claimed (${claimedCount}/${latestDrop.amount}) — ended` : `🍪 Claim (${claimedCount}/${latestDrop.amount})`;
+          const row = new ActionRowBuilder().addComponents(
+            new ButtonBuilder().setCustomId(`cookie_claim:${dropId}`).setLabel(label).setStyle(isFull ? ButtonStyle.Secondary : ButtonStyle.Success).setDisabled(isFull)
+          );
+          const durationLabel = latestDrop.days === 0 ? "Lifetime" : `${latestDrop.days} day(s)`;
+          await interaction.message.edit({
+            content: `🍪 **${latestDrop.styleTitle || "Cookie drop!"}**\n${latestDrop.styleBody || "Claim below while spots are available."}\nScript: **${latestDrop.scriptName || "Script"}**\nClaims: **${claimedCount}/${latestDrop.amount}** · Duration: **${durationLabel}**\nOne claim per person.`,
+            components: [row]
+          }).catch(() => {});
+          cookieClaimLocks.delete(dropId);
 
-          return interaction.editReply({ content: result }).catch(() => {});
+          return interaction.editReply({ content: `${result}\n\nYour claim: **${claimedCount}/${latestDrop.amount}**.` }).catch(() => {});
         } catch (err) {
+          const failedDropId = customId.slice("cookie_claim:".length);
+          cookieClaimLocks.delete(failedDropId);
           console.error("cookie_claim failed:", err);
           return interaction.editReply({ content: "❌ Failed to claim this cookie." }).catch(() => {});
         }
@@ -1889,9 +1970,9 @@ async function handleInteraction(interaction) {
           if (!["enable", "disable"].includes(mode)) {
             return interaction.editReply({ content: "❌ Invalid mode. Run /freemode again.", components: [] }).catch(() => {});
           }
-          const myScripts = await getScriptsByOwner(interaction.user.id, { bypassCache: true });
+          const myScripts = await getOwnedPanelScriptsForGuild(interaction.guild, interaction.user.id);
           if (myScripts.length === 0) {
-            return interaction.editReply({ content: "❌ You don't have any scripts yet.", components: [] }).catch(() => {});
+            return interaction.editReply({ content: "❌ You don't have any scripts with panels in this server.", components: [] }).catch(() => {});
           }
           freeModeTempData.set(interaction.user.id, {
             mode, guildId: String(interaction.guildId), messageId: interaction.message.id, createdAt: Date.now()
@@ -1945,10 +2026,10 @@ async function handleInteraction(interaction) {
             freeModeTempData.delete(interaction.user.id);
             return interaction.editReply({ content: "❌ Invalid duration. Run /freemode again.", components: [] }).catch(() => {});
           }
-          const myScripts = await getScriptsByOwner(interaction.user.id, { bypassCache: true });
+          const myScripts = await getOwnedPanelScriptsForGuild(interaction.guild, interaction.user.id);
           if (myScripts.length === 0) {
             freeModeTempData.delete(interaction.user.id);
-            return interaction.editReply({ content: "❌ You don't have any scripts yet.", components: [] }).catch(() => {});
+            return interaction.editReply({ content: "❌ You don't have any scripts with panels in this server.", components: [] }).catch(() => {});
           }
           freeModeTempData.set(interaction.user.id, {
             ...temp, durationMs: duration.ms, durationLabel: duration.label
@@ -1989,7 +2070,7 @@ async function handleInteraction(interaction) {
             return interaction.editReply({ content: "❌ Choose a valid duration. Run /freemode again.", components: [] }).catch(() => {});
           }
           const scriptId = interaction.values[0];
-          const myScripts = await getScriptsByOwner(interaction.user.id, { bypassCache: true });
+          const myScripts = await getOwnedPanelScriptsForGuild(interaction.guild, interaction.user.id);
           const script = myScripts.find(item => String(item.id) === String(scriptId));
           if (!script) {
             freeModeTempData.delete(interaction.user.id);
@@ -2079,12 +2160,12 @@ ${sharedLoader}
       if (interaction.isStringSelectMenu() && interaction.customId.startsWith("compensate_select:")) {
         await interaction.deferUpdate().catch(() => {});
         try {
-          if (!hasPermission(interaction.member, interaction.guildId)) return interaction.editReply({ content: "❌ No permission.", components: [] }).catch(() => {});
+          if (!interaction.guild || !hasPermission(interaction.member, interaction.guildId)) return interaction.editReply({ content: "❌ No permission.", components: [] }).catch(() => {});
           const parts = interaction.customId.split(":");
           const targetUserId = parts[1];
           const days = Number(parts[2]);
           const scriptId = interaction.values[0];
-          const myScripts = await getScriptsByOwner(interaction.user.id);
+          const myScripts = await getOwnedPanelScriptsForGuild(interaction.guild, interaction.user.id);
           const script = myScripts.find(x => String(x.id) === String(scriptId));
           if (!script) return interaction.editReply({ content: "❌ Script not found or not yours.", components: [] }).catch(() => {});
           const keys = readKeys().map(k => ({ ...k }));
@@ -2107,15 +2188,18 @@ ${sharedLoader}
           if (!hasPermission(interaction.member, interaction.guildId)) {
             return interaction.editReply({ content: "❌ No permission.", components: [] }).catch(() => {});
           }
+          if (!interaction.guild) return interaction.editReply({ content: "❌ Use this selection in the server where it was created.", components: [] }).catch(() => {});
           const parts = interaction.customId.split(":");
           const targetUserId = parts[1];
           const reasonB64 = parts[2] || "";
+          const guildId = parts[3] || "";
+          if (String(guildId) !== String(interaction.guildId)) return interaction.editReply({ content: "❌ This blacklist selection belongs to another server. Run /blacklist again here.", components: [] }).catch(() => {});
           let reason = "No reason provided";
           try { reason = Buffer.from(reasonB64, "base64url").toString("utf8") || reason; } catch {}
           const scriptId = interaction.values[0];
 
-          const myScripts = await getScriptsByOwner(interaction.user.id);
-          const script = myScripts.find(s => s.id === scriptId);
+          const guildScripts = await getPanelScriptsForGuild(interaction.guild);
+          const script = guildScripts.find(entry => String(entry.script.id) === String(scriptId))?.script;
           if (!script) {
             return interaction.editReply({ content: "❌ Script not found or not yours.", components: [] }).catch(() => {});
           }
@@ -2136,7 +2220,7 @@ ${sharedLoader}
             blacklistedBy: interaction.user.id,
             blacklistedAt: new Date().toISOString()
           });
-          writeBlacklist(bl);
+          await writeBlacklist(bl);
           await persistKeys(readKeys().filter(k =>
             !(String(k.userId) === String(targetUserId) && String(k.scriptId) === String(scriptId))
           ));
@@ -2155,19 +2239,31 @@ ${sharedLoader}
       if (interaction.customId.startsWith("blacklistrole_select:")) {
         await interaction.deferReply({ ephemeral: false }).catch(() => {});
         try {
+          if (!interaction.guild || !hasPermission(interaction.member, interaction.guildId)) {
+            return interaction.editReply({ content: "❌ No permission.", components: [] }).catch(() => {});
+          }
           const parts = interaction.customId.split(":");
           const roleId = parts[1];
-          const reason = parts.slice(2).join(":") || "No reason provided";
+          let reason = "No reason provided";
+          try { reason = Buffer.from(parts[2] || "", "base64url").toString("utf8") || reason; } catch {}
+          const guildId = parts[3] || "";
+          if (String(guildId) !== String(interaction.guildId)) {
+            return interaction.editReply({ content: "❌ This blacklist selection belongs to another server. Run /blacklistrole again here.", components: [] }).catch(() => {});
+          }
+          const role = await interaction.guild.roles.fetch(roleId).catch(() => null);
+          if (!role || role.managed || String(role.id) === String(interaction.guildId)) {
+            return interaction.editReply({ content: "❌ That role is not valid in this server.", components: [] }).catch(() => {});
+          }
 
           const scriptId = interaction.values[0];
-          const scriptInfo = await fetchScriptById(scriptId);
-
+          const guildScripts = await getPanelScriptsForGuild(interaction.guild);
+          const scriptInfo = guildScripts.find(entry => String(entry.script.id) === String(scriptId))?.script;
           if (!scriptInfo) {
-            return interaction.editReply({ content: "❌ Script not found." }).catch(() => {});
+            return interaction.editReply({ content: "❌ That script is not configured in this server.", components: [] }).catch(() => {});
           }
 
           const bl = readBlacklist();
-          if (bl.some(b => b.type === "role" && String(b.roleId) === String(roleId))) {
+          if (bl.some(b => b.type === "role" && String(b.roleId) === String(roleId) && String(b.scriptId || "") === String(scriptId))) {
             return interaction.editReply({ content: "❌ This role is already blacklisted!" }).catch(() => {});
           }
 
@@ -2179,10 +2275,11 @@ ${sharedLoader}
             blacklistedBy: interaction.user.id,
             blacklistedAt: new Date().toISOString()
           });
-          writeBlacklist(bl);
+          await writeBlacklist(bl);
+          const revoked = await revokeRoleScriptKeys(interaction.guild, roleId, scriptId);
 
           return interaction.editReply({
-            content: `🚫 **<@&${roleId}> has been blacklisted from script **${scriptInfo.name}**!**\nAll members with this role have been revoked from the script.`
+            content: `🚫 **<@&${roleId}> has been blacklisted from script **${scriptInfo.name}**!**\n${revoked.removed} existing key(s) revoked for ${revoked.members} member(s) with this role.${revoked.fetchFailed ? " Full member fetch failed; only cached members were checked. Enable Server Members Intent for complete revocation." : ""}`
           }).catch(() => {});
         } catch (err) {
           console.error("blacklistrole_select error:", err);
@@ -2273,9 +2370,13 @@ ${sharedLoader}
           const days = parseInt(parts[1]);
           const amount = parseInt(parts[2]);
           const adminId = parts[3];
+          const guildId = parts[4] || "";
           const scriptId = interaction.values[0];
-          const myScripts = await getScriptsByOwner(adminId);
-          const owned = myScripts.find(s => s.id === scriptId);
+          if (!interaction.guild || String(adminId) !== String(interaction.user.id) || String(guildId) !== String(interaction.guildId)) {
+            return interaction.editReply({ content: "❌ This key-generation selection belongs to another user or server.", components: [] }).catch(() => {});
+          }
+          const myScripts = await getOwnedPanelScriptsForGuild(interaction.guild, adminId);
+          const owned = myScripts.find(s => String(s.id) === String(scriptId));
           if (!owned) return interaction.editReply({ content: "❌ This script is not yours." }).catch(() => {});
           const keys = readKeys().slice();
           const generated = [];
@@ -2298,10 +2399,10 @@ ${sharedLoader}
       if (interaction.customId.startsWith("cookie_pick:")) {
         await interaction.deferReply({ ephemeral: true }).catch(() => {});
         try {
-          const [, amountText, daysText, channelId, ownerId] = interaction.customId.split(":");
+          const [, amountText, daysText, channelId, ownerId, guildId] = interaction.customId.split(":");
           const amount = Number(amountText);
           const days = Number(daysText);
-          if (!interaction.guild || String(ownerId) !== String(interaction.user.id) || !hasPermission(interaction.member, interaction.guildId)) {
+          if (!interaction.guild || String(ownerId) !== String(interaction.user.id) || String(guildId) !== String(interaction.guildId) || !hasPermission(interaction.member, interaction.guildId)) {
             return interaction.editReply({ content: "❌ This cookie selection is not yours or you no longer have permission.", components: [] }).catch(() => {});
           }
           if (!Number.isInteger(amount) || amount < 1 || amount > 50 || !Number.isInteger(days) || days < 0 || days > 3650) {
@@ -2312,10 +2413,11 @@ ${sharedLoader}
           const channelError = await validateKeyDropChannel(interaction, selectedChannel);
           if (channelError) return interaction.editReply({ content: channelError, components: [] }).catch(() => {});
 
-          const myScripts = await getScriptsByOwner(ownerId, { bypassCache: true });
+          const guildScripts = await getPanelScriptsForGuild(interaction.guild);
           const scriptId = interaction.values[0];
-          const script = myScripts.find(s => String(s.id) === String(scriptId));
-          if (!script) return interaction.editReply({ content: "❌ That script is not owned by you or is no longer available.", components: [] }).catch(() => {});
+          const selectedEntry = guildScripts.find(entry => String(entry.script.id) === String(scriptId));
+          const script = selectedEntry?.script;
+          if (!script) return interaction.editReply({ content: "❌ That script is not configured in this server anymore. Run /cookie again.", components: [] }).catch(() => {});
 
           const panelInfo = findPanelForScript(script.id, interaction.guildId);
           if (!panelInfo?.channelId) {
@@ -2324,9 +2426,11 @@ ${sharedLoader}
 
           const dropId = `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 8)}`;
           const drops = readCookieDrops().slice();
+          const dropStyle = chooseCookieDropStyle();
           drops.push({
             id: dropId, scriptId: script.id, scriptName: script.name, days, amount,
             guildId: String(interaction.guildId), channelId: String(selectedChannel.id), messageId: null,
+            styleTitle: dropStyle.title, styleBody: dropStyle.body,
             claimedBy: [], active: true, createdBy: String(interaction.user.id), createdAt: new Date().toISOString(),
           });
           if (!(await writeCookieDrops(drops))) {
@@ -2338,7 +2442,7 @@ ${sharedLoader}
           );
           const durationLabel = days === 0 ? "Lifetime" : `${days} day(s)`;
           const sent = await selectedChannel.send({
-            content: `🍪 **Cookie drop!**\nScript: **${script.name}**\nSpots: **${amount}** · Duration: **${durationLabel}**\nFirst **${amount}** to click the button below get whitelisted — one per person.`,
+            content: `🍪 **${dropStyle.title}**\n${dropStyle.body}\nScript: **${script.name}**\nClaims: **0/${amount}** · Duration: **${durationLabel}**\nOne claim per person.`,
             components: [row],
           }).catch(() => null);
           if (!sent) {
@@ -2359,10 +2463,10 @@ ${sharedLoader}
       if (interaction.customId.startsWith("keydrop_pick:")) {
         await interaction.deferReply({ ephemeral: true }).catch(() => {});
         try {
-          const [, amountText, daysText, channelId, ownerId] = interaction.customId.split(":");
+          const [, amountText, daysText, channelId, ownerId, guildId] = interaction.customId.split(":");
           const amount = Number(amountText);
           const days = Number(daysText);
-          if (!interaction.guild || String(ownerId) !== String(interaction.user.id) || !hasPermission(interaction.member, interaction.guildId)) {
+          if (!interaction.guild || String(ownerId) !== String(interaction.user.id) || String(guildId) !== String(interaction.guildId) || !hasPermission(interaction.member, interaction.guildId)) {
             return interaction.editReply({ content: "❌ This key-drop selection is not yours or you no longer have permission.", components: [] }).catch(() => {});
           }
           if (!Number.isInteger(amount) || amount < 1 || amount > 50 || !Number.isInteger(days) || days < 0 || days > 3650) {
@@ -2373,10 +2477,11 @@ ${sharedLoader}
           const channelError = await validateKeyDropChannel(interaction, selectedChannel);
           if (channelError) return interaction.editReply({ content: channelError, components: [] }).catch(() => {});
 
-          const myScripts = await getScriptsByOwner(ownerId, { bypassCache: true });
+          const guildScripts = await getPanelScriptsForGuild(interaction.guild);
           const scriptId = interaction.values[0];
-          const script = myScripts.find(s => String(s.id) === String(scriptId));
-          if (!script) return interaction.editReply({ content: "❌ That script is not owned by you or is no longer available.", components: [] }).catch(() => {});
+          const selectedEntry = guildScripts.find(entry => String(entry.script.id) === String(scriptId));
+          const script = selectedEntry?.script;
+          if (!script) return interaction.editReply({ content: "❌ That script is not configured in this server anymore. Run /keydrop again.", components: [] }).catch(() => {});
 
           const panelInfo = findPanelForScript(script.id, interaction.guildId);
           if (!panelInfo?.channelId) {
@@ -2433,10 +2538,13 @@ ${sharedLoader}
           const days = parseInt(parts[1]);
           const amount = parseInt(parts[2]);
           const adminId = parts[3];
+          const guildId = parts[4] || "";
           const scriptId = interaction.values[0];
-
-          const myScripts = await getScriptsByOwner(adminId);
-          const owned = myScripts.find(s => s.id === scriptId);
+          if (!interaction.guild || String(adminId) !== String(interaction.user.id) || String(guildId) !== String(interaction.guildId)) {
+            return interaction.editReply({ content: "❌ This key-generation selection belongs to another user or server.", components: [] }).catch(() => {});
+          }
+          const myScripts = await getOwnedPanelScriptsForGuild(interaction.guild, adminId);
+          const owned = myScripts.find(s => String(s.id) === String(scriptId));
           if (!owned) return interaction.editReply({ content: "❌ This script is not yours." }).catch(() => {});
 
           const keys = readKeys().slice();
@@ -2728,8 +2836,8 @@ ${sharedLoader}
         try {
           const targetUser = interaction.options.getUser("user", true);
           const days = interaction.options.getInteger("days", true);
-          const myScripts = await getScriptsByOwner(interaction.user.id);
-          if (myScripts.length === 0) return interaction.editReply({ content: "❌ You don't have any scripts yet." }).catch(() => {});
+          const myScripts = await getOwnedPanelScriptsForGuild(interaction.guild, interaction.user.id);
+          if (myScripts.length === 0) return interaction.editReply({ content: "❌ You don't have any scripts with panels in this server." }).catch(() => {});
           if (myScripts.length === 1) {
             const script = myScripts[0];
             const keys = readKeys().map(k => ({ ...k }));
@@ -3244,9 +3352,10 @@ ${sharedLoader}
             return interaction.editReply({ content: "❌ Select a user to blacklist." }).catch(() => {});
           }
 
-          const myScripts = await getScriptsByOwner(interaction.user.id);
+          const guildScripts = await getPanelScriptsForGuild(interaction.guild);
+          const myScripts = guildScripts.map(entry => entry.script);
           if (myScripts.length === 0) {
-            return interaction.editReply({ content: "❌ You don't have any scripts yet." }).catch(() => {});
+            return interaction.editReply({ content: "❌ This server has no active script panels to blacklist users from." }).catch(() => {});
           }
 
           async function applyBlacklist(scriptId, scriptName) {
@@ -3263,7 +3372,7 @@ ${sharedLoader}
               blacklistedBy: interaction.user.id,
               blacklistedAt: new Date().toISOString()
             });
-            writeBlacklist(bl);
+            await writeBlacklist(bl);
             // Revoke keys only for this script
             await persistKeys(readKeys().filter(k =>
               !(String(k.userId) === String(targetUser.id) && String(k.scriptId) === String(scriptId))
@@ -3281,7 +3390,7 @@ ${sharedLoader}
 
           // Private dropdown to pick which script
           const select = new StringSelectMenuBuilder()
-            .setCustomId(`blacklist_pick:${targetUser.id}:${Buffer.from(reason).toString("base64url").slice(0, 60)}`)
+            .setCustomId(`blacklist_pick:${targetUser.id}:${Buffer.from(reason).toString("base64url").slice(0, 45)}:${interaction.guildId}`)
             .setPlaceholder("Select a script to blacklist from...")
             .addOptions(scriptSelectOptions(myScripts));
 
@@ -3307,9 +3416,12 @@ ${sharedLoader}
         await interaction.deferReply({ ephemeral: true }).catch(() => {});
         try {
           const role = interaction.options.getRole("role");
+          const checkedRole = validateRoleOption(interaction, role);
+          if (!checkedRole.ok) return interaction.editReply({ content: checkedRole.error }).catch(() => {});
           const reason = interaction.options.getString("reason") || "No reason provided";
 
-          const myScripts = await getScriptsByOwner(interaction.user.id);
+          const guildScripts = await getPanelScriptsForGuild(interaction.guild);
+          const myScripts = guildScripts.map(entry => entry.script);
           if (myScripts.length === 0) {
             return interaction.editReply({ content: "❌ You don't have any scripts yet." }).catch(() => {});
           }
@@ -3317,7 +3429,7 @@ ${sharedLoader}
           if (myScripts.length === 1) {
             const scriptId = myScripts[0].id;
             const bl = readBlacklist();
-            if (bl.some(b => b.type === "role" && String(b.roleId) === String(role.id))) {
+            if (bl.some(b => b.type === "role" && String(b.roleId) === String(role.id) && String(b.scriptId || "") === String(scriptId))) {
               return interaction.editReply({ content: "❌ This role is already blacklisted!" }).catch(() => {});
             }
             bl.push({
@@ -3328,14 +3440,15 @@ ${sharedLoader}
               blacklistedBy: interaction.user.id,
               blacklistedAt: new Date().toISOString()
             });
-            writeBlacklist(bl);
+            await writeBlacklist(bl);
+            const revoked = await revokeRoleScriptKeys(interaction.guild, role.id, scriptId);
             return interaction.editReply({
-              content: `🚫 **<@&${role.id}> has been blacklisted from script **${myScripts[0].name}**!**\nAll members with this role have been revoked from the script.`
+              content: `🚫 **<@&${role.id}> has been blacklisted from script **${myScripts[0].name}**!**\n${revoked.removed} existing key(s) revoked for ${revoked.members} member(s) with this role.${revoked.fetchFailed ? " Full member fetch failed; only cached members were checked. Enable Server Members Intent for complete revocation." : ""}`
             }).catch(() => {});
           }
 
           const select = new StringSelectMenuBuilder()
-            .setCustomId(`blacklistrole_select:${role.id}:${reason}`.slice(0, 100))
+            .setCustomId(`blacklistrole_select:${role.id}:${Buffer.from(reason).toString("base64url").slice(0, 35)}:${interaction.guildId}`)
             .setPlaceholder("Select a script...")
             .addOptions(scriptSelectOptions(myScripts));
 
@@ -3350,36 +3463,43 @@ ${sharedLoader}
       }
 
       if (commandName === "unblacklist") {
+        if (!interaction.guild) return interaction.reply({ content: "❌ Use this command in a server.", ephemeral: true }).catch(() => {});
         if (!hasPermission(interaction.member, interaction.guildId)) {
           return interaction.reply({ content: "❌ No permission.", ephemeral: true }).catch(() => {});
         }
         await interaction.deferReply({ ephemeral: true }).catch(() => {});
         try {
-          const targetUser = interaction.options.getUser("user", true);
-          const guildConfig = readConfig()[interaction.guildId] || {};
-          const currentGuildScriptIds = new Set();
-          if (guildConfig.panels && typeof guildConfig.panels === "object") {
-            for (const scriptId of Object.keys(guildConfig.panels)) currentGuildScriptIds.add(String(scriptId));
+          const targetUser = interaction.options.getUser("user");
+          const targetRole = interaction.options.getRole("role");
+          if (!!targetUser === !!targetRole) {
+            return interaction.editReply({ content: "❌ Select exactly one user or role to unblacklist." }).catch(() => {});
           }
-          if (guildConfig.panelScriptId) currentGuildScriptIds.add(String(guildConfig.panelScriptId));
+          if (targetRole) {
+            const checked = validateRoleOption(interaction, targetRole);
+            if (!checked.ok) return interaction.editReply({ content: checked.error }).catch(() => {});
+          }
+          const guildScripts = await getPanelScriptsForGuild(interaction.guild);
+          const currentGuildScriptIds = new Set(guildScripts.map(entry => String(entry.script.id)));
           if (currentGuildScriptIds.size === 0) {
-            return interaction.editReply({ content: "❌ This server has no script panel configured." }).catch(() => {});
+            return interaction.editReply({ content: "❌ This server has no active script panels." }).catch(() => {});
           }
 
           const blacklist = readBlacklist();
-          const matches = entry =>
-            entry.type !== "role" &&
-            String(entry.userId) === String(targetUser.id) &&
-            entry.scriptId != null &&
-            currentGuildScriptIds.has(String(entry.scriptId));
+          const matches = entry => {
+            if (!entry.scriptId || !currentGuildScriptIds.has(String(entry.scriptId))) return false;
+            if (targetUser) return entry.type !== "role" && String(entry.userId) === String(targetUser.id);
+            return entry.type === "role" && String(entry.roleId) === String(targetRole.id);
+          };
           const removed = blacklist.filter(matches).length;
           if (removed === 0) {
-            return interaction.editReply({ content: `ℹ️ <@${targetUser.id}> is not blacklisted from this server's scripts.` }).catch(() => {});
+            const subject = targetUser ? `<@${targetUser.id}>` : `<@&${targetRole.id}>`;
+            return interaction.editReply({ content: `ℹ️ ${subject} is not blacklisted from this server's scripts.` }).catch(() => {});
           }
 
           await writeBlacklist(blacklist.filter(entry => !matches(entry)));
+          const subject = targetUser ? `<@${targetUser.id}>` : `<@&${targetRole.id}>`;
           return interaction.editReply({
-            content: `✅ <@${targetUser.id}> has been unblacklisted from this server's scripts. (${removed} blacklist entr${removed === 1 ? "y" : "ies"} removed)`
+            content: `✅ ${subject} has been unblacklisted from this server's scripts. (${removed} blacklist entr${removed === 1 ? "y" : "ies"} removed)`
           }).catch(() => {});
         } catch (err) {
           console.error("unblacklist error:", err);
@@ -3404,12 +3524,15 @@ ${sharedLoader}
           const channelError = await validateKeyDropChannel(interaction, channel);
           if (channelError) return interaction.editReply({ content: channelError }).catch(() => {});
 
-          const myScripts = await getScriptsByOwner(interaction.user.id, { bypassCache: true });
-          if (myScripts.length === 0) return interaction.editReply({ content: "❌ You don't have any scripts yet." }).catch(() => {});
+          const guildScripts = await getPanelScriptsForGuild(interaction.guild);
+          if (guildScripts.length === 0) {
+            return interaction.editReply({ content: "❌ This server has no active script panels. A script owner must run /setuppanel here first." }).catch(() => {});
+          }
+          const availableScripts = guildScripts.map(entry => entry.script);
           const select = new StringSelectMenuBuilder()
-            .setCustomId(`cookie_pick:${amount}:${days}:${channel.id}:${interaction.user.id}`)
-            .setPlaceholder("Select the script for this cookie drop...")
-            .addOptions(scriptSelectOptions(myScripts));
+            .setCustomId(`cookie_pick:${amount}:${days}:${channel.id}:${interaction.user.id}:${interaction.guildId}`)
+            .setPlaceholder("Select a script configured in this server...")
+            .addOptions(scriptSelectOptions(availableScripts));
           const durationLabel = days === 0 ? "Lifetime" : `${days} day(s)`;
           return interaction.editReply({
             content: `Select a script. The first **${amount}** to click the cookie in <#${channel.id}> get whitelisted. Duration: **${durationLabel}**.`,
@@ -3470,12 +3593,15 @@ ${sharedLoader}
             });
           }
 
-          const myScripts = await getScriptsByOwner(interaction.user.id, { bypassCache: true });
-          if (myScripts.length === 0) return interaction.editReply({ content: "❌ You don't have any scripts yet." }).catch(() => {});
+          const guildScripts = await getPanelScriptsForGuild(interaction.guild);
+          if (guildScripts.length === 0) {
+            return interaction.editReply({ content: "❌ This server has no active script panels. A script owner must run /setuppanel here first." }).catch(() => {});
+          }
+          const availableScripts = guildScripts.map(entry => entry.script);
           const select = new StringSelectMenuBuilder()
-            .setCustomId(`keydrop_pick:${amount}:${days}:${channel.id}:${interaction.user.id}`)
-            .setPlaceholder("Select the script for these keys...")
-            .addOptions(scriptSelectOptions(myScripts));
+            .setCustomId(`keydrop_pick:${amount}:${days}:${channel.id}:${interaction.user.id}:${interaction.guildId}`)
+            .setPlaceholder("Select a script configured in this server...")
+            .addOptions(scriptSelectOptions(availableScripts));
           return interaction.editReply({
             content: `Select a script for **${amount}** access key(s). They will be posted publicly in <#${channel.id}>, one every 5 seconds. Duration: **${days === 0 ? "Lifetime" : `${days} day(s)}`}**.`,
             components: [new ActionRowBuilder().addComponents(select)]
@@ -3497,8 +3623,8 @@ ${sharedLoader}
           if (!Number.isInteger(amount) || amount < 1 || amount > 500) {
             return interaction.editReply({ content: "❌ Choose between 1 and 500 keys." }).catch(() => {});
           }
-          const myScripts = await getScriptsByOwner(interaction.user.id);
-          if (myScripts.length === 0) return interaction.editReply({ content: "❌ You don't have any scripts yet." }).catch(() => {});
+          const myScripts = await getOwnedPanelScriptsForGuild(interaction.guild, interaction.user.id);
+          if (myScripts.length === 0) return interaction.editReply({ content: "❌ You don't have any scripts with panels in this server." }).catch(() => {});
           if (myScripts.length === 1) {
             const scriptId = myScripts[0].id;
             const keys = readKeys().slice();
@@ -3514,7 +3640,7 @@ ${sharedLoader}
             return interaction.editReply({ content: `✅ **${amount} key(s)** generated for **${myScripts[0].name}**. Your TXT file is attached below.`, files: [file] }).catch(() => {});
           }
           const select = new StringSelectMenuBuilder()
-            .setCustomId(`massgenkey_select:${days}:${amount}:${interaction.user.id}`)
+            .setCustomId(`massgenkey_select:${days}:${amount}:${interaction.user.id}:${interaction.guildId}`)
             .setPlaceholder("Select a script...").addOptions(scriptSelectOptions(myScripts));
           return interaction.editReply({ content: `Select a script to generate ${amount} key(s) for:`, components: [new ActionRowBuilder().addComponents(select)] }).catch(() => {});
         } catch (err) {
@@ -3533,8 +3659,8 @@ ${sharedLoader}
           const amount = interaction.options.getInteger("amount") || 1;
           if (amount > 50) return interaction.editReply({ content: "❌ Maximum 50 keys per generation." }).catch(() => {});
 
-          const myScripts = await getScriptsByOwner(interaction.user.id);
-          if (myScripts.length === 0) return interaction.editReply({ content: "❌ You don't have any scripts yet." }).catch(() => {});
+          const myScripts = await getOwnedPanelScriptsForGuild(interaction.guild, interaction.user.id);
+          if (myScripts.length === 0) return interaction.editReply({ content: "❌ You don't have any scripts with panels in this server." }).catch(() => {});
 
           if (myScripts.length === 1) {
             const scriptId = myScripts[0].id;
@@ -3553,7 +3679,7 @@ ${sharedLoader}
           }
 
           const select = new StringSelectMenuBuilder()
-            .setCustomId(`genkey_select:${days}:${amount}:${interaction.user.id}`)
+            .setCustomId(`genkey_select:${days}:${amount}:${interaction.user.id}:${interaction.guildId}`)
             .setPlaceholder("Select a script...").addOptions(scriptSelectOptions(myScripts));
 
           return interaction.editReply({
@@ -3575,16 +3701,22 @@ ${sharedLoader}
           const targetUser = interaction.options.getUser("user");
           if (!key && !targetUser) return interaction.editReply({ content: "❌ Provide a key or user to revoke!" }).catch(() => {});
 
+          const guildEntries = await getPanelScriptsForGuild(interaction.guild);
+          const guildScriptIds = new Set(guildEntries.map(entry => String(entry.script.id)));
+          if (guildScriptIds.size === 0) return interaction.editReply({ content: "❌ This server has no active script panels." }).catch(() => {});
           const keys = readKeys();
           let removed = 0;
 
           if (key) {
-            const newKeys = keys.filter(k => k.key !== key.toLowerCase().trim());
+            const matching = keys.find(k => String(k.key || "").toLowerCase() === key.toLowerCase().trim());
+            if (!matching || !guildScriptIds.has(String(matching.scriptId))) {
+              return interaction.editReply({ content: "❌ Key not found among this server's scripts." }).catch(() => {});
+            }
+            const newKeys = keys.filter(k => k !== matching);
             removed = keys.length - newKeys.length;
-            if (removed === 0) return interaction.editReply({ content: "❌ Key not found." }).catch(() => {});
             await persistKeys(newKeys);
           } else {
-            const newKeys = keys.filter(k => String(k.userId) !== String(targetUser.id));
+            const newKeys = keys.filter(k => !(String(k.userId) === String(targetUser.id) && guildScriptIds.has(String(k.scriptId))));
             removed = keys.length - newKeys.length;
             await persistKeys(newKeys);
           }

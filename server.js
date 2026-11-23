@@ -433,6 +433,16 @@ function readDB() { return readJSON(DB_FILE, []); }
 function writeDB(data) { return writeJSON(DB_FILE, data); }
 function readKeys() { return readJSON(KEYS_FILE, []); }
 function writeKeys(data) { return writeJSON(KEYS_FILE, data); }
+function isUserBlacklistedForScript(userId, scriptId) {
+  if (!userId) return false;
+  const entries = readJSON(BLACKLIST_FILE, []);
+  if (!Array.isArray(entries)) return false;
+  return entries.some(entry =>
+    entry && entry.type !== "role" &&
+    String(entry.userId || "") === String(userId) &&
+    (!entry.scriptId || String(entry.scriptId) === String(scriptId))
+  );
+}
 function readBotConfig() { return readJSON(BOT_CONFIG_FILE, {}); }
 function writeBotConfig(data) { return writeJSON(BOT_CONFIG_FILE, data); }
 function readPremium() { return readJSON(PREMIUM_FILE, {}); }
@@ -3794,6 +3804,9 @@ app.get("/api/hwid/check", (req, res) => {
     console.warn(`[hwid/check] Invalid Key scriptId=${scriptId} key=${normalizeKey(key).slice(0, 8)}... totalKeys=${keys.length}`);
     return res.json({ valid: false, reason: "Invalid Key" });
   }
+  if (isUserBlacklistedForScript(keyData.userId, scriptId)) {
+    return res.json({ valid: false, reason: "Blacklisted from this script" });
+  }
   if (keyData.expiry && new Date(keyData.expiry) < new Date()) {
     return res.json({ valid: false, reason: "Key Expired" });
   }
@@ -3975,6 +3988,9 @@ return`;
     if (!keyData) {
       console.warn(`[loader] Invalid Key scriptId=${scriptId} key=${normalizeKey(providedKey).slice(0, 8)}... totalKeys=${loaderKeys.length}`);
       return { ok: false, reason: "Invalid Key" };
+    }
+    if (isUserBlacklistedForScript(keyData.userId, scriptId)) {
+      return { ok: false, reason: "Blacklisted from this script" };
     }
     if (keyData.expiry && new Date(keyData.expiry) < new Date()) return { ok: false, reason: "Key Expired" };
     return { ok: true, keyData };
