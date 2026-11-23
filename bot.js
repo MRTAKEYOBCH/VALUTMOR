@@ -1707,15 +1707,27 @@ async function handleInteraction(interaction) {
             return interaction.editReply({ content: "❌ The script panel channel could not be verified in this server." }).catch(() => {});
           }
 
-          // Get Script is a delivery action, not a whitelist-grant action.
-          // Only an existing, unexpired key (or active Free Mode) authorizes
-          // delivery. Never mint a key here: doing so lets any panel visitor
-          // whitelist themselves simply by pressing this button.
-          const activeKey = readKeys().find(k =>
-            String(k.userId) === String(interaction.user.id) &&
-            String(k.scriptId) === String(scriptId) &&
-            !(k.expiry && new Date(k.expiry) < new Date())
-          );
+          // STRICT ACCESS GATE:
+          // Get Script must only deliver to a Discord account that already has
+          // an assigned, unexpired key for THIS script. Free Mode must not turn
+          // this button into a public source/loader delivery path.
+          // Never create or assign a key from this button.
+          const now = Date.now();
+          const activeKey = readKeys().find(k => {
+            if (String(k.userId) !== String(interaction.user.id)) return false;
+            if (String(k.scriptId) !== String(scriptId)) return false;
+            if (!k.key) return false;
+            if (k.expiry) {
+              const expiryMs = new Date(k.expiry).getTime();
+              if (!Number.isFinite(expiryMs) || expiryMs <= now) return false;
+            }
+            return true;
+          });
+
+          if (!activeKey) {
+            console.info(`[Get Script] Denied: user ${interaction.user.id} has no active whitelist key for script ${scriptId}`);
+            return interaction.editReply(notWhitelistedReply()).catch(() => {});
+          }
 
           // Count unique active Discord accounts whitelisted for this script.
           const currentKeys = readKeys();
@@ -1749,6 +1761,7 @@ async function handleInteraction(interaction) {
 
           const loader = await resolveLoaderCode(scriptId);
           if (!loader.code) {
+            // Key may have been revoked between the initial check and delivery.
             return interaction.editReply(notWhitelistedReply()).catch(() => {});
           }
 
