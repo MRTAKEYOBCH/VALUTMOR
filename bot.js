@@ -1299,8 +1299,9 @@ const commands = [
     .addRoleOption(o => o.setName("role").setDescription("Role whose members' HWIDs should be reset").setRequired(false)),
   new SlashCommandBuilder()
     .setName("blacklist")
-    .setDescription("Blacklist a user from your script")
-    .addUserOption(o => o.setName("user").setDescription("User to blacklist").setRequired(true))
+    .setDescription("Blacklist a user or role from your script")
+    .addUserOption(o => o.setName("user").setDescription("User to blacklist").setRequired(false))
+    .addRoleOption(o => o.setName("role").setDescription("Role to blacklist").setRequired(false))
     .addStringOption(o => o.setName("reason").setDescription("Reason").setRequired(false)),
   new SlashCommandBuilder()
     .setName("unblacklist")
@@ -3393,15 +3394,57 @@ ${sharedLoader}
         await interaction.deferReply({ ephemeral: true }).catch(() => {});
         try {
           const targetUser = interaction.options.getUser("user");
+          const targetRole = interaction.options.getRole("role");
           const reason = interaction.options.getString("reason") || "No reason provided";
-          if (!targetUser) {
-            return interaction.editReply({ content: "❌ Select a user to blacklist." }).catch(() => {});
+          if (!!targetUser === !!targetRole) {
+            return interaction.editReply({ content: "❌ Select exactly one user or role to blacklist." }).catch(() => {});
+          }
+          if (targetRole) {
+            const checkedRole = validateRoleOption(interaction, targetRole);
+            if (!checkedRole.ok) return interaction.editReply({ content: checkedRole.error }).catch(() => {});
           }
 
           const guildScripts = await getPanelScriptsForGuild(interaction.guild);
           const myScripts = guildScripts.map(entry => entry.script);
           if (myScripts.length === 0) {
             return interaction.editReply({ content: "❌ This server has no active script panels to blacklist users from." }).catch(() => {});
+          }
+
+          if (targetRole) {
+            async function applyRoleBlacklist(scriptId, scriptName) {
+              const bl = readBlacklist();
+              if (bl.some(b => b.type === "role" && String(b.roleId) === String(targetRole.id) && String(b.scriptId || "") === String(scriptId))) {
+                return `❌ <@&${targetRole.id}> is already blacklisted from **${scriptName}**.`;
+              }
+              bl.push({
+                type: "role",
+                roleId: String(targetRole.id),
+                scriptId: String(scriptId),
+                reason,
+                blacklistedBy: interaction.user.id,
+                blacklistedAt: new Date().toISOString()
+              });
+              await writeBlacklist(bl);
+              const revoked = await revokeRoleScriptKeys(interaction.guild, targetRole.id, scriptId);
+              return `🚫 **<@&${targetRole.id}>** has been blacklisted from **${scriptName}**.\n${revoked.removed} existing key(s) revoked for ${revoked.members} member(s) with this role.${revoked.fetchFailed ? " Full member fetch failed; only cached members were checked. Enable Server Members Intent for complete revocation." : ""}`;
+            }
+
+            if (myScripts.length === 1) {
+              const msg = await applyRoleBlacklist(myScripts[0].id, myScripts[0].name);
+              const posted = await postConfiguredGuildMessage(interaction, msg);
+              return interaction.editReply({
+                content: posted ? "✅ Role blacklist complete. The notice was sent to the configured whitelist channel." : msg
+              }).catch(() => {});
+            }
+
+            const roleSelect = new StringSelectMenuBuilder()
+              .setCustomId(`blacklistrole_select:${targetRole.id}:${Buffer.from(reason).toString("base64url").slice(0, 35)}:${interaction.guildId}`)
+              .setPlaceholder("Select a script to blacklist this role from...")
+              .addOptions(scriptSelectOptions(myScripts));
+            return interaction.editReply({
+              content: `Select which script to blacklist role <@&${targetRole.id}> from:`,
+              components: [new ActionRowBuilder().addComponents(roleSelect)]
+            }).catch(() => {});
           }
 
           async function applyBlacklist(scriptId, scriptName) {
