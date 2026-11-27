@@ -1545,8 +1545,10 @@ async function publishKeyDrop(interaction, { channel, keys, label, fileName, mes
 // Shared interaction handler (akan di-attach ke setiap bot)
 async function handleInteraction(interaction) {
   try {
-    // Server disabled for this bot: ignore everything except bot owners.
-    if (interaction.guildId && !isOwnerId(interaction.user?.id) && isBotDisabledInGuild(interaction.guildId, interaction.applicationId)) {
+    // Server disabled for this bot: block everyone, owners included, so the block is real.
+    // The only exception is an owner running /enableserver, so the bot can always be turned back on.
+    const ownerReenabling = interaction.isChatInputCommand?.() && interaction.commandName === "enableserver" && isOwnerId(interaction.user?.id);
+    if (interaction.guildId && !ownerReenabling && isBotDisabledInGuild(interaction.guildId, interaction.applicationId)) {
       if (interaction.isRepliable?.() && !interaction.replied && !interaction.deferred) {
         await interaction.reply({ content: "🔕 This bot has been disabled in this server.", ephemeral: true }).catch(() => {});
       }
@@ -2611,7 +2613,7 @@ ${sharedLoader}
           if (!saved) return interaction.editReply({ content: "❌ Could not save the change. Please try again." }).catch(() => {});
           const guildName = interaction.client.guilds.cache.get(guildId)?.name;
           const label = guildName ? `**${guildName}** (\`${guildId}\`)` : `\`${guildId}\``;
-          return interaction.editReply({ content: disable ? `🔕 This bot will no longer respond in ${label}. Bot owners can still use commands there. Use \`/enableserver\` to turn it back on.` : `🔔 This bot will respond again in ${label}.` }).catch(() => {});
+          return interaction.editReply({ content: disable ? `🔕 This bot will no longer respond in ${label}. Use \`/enableserver\` to turn it back on (owners can run that one there).` : `🔔 This bot will respond again in ${label}.` }).catch(() => {});
         } catch (err) {
           console.error(`${commandName} failed:`, err);
           return interaction.editReply({ content: "❌ Something went wrong." }).catch(() => {});
