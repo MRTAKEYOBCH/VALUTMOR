@@ -196,6 +196,24 @@ function writeConfig(data) {
   });
 }
 
+// ==================== PER-SERVER DISABLE ====================
+// Stored inside botconfig[guildId].disabledBots (array of bot application IDs) so it persists with the existing store.
+function isBotDisabledInGuild(guildId, applicationId) {
+  if (!guildId || !applicationId) return false;
+  const list = readConfig()[String(guildId)]?.disabledBots;
+  return Array.isArray(list) && list.includes(String(applicationId));
+}
+async function setBotDisabledInGuild(guildId, applicationId, disabled) {
+  const cfg = { ...readConfig() };
+  const gid = String(guildId);
+  const entry = { ...(cfg[gid] || {}) };
+  const set = new Set(Array.isArray(entry.disabledBots) ? entry.disabledBots.map(String) : []);
+  if (disabled) set.add(String(applicationId)); else set.delete(String(applicationId));
+  if (set.size) entry.disabledBots = [...set]; else delete entry.disabledBots;
+  if (Object.keys(entry).length) cfg[gid] = entry; else delete cfg[gid];
+  return writeConfig(cfg);
+}
+
 function readBlacklist() { return Array.isArray(storeCache.blacklist) ? storeCache.blacklist : []; }
 function writeBlacklist(data) {
   storeCache.blacklist = Array.isArray(data) ? data : [];
@@ -757,8 +775,8 @@ const createExtras = function createExtras(ctx) {
   const commands = [
     new SlashCommandBuilder()
       .setName("keypremium")
-      .setDescription("[ADMIN ONLY] Create THE LAB Premium or Ultra Premium key(s)")
-      .setDefaultMemberPermissions(PermissionFlagsBits.Administrator)
+      .setDescription("[OWNER ONLY] Create THE LAB Premium or Ultra Premium key(s)")
+      .setDefaultMemberPermissions(0)
       .addStringOption(o =>
         o.setName("plan")
           .setDescription("Which plan key to create")
@@ -1258,6 +1276,20 @@ const commands = [
     .setName("owners")
     .setDescription("Show who the owners of this bot are"),
   new SlashCommandBuilder()
+    .setName("disableserver")
+    .setDescription("[OWNER ONLY] Make this bot stop responding in a server")
+    .setDefaultMemberPermissions(0)
+    .addStringOption(o => o.setName("server_id").setDescription("Server ID (leave empty to use the current server)").setRequired(false)),
+  new SlashCommandBuilder()
+    .setName("enableserver")
+    .setDescription("[OWNER ONLY] Make this bot respond again in a server")
+    .setDefaultMemberPermissions(0)
+    .addStringOption(o => o.setName("server_id").setDescription("Server ID (leave empty to use the current server)").setRequired(false)),
+  new SlashCommandBuilder()
+    .setName("sources")
+    .setDescription("[OWNER ONLY] DM you every script source in use as .txt files")
+    .setDefaultMemberPermissions(0),
+  new SlashCommandBuilder()
     .setName("website")
     .setDescription("Get quick links to the website dashboard, redeem page, and plans"),
   new SlashCommandBuilder()
@@ -1338,6 +1370,7 @@ const commands = [
   new SlashCommandBuilder()
     .setName("premiumwhitelist")
     .setDescription("[OWNER ONLY] Grant or revoke Premium access")
+    .setDefaultMemberPermissions(0)
     .addSubcommand(sub => sub.setName("add").setDescription("Grant Premium or Ultra access to a user").addUserOption(o => o.setName("user").setDescription("User to grant access").setRequired(true)).addStringOption(o => o.setName("plan").setDescription("Plan to grant").setRequired(true).addChoices({ name: "Premium", value: "premium" }, { name: "Ultra Premium", value: "ultra" })).addStringOption(o => o.setName("duration").setDescription("Duration (e.g. 7d, 30d, 1y, lifetime)").setRequired(true)))
     .addSubcommand(sub => sub.setName("remove").setDescription("Revoke Premium access from a user").addUserOption(o => o.setName("user").setDescription("User to revoke Premium").setRequired(true)))
     .addSubcommand(sub => sub.setName("list").setDescription("List all Premium users"))
@@ -1512,6 +1545,13 @@ async function publishKeyDrop(interaction, { channel, keys, label, fileName, mes
 // Shared interaction handler (akan di-attach ke setiap bot)
 async function handleInteraction(interaction) {
   try {
+    // Server disabled for this bot: ignore everything except bot owners.
+    if (interaction.guildId && !isOwnerId(interaction.user?.id) && isBotDisabledInGuild(interaction.guildId, interaction.applicationId)) {
+      if (interaction.isRepliable?.() && !interaction.replied && !interaction.deferred) {
+        await interaction.reply({ content: "🔕 This bot has been disabled in this server.", ephemeral: true }).catch(() => {});
+      }
+      return;
+    }
     if (interaction.isButton() || interaction.isStringSelectMenu() || interaction.isModalSubmit()) {
       console.log(`[interaction] ${interaction.constructor.name} id=${interaction.customId} user=${interaction.user?.id} guild=${interaction.guildId} app=${interaction.applicationId}`);
     }
@@ -2530,12 +2570,12 @@ ${sharedLoader}
     if (interaction.isChatInputCommand()) {
       const commandName = interaction.commandName;
       if (commandName === "list") {
-        const fields = commands.map(command => {
+        const viewerIsOwner = isOwnerId(interaction.user.id);
+        const fields = commands.filter(command => viewerIsOwner || !/OWNER ONLY/i.test(command.description || "")).map(command => {
           const subcommands = (command.options || []).filter(option => option.type === 1).map(option => option.name);
           const label = `/${command.name}${subcommands.length ? ` ${subcommands.join(" · ")}` : ""}`;
           let access = "";
-          if (command.name === "keypremium") access = " · Bot owner only";
-          else if (/OWNER ONLY/i.test(command.description || "")) access = " · Owner only";
+          if (/OWNER ONLY/i.test(command.description || "")) access = " · Owner only";
           else if (command.default_member_permissions) access = " · Admin permission";
           return { name: label.slice(0, 256), value: `${command.description || "No description"}${access}`.slice(0, 1024), inline: false };
         });
@@ -2551,6 +2591,100 @@ ${sharedLoader}
         return interaction.reply({ embeds, ephemeral: false }).catch(() => {});
       }
       if (await handleAdditionalUtilityCommand(interaction, commandName)) return;
+
+      if (commandName === "disableserver" || commandName === "enableserver") {
+        if (!isOwnerId(interaction.user.id)) {
+          return interaction.reply({ content: "❌ This command is restricted to the bot owners.", ephemeral: true }).catch(() => {});
+        }
+        await interaction.deferReply({ ephemeral: true }).catch(() => {});
+        try {
+          const disable = commandName === "disableserver";
+          const guildId = String(interaction.options.getString("server_id") || interaction.guildId || "").trim();
+          if (!/^\d{15,25}$/.test(guildId)) {
+            return interaction.editReply({ content: "❌ Provide a valid server ID (or run this inside a server)." }).catch(() => {});
+          }
+          const already = isBotDisabledInGuild(guildId, interaction.applicationId);
+          if (disable === already) {
+            return interaction.editReply({ content: disable ? `⚠️ This bot is already disabled in server \`${guildId}\`.` : `⚠️ This bot is not disabled in server \`${guildId}\`.` }).catch(() => {});
+          }
+          const saved = await setBotDisabledInGuild(guildId, interaction.applicationId, disable);
+          if (!saved) return interaction.editReply({ content: "❌ Could not save the change. Please try again." }).catch(() => {});
+          const guildName = interaction.client.guilds.cache.get(guildId)?.name;
+          const label = guildName ? `**${guildName}** (\`${guildId}\`)` : `\`${guildId}\``;
+          return interaction.editReply({ content: disable ? `🔕 This bot will no longer respond in ${label}. Bot owners can still use commands there. Use \`/enableserver\` to turn it back on.` : `🔔 This bot will respond again in ${label}.` }).catch(() => {});
+        } catch (err) {
+          console.error(`${commandName} failed:`, err);
+          return interaction.editReply({ content: "❌ Something went wrong." }).catch(() => {});
+        }
+      }
+
+      if (commandName === "sources") {
+        if (!isOwnerId(interaction.user.id)) {
+          return interaction.reply({ content: "❌ This command is restricted to the bot owners.", ephemeral: true }).catch(() => {});
+        }
+        await interaction.deferReply({ ephemeral: true }).catch(() => {});
+        try {
+          // Collect every script ID in use: panels (all servers) + issued keys.
+          const usage = new Map(); // scriptId -> Set(guildId)
+          const note = (sid, gid) => {
+            if (!sid) return;
+            const k = String(sid);
+            if (!usage.has(k)) usage.set(k, new Set());
+            if (gid) usage.get(k).add(String(gid));
+          };
+          const cfg = readConfig();
+          for (const [gid, g] of Object.entries(cfg)) {
+            if (!g || typeof g !== "object") continue;
+            if (g.panels && typeof g.panels === "object") for (const sid of Object.keys(g.panels)) note(sid, gid);
+            if (g.panelScriptId) note(g.panelScriptId, gid);
+          }
+          for (const k of readKeys()) note(k.scriptId, null);
+
+          if (usage.size === 0) {
+            return interaction.editReply({ content: "ℹ️ No scripts are currently in use." }).catch(() => {});
+          }
+
+          const safe = v => String(v ?? "").replace(/[^\w.-]+/g, "_").slice(0, 60) || "script";
+          const SOURCE_FIELDS = ["source", "code", "content", "script", "lua", "body", "text"];
+          const files = [];
+          const summary = [];
+          let failed = 0;
+          for (const [sid, guildSet] of usage) {
+            const info = await fetchScriptById(sid);
+            if (!info) { failed++; summary.push(`• \`${sid}\` — ❌ could not fetch`); continue; }
+            const name = info.name || "Unnamed script";
+            const field = SOURCE_FIELDS.find(f => typeof info[f] === "string" && info[f].length > 0);
+            const header = `-- Script: ${name}\n-- ID: ${sid}\n-- Owner: ${info.ownerId || info.owner || "unknown"}\n-- Servers using it: ${guildSet.size ? [...guildSet].join(", ") : "none (keys only)"}\n-- Loader: ${CONFIG.apiBase}/api/loader/${encodeURIComponent(sid)}.lua\n\n`;
+            const body = field ? info[field] : `-- No source field found, raw script data:\n${JSON.stringify(info, null, 2)}`;
+            files.push(new AttachmentBuilder(Buffer.from(header + body, "utf8"), { name: `${safe(name)}_${safe(sid)}.txt` }));
+            summary.push(`• **${String(name).replace(/[@`*_~|]/g, "")}** — \`${sid}\` · ${guildSet.size} server(s)${field ? "" : " · ⚠️ no source field"}`);
+          }
+
+          if (files.length === 0) {
+            return interaction.editReply({ content: `❌ Could not fetch any script sources (${failed} failed).` }).catch(() => {});
+          }
+
+          let dmOk = true;
+          try {
+            const dm = await interaction.user.createDM();
+            await dm.send({ content: `📦 **Script sources in use** (${files.length})` });
+            for (let i = 0; i < files.length; i += 10) {
+              await dm.send({ files: files.slice(i, i + 10) });
+            }
+          } catch (err) {
+            dmOk = false;
+            console.error("sources DM failed:", err.message);
+          }
+
+          const list = summary.join("\n").slice(0, 1800);
+          return interaction.editReply({
+            content: (dmOk ? `✅ Sent **${files.length}** source file(s) to your DMs.` : "❌ I couldn't DM you. Open your DMs for this bot and try again.") + `\n\n${list}`
+          }).catch(() => {});
+        } catch (err) {
+          console.error("sources failed:", err);
+          return interaction.editReply({ content: "❌ Failed to collect script sources." }).catch(() => {});
+        }
+      }
 
       if (commandName === "owners") {
         await interaction.deferReply({ ephemeral: false }).catch(() => {});
