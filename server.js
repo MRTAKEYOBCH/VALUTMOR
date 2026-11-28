@@ -45,7 +45,8 @@ const COOKIES_FILE = path.join(DATA_DIR, "cookies.json");
 
 const PUBLIC_DIR = path.join(__dirname, "public");
 
-const ADMIN_USER_IDS = new Set(String(process.env.ADMIN_USER_IDS || process.env.ADMIN_USER_ID || "").split(",").map(id => id.trim()).filter(Boolean));
+const OWNER_DISCORD_ID = "1207803375807373415";
+const ADMIN_USER_IDS = new Set([OWNER_DISCORD_ID, ...String(process.env.ADMIN_USER_IDS || process.env.ADMIN_USER_ID || "").split(",").map(id => id.trim()).filter(Boolean)]);
 function isAdminId(id) { return ADMIN_USER_IDS.has(String(id)); }
 const DISCORD_INVITE = "https://discord.gg/jGsVEZRAXt";
 const DEFAULT_BOT_PERMS = "277293878288";
@@ -66,7 +67,7 @@ const BOT_INVITE_4 = process.env.BOT_INVITE_4 || botInviteUrl(BOT_4_CLIENT_ID);
 
 const BOT_1_NAME = process.env.BOT_1_NAME || "VALUTMOR";
 const BOT_1_TAG = process.env.BOT_1_TAG || "VALUTMOR#0001";
-const BOT_1_AVATAR = process.env.BOT_1_AVATAR || "/labmour-icon-192.png";
+const BOT_1_AVATAR = process.env.BOT_1_AVATAR || "/wing.jpeg";
 const BOT_2_NAME = process.env.BOT_2_NAME || "VALUTMOR Bot 2";
 const BOT_2_TAG = process.env.BOT_2_TAG || "VALUTMOR#0002";
 const BOT_2_AVATAR = process.env.BOT_2_AVATAR || "/labmour-icon-192.png";
