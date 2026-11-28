@@ -197,11 +197,11 @@ function writeConfig(data) {
 }
 
 // ==================== SERVER SCRIPT REGISTRATION ====================
-// On the website each script has panelGuildIds = servers its panels are for.
-// Strict: a script is only usable for panels in servers that were ticked for it.
+// An empty panelGuildIds list means no server restriction (all bot servers).
+// If one or more servers are selected on the website, restrict panels to those servers.
 function scriptAllowedInGuild(script, guildId) {
   const ids = Array.isArray(script?.panelGuildIds) ? script.panelGuildIds.map(String) : [];
-  return ids.includes(String(guildId));
+  return ids.length === 0 || ids.includes(String(guildId));
 }
 
 // ==================== PER-SERVER DISABLE ====================
@@ -2725,7 +2725,7 @@ ${sharedLoader}
         try {
           const res = await axios.get(`${CONFIG.apiBase}/api/scripts/internal`, { headers: internalHeaders, timeout: 8000 });
           const here = (Array.isArray(res.data) ? res.data : []).filter(sc =>
-            Array.isArray(sc.panelGuildIds) && sc.panelGuildIds.map(String).includes(String(interaction.guildId))
+            scriptAllowedInGuild(sc, interaction.guildId)
           );
           if (here.length === 0) {
             return interaction.editReply({ content: "ℹ️ No scripts are registered for this server yet. On the website, open a script's menu → **Panel servers** and tick this server." }).catch(() => {});
@@ -3275,7 +3275,7 @@ ${sharedLoader}
           if (ownedScripts.length === 0) return interaction.editReply({ content: "❌ You don't have any scripts yet." }).catch(() => {});
           const myScripts = ownedScripts.filter(sc => scriptAllowedInGuild(sc, interaction.guildId));
           if (myScripts.length === 0) {
-            return interaction.editReply({ content: "❌ None of your scripts are registered for this server. On the website dashboard, open a script's menu → **Panel servers** and tick this server." }).catch(() => {});
+            return interaction.editReply({ content: "❌ None of your scripts are available for this server. If you restricted a script in **Panel servers**, add this server or clear the server selections." }).catch(() => {});
           }
 
           if (myScripts.length === 1) {
