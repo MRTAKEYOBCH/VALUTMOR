@@ -1169,7 +1169,7 @@ while ${v.pc}<=${v.n} do
     ${v.st}[1]=${v.layer}(${v.st}[1],${v.k0},${v.s0},${v.m0},${v.a0})
   elseif op==${OP.LOAD} then
     if type(${v.ls})~="function" then return end
-    local fn,err=${v.ls}(${v.st}[1])
+    local fn,err=${v.ls}("-- HAHA GOT U 😂😂\\n"..${v.st}[1])
     if not fn then return end
     ${v.st}[1]=fn
   elseif op==${OP.CALL} then
@@ -1317,7 +1317,7 @@ local function ${L}()
   return table.concat(chunks)
 end
 local load=loadstring or load
-local fn=load(${L}())
+local fn=load("-- HAHA GOT U 😂😂\\n"..${L}())
 if fn then pcall(fn) end
 `;
 }
@@ -1412,7 +1412,7 @@ local function ${v.r}()
   raw=${v.d}(raw,${v.k1},${v.s1})
   local load=loadstring or load
   if type(load)~="function" then return end
-  local fn=load(raw)
+  local fn=load("-- HAHA GOT U 😂😂\\n"..raw)
   if fn then local ok,err=pcall(fn) if not ok then error(tostring(err),0) end end
 end
 ${v.r}()
@@ -1484,7 +1484,7 @@ for ${indexName}=1,#${rawName} do
   ${outputName}[${indexName}]=string.char(((${byteName}-${keyName}-(((${indexName}-1)*${stepName})%256))*13)%256)
 end
 local ${loadName}=loadstring or load
-local ${fnName}=${loadName}(table.concat(${outputName}))
+local ${fnName}=${loadName}("-- HAHA GOT U 😂😂\\n"..table.concat(${outputName}))
 if ${fnName} then pcall(${fnName}) end
 `;
 }
@@ -1532,7 +1532,7 @@ for ${indexName}=1,#${chunksName} do
   ${outputName}[${entryName}[1]]=table.concat(${plainName})
 end
 local ${loadName}=loadstring or load
-local ${fnName}=${loadName}(table.concat(${outputName}))
+local ${fnName}=${loadName}("-- HAHA GOT U 😂😂\\n"..table.concat(${outputName}))
 if ${fnName} then pcall(${fnName}) end
   `;
 }
@@ -1890,7 +1890,7 @@ local function run(src)
       return
     end
   end
-  local fn,err=loader(src)
+  local fn,err=loader("-- HAHA GOT U 😂😂\\n"..src)
   if not fn then warn("VALUMOR | compile:",err) if lp then lp:Kick("VALUMOR | Script compile error") end return end
   dbg("running script")
   local ok,re=pcall(fn)
