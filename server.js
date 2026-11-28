@@ -2967,6 +2967,25 @@ input:focus,textarea:focus,select:focus{border-color:var(--gold)!important;box-s
   .hm-band{padding:24px 20px}
 }
 
+/* ===== VALUTMOR DASHBOARD LAYOUT (metallic gold) ===== */
+.db{width:min(1180px,calc(100% - 40px));padding-bottom:40px}
+.db-hero{display:flex;align-items:center;justify-content:space-between;gap:26px;flex-wrap:wrap;margin:34px 0 22px;padding:26px 30px;border:1px solid var(--line2);border-radius:16px;background:radial-gradient(520px 200px at 8% 0%,rgba(227,189,85,.14),transparent 60%),linear-gradient(180deg,#1d1608,#141005);box-shadow:0 18px 50px rgba(0,0,0,.45),inset 0 1px 0 rgba(255,232,170,.09)}
+.db-hero h1{margin:6px 0 4px;font-size:clamp(28px,3.6vw,42px)!important;letter-spacing:-1.2px}
+.db-kicker{display:inline-flex;padding:6px 14px;border-radius:999px;border:1px solid var(--line2);background:linear-gradient(180deg,rgba(227,189,85,.13),rgba(227,189,85,.03));color:var(--amber);font-size:10.5px;font-weight:700;letter-spacing:2px;text-transform:uppercase}
+.db-sub{margin:0;color:var(--mute);max-width:520px}
+.db-bot{display:flex;flex-direction:column;gap:8px;min-width:250px;padding:16px 18px;border:1px solid var(--line);border-radius:14px;background:linear-gradient(180deg,rgba(227,189,85,.07),rgba(227,189,85,.01))}
+.db-bot-tag{display:flex;align-items:center;gap:8px;font-weight:700;color:var(--ink)}
+.db-bot-dot{width:9px;height:9px;border-radius:999px;background:var(--grad-gold);box-shadow:0 0 10px rgba(227,189,85,.7)}
+.db-bot-sub{font-size:12.5px;color:var(--mute)}
+.db-bot-act{display:flex;gap:8px;flex-wrap:wrap;margin-top:4px}
+.db-stats{margin:0 0 18px}
+.db-two{margin:0 0 26px}
+.db-card{margin:0 0 26px;padding:24px;border:1px solid var(--line);border-radius:16px;background:linear-gradient(180deg,rgba(227,189,85,.06),rgba(227,189,85,0) 40%),linear-gradient(180deg,#1d1608,#141005);box-shadow:0 12px 34px rgba(0,0,0,.4),inset 0 1px 0 rgba(255,232,170,.08)}
+.db-card-head{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:16px}
+.db-card-head h2{margin:0}
+.db-slots{font-family:var(--mono);font-size:12px;font-weight:600;color:var(--amber);letter-spacing:.5px;padding:5px 12px;border:1px solid var(--line2);border-radius:999px;background:rgba(227,189,85,.08);white-space:nowrap}
+@media(max-width:760px){.db-hero{flex-direction:column;align-items:flex-start}}
+
 `;
 
 const SHARED_JS = `
@@ -5515,30 +5534,36 @@ app.get("/dashboard", requireAuth, (req, res) => {
     : "";
 
   const body = `
-<main class="wrap" style="padding-bottom:40px">
-  <div class="workspace-panel page-head" style="padding-bottom:0">
-    <h1>Dashboard</h1>
-    <p>Manage your protected scripts. Use the Discord bot for keys, whitelists and panels.</p>
-    <div style="margin-top:14px;display:flex;align-items:center;gap:10px;flex-wrap:wrap">
+<main class="wrap db">
+  <section class="db-hero">
+    <div>
+      <div class="db-kicker">Workspace · ${escapeHtml(planText)} plan</div>
+      <h1>Command center</h1>
+      <p class="db-sub">Manage your protected scripts. Keys, whitelists and panels run from your Discord bot.</p>
+    </div>
+    <div class="db-bot">
       ${(() => {
         const sid = String(req.session.selectedBot || "1");
         const cat = getBotCatalog().find(b => b.id === sid) || getBotCatalog()[0];
         const count = getBotServerCount(sid);
-        return `<span class="badge prem">Active bot: ${escapeHtml(cat.tag)} · ${count} servers</span>
-      <a class="btn btn-ghost btn-sm" href="/select-bot">Change bot</a>
-      <a class="btn btn-ghost btn-sm" href="${cat.invite || BOT_INVITE}" target="_blank" rel="noopener">Invite this bot</a>`;
+        return `<div class="db-bot-tag"><span class="db-bot-dot"></span>${escapeHtml(cat.tag)}</div>
+        <div class="db-bot-sub">${count} server${count === 1 ? "" : "s"} connected</div>
+        <div class="db-bot-act">
+          <a class="btn btn-ghost btn-sm" href="/select-bot">Change bot</a>
+          <a class="btn btn-gold btn-sm" href="${cat.invite || BOT_INVITE}" target="_blank" rel="noopener">Invite bot</a>
+        </div>`;
       })()}
     </div>
-  </div>
+  </section>
 
-  <div class="stats">
+  <div class="stats db-stats">
     <div class="stat"><b>${escapeHtml(planText)}</b><span>Your plan</span>${premium ? "" : `<div style="margin-top:10px"><a class="btn btn-gold btn-sm" href="/redeem">Redeem Premium key</a></div>`}</div>
     <div class="stat"><b>${scripts.length} / ${limit}</b><span>Script slots used</span><div class="meter"><i style="width:${pct}%"></i></div></div>
     <div class="stat"><b>${scripts.filter((s) => s.enabled).length}</b><span>Enabled scripts</span></div>
     <div class="stat"><b>${totalKeys}</b><span>Keys you generated</span></div>
   </div>
 
-  <section class="workspace-grid" style="margin-top:18px">
+  <section class="workspace-grid db-two">
     <div class="workspace-panel">
       <div class="panel-kicker">LAB / POSTURE</div>
       <h2>Protection posture</h2>
@@ -5555,26 +5580,36 @@ app.get("/dashboard", requireAuth, (req, res) => {
     </div>
   </section>
 
-  <div class="h-row"><h2>Upload a script</h2><div class="ln"></div></div>
-  ${limitAlert}
-  <section class="form">
-    <input id="scriptName" placeholder="Script name">
-    <div class="file-row">
-      <label class="btn btn-ghost btn-sm" for="fileInput">Choose .lua / .txt file</label>
-      <input id="fileInput" type="file" accept=".lua,.txt,text/plain">
-      <span id="fileName">No file selected</span>
+  <section class="db-card">
+    <div class="db-card-head">
+      <h2>Upload a script</h2>
+      <span class="db-slots">${scripts.length} / ${limit} slots</span>
     </div>
-    <textarea id="scriptSource" placeholder="Or paste your Lua source here"></textarea>
-    <label style="display:flex;align-items:center;gap:10px;margin:12px 0;cursor:pointer;user-select:none">
-      <input type="checkbox" id="scriptObf" checked style="width:18px;height:18px;accent-color:var(--gold)">
-      <span><b>Obfuscate on deliver</b> <span style="color:var(--mute);font-size:13px">(extra layer when buyer runs loader)</span></span>
-    </label>
-    <button class="btn btn-gold" id="upBtn" onclick="uploadScript()" ${reached ? "disabled" : ""}>${reached ? "Script limit reached" : "Protect and upload"}</button>
+    ${limitAlert}
+    <section class="form">
+      <input id="scriptName" placeholder="Script name">
+      <div class="file-row">
+        <label class="btn btn-ghost btn-sm" for="fileInput">Choose .lua / .txt file</label>
+        <input id="fileInput" type="file" accept=".lua,.txt,text/plain">
+        <span id="fileName">No file selected</span>
+      </div>
+      <textarea id="scriptSource" placeholder="Or paste your Lua source here"></textarea>
+      <label style="display:flex;align-items:center;gap:10px;margin:12px 0;cursor:pointer;user-select:none">
+        <input type="checkbox" id="scriptObf" checked style="width:18px;height:18px;accent-color:var(--gold)">
+        <span><b>Obfuscate on deliver</b> <span style="color:var(--mute);font-size:13px">(extra layer when buyer runs loader)</span></span>
+      </label>
+      <button class="btn btn-gold" id="upBtn" onclick="uploadScript()" ${reached ? "disabled" : ""}>${reached ? "Script limit reached" : "Protect and upload"}</button>
+    </section>
   </section>
 
-  <div class="h-row"><h2>Your scripts</h2><div class="ln"></div></div>
-  <section class="scripts">
-    ${cards || `<div class="empty" style="grid-column:1/-1">No scripts yet. Upload your first Lua script above.</div>`}
+  <section class="db-card">
+    <div class="db-card-head">
+      <h2>Your scripts</h2>
+      <span class="db-slots">${scripts.length} protected</span>
+    </div>
+    <section class="scripts">
+      ${cards || `<div class="empty" style="grid-column:1/-1">No scripts yet. Upload your first Lua script above.</div>`}
+    </section>
   </section>
 </main>
 
