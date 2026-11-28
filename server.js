@@ -70,13 +70,13 @@ const BOT_1_TAG = process.env.BOT_1_TAG || "VALUTMOR#0001";
 const BOT_1_AVATAR = process.env.BOT_1_AVATAR || "/wing.jpeg";
 const BOT_2_NAME = process.env.BOT_2_NAME || "VALUTMOR Bot 2";
 const BOT_2_TAG = process.env.BOT_2_TAG || "VALUTMOR#0002";
-const BOT_2_AVATAR = process.env.BOT_2_AVATAR || "/labmour-icon-192.png";
+const BOT_2_AVATAR = process.env.BOT_2_AVATAR || "/wing.jpeg";
 const BOT_3_NAME = process.env.BOT_3_NAME || "VALUTMOR Bot 3";
 const BOT_3_TAG = process.env.BOT_3_TAG || "VALUTMOR#0003";
-const BOT_3_AVATAR = process.env.BOT_3_AVATAR || "/labmour-icon-192.png";
+const BOT_3_AVATAR = process.env.BOT_3_AVATAR || "/wing.jpeg";
 const BOT_4_NAME = process.env.BOT_4_NAME || "VALUTMOR Bot 4";
 const BOT_4_TAG = process.env.BOT_4_TAG || "VALUTMOR#0004";
-const BOT_4_AVATAR = process.env.BOT_4_AVATAR || "/labmour-icon-192.png";
+const BOT_4_AVATAR = process.env.BOT_4_AVATAR || "/wing.jpeg";
 
 const BOT_STATS_FILE = path.join(DATA_DIR, "bot_stats.json");
 
@@ -2068,8 +2068,8 @@ const SPLASH_HTML = `<div id="welcome" role="dialog" aria-label="Welcome to VALU
 
 const FONTS = `<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin><link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&family=JetBrains+Mono:wght@400;500;600;700&family=Sora:wght@400;500;600;700;800&display=swap" rel="stylesheet">`;
 
-const FAVICON = `<link rel="apple-touch-icon" sizes="192x192" href="/labmour-icon-192.png">
-<link rel="icon" type="image/png" sizes="192x192" href="/labmour-icon-192.png">
+const FAVICON = `<link rel="apple-touch-icon" href="/wing.jpeg">
+<link rel="icon" type="image/jpeg" href="/wing.jpeg">
 <link rel="manifest" href="/site.webmanifest">`;
 
 const CSS = `
@@ -2801,7 +2801,7 @@ ${active === "home" ? '<script>try{if(document.documentElement.getAttribute("dat
 <body${workspace ? ' class="workspace-page"' : ""}>${active === "home" ? SPLASH_HTML : ""}
 <div class="shell${noSide ? " no-side" : ""}">
 ${noSide ? "" : `<aside class="side" id="navLinks">
-  <a class="side-brand" href="/" aria-label="VALUTMOR home"><img src="/labmour-logo.png" alt="VALUTMOR Lua Whitelisting"></a>
+  <a class="side-brand" href="/" aria-label="VALUTMOR home"><img src="/wing.jpeg" alt="VALUTMOR Lua Whitelisting"></a>
   <nav class="side-nav">
     ${link("/", "Home", "home")}
     ${link("/dashboard", "Workspace", "dashboard")}
@@ -2816,7 +2816,7 @@ ${noSide ? "" : `<aside class="side" id="navLinks">
   <div class="side-user">${right}</div>
 </aside>`}
 <div class="shell-main">
-${noSide ? "" : `<div class="topbar"><a href="/"><img src="/labmour-logo.png" alt="VALUTMOR"></a><button class="burger" onclick="toggleNav()" aria-label="Menu">☰</button></div>`}
+${noSide ? "" : `<div class="topbar"><a href="/"><img src="/wing.jpeg" alt="VALUTMOR"></a><button class="burger" onclick="toggleNav()" aria-label="Menu">☰</button></div>`}
 ${workspace ? `<div class="workspace-shell"><div class="workspace-main">${body}</div></div>` : body}
 ${bare ? "" : `<footer class="foot"><div class="wrap foot-in">
   <span>VALUTMOR — Lua whitelisting</span>
@@ -2837,7 +2837,7 @@ app.get("/login", (req, res) => {
   res.send(page({
     req, title: "THE LAB — Login", active: "", bare: true,
     body: `<main class="wrap center"><div class="card" style="text-align:center">
-      <img class="login-logo" src="/labmour-logo.png" alt="VALUTMOR Lua Whitelisting">
+      <img class="login-logo" src="/wing.jpeg" alt="VALUTMOR Lua Whitelisting">
       <h1>Log in to VALUTMOR</h1>
       <p>Use your Discord account to manage and protect your Lua scripts.</p>
       <div class="stack">
@@ -2922,10 +2922,10 @@ app.get("/select-bot", (req, res) => {
   } catch (e) {
     console.error("getBotCatalog failed:", e);
     catalog = [
-      { id: "1", name: "VALUTMOR", tag: "VALUTMOR#0001", avatar: "/labmour-icon-192.png", invite: BOT_INVITE, clientId: BOT_1_CLIENT_ID, full: true },
-      { id: "2", name: "VALUTMOR Bot 2", tag: "VALUTMOR#0002", avatar: "/labmour-icon-192.png", invite: BOT_INVITE_2, clientId: BOT_2_CLIENT_ID, full: !!BOT_2_CLIENT_ID },
-      { id: "3", name: "VALUTMOR Bot 3", tag: "VALUTMOR#0003", avatar: "/labmour-icon-192.png", invite: BOT_INVITE_3, clientId: BOT_3_CLIENT_ID, full: !!BOT_3_CLIENT_ID },
-      { id: "4", name: "VALUTMOR Bot 4", tag: "VALUTMOR#0004", avatar: "/labmour-icon-192.png", invite: BOT_INVITE_4, clientId: BOT_4_CLIENT_ID, full: !!BOT_4_CLIENT_ID },
+      { id: "1", name: "VALUTMOR", tag: "VALUTMOR#0001", avatar: "/wing.jpeg", invite: BOT_INVITE, clientId: BOT_1_CLIENT_ID, full: true },
+      { id: "2", name: "VALUTMOR Bot 2", tag: "VALUTMOR#0002", avatar: "/wing.jpeg", invite: BOT_INVITE_2, clientId: BOT_2_CLIENT_ID, full: !!BOT_2_CLIENT_ID },
+      { id: "3", name: "VALUTMOR Bot 3", tag: "VALUTMOR#0003", avatar: "/wing.jpeg", invite: BOT_INVITE_3, clientId: BOT_3_CLIENT_ID, full: !!BOT_3_CLIENT_ID },
+      { id: "4", name: "VALUTMOR Bot 4", tag: "VALUTMOR#0004", avatar: "/wing.jpeg", invite: BOT_INVITE_4, clientId: BOT_4_CLIENT_ID, full: !!BOT_4_CLIENT_ID },
     ];
   }
   const rows = catalog.map((b) => {
