@@ -1451,21 +1451,27 @@ function attachClientHandlers(client, botConfig) {
 }
 
 // ==================== PANEL EMBED ====================
-function panelDescription(scriptName, ownerId) {
+function panelDescription(scriptName) {
   return (
-    `This control panel is for the project: **${scriptName}**\n\n` +
-    "If you're a buyer, click on the buttons below to redeem your key, get the script or get your role.\n\n" +
-    `**Script:** ${scriptName}\n` +
-    `**Sent by:** <@${ownerId}>`
+    `This control panel is for the project: **${scriptName}**\n` +
+    "If you're a buyer, click on the buttons below to redeem your key, get the script or get your role"
   );
 }
 
 async function sendPanelEmbed(channel, title, scriptId, scriptName, ownerId, guildId) {
+  // Footer: "Sent by username#discriminator" with the sender's avatar, plus a timestamp.
+  const sender = await channel.client.users.fetch(ownerId).catch(() => null);
+  const senderTag = sender ? `${sender.username}#${sender.discriminator ?? "0"}` : String(ownerId);
+
   const embed = new EmbedBuilder()
     .setTitle(title)
-    .setDescription(panelDescription(scriptName, ownerId))
-    .setColor(0xFFD700)
-    .setFooter({ text: `Sent by ${ownerId} | ${scriptName}` });
+    .setDescription(panelDescription(scriptName))
+    .setColor(0xD39834)
+    .setFooter({
+      text: `Sent by ${senderTag}`,
+      ...(sender ? { iconURL: sender.displayAvatarURL({ size: 64 }) } : {})
+    })
+    .setTimestamp();
 
   const row1 = new ActionRowBuilder().addComponents(
     new ButtonBuilder().setCustomId("redeem_key").setLabel("Redeem Key").setEmoji("🔑").setStyle(ButtonStyle.Success),
