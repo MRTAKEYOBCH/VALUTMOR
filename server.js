@@ -39,6 +39,7 @@ const BOT_CONFIG_FILE = path.join(DATA_DIR, "botconfig.json");
 const GUILDS_FILE = path.join(DATA_DIR, "guilds.json");
 const PREMIUM_FILE = path.join(DATA_DIR, "premium.json");
 const PREMIUM_KEYS_FILE = path.join(DATA_DIR, "premium_keys.json");
+const SETTINGS_FILE = path.join(DATA_DIR, "settings.json");
 const HWID_COOLDOWN_FILE = path.join(DATA_DIR, "hwid_cooldowns.json");
 const PAYMENTS_FILE = path.join(DATA_DIR, "payments.json");
 const COOKIES_FILE = path.join(DATA_DIR, "cookies.json");
@@ -449,6 +450,8 @@ function writeBotConfig(data) { return writeJSON(BOT_CONFIG_FILE, data); }
 function readPremium() { return readJSON(PREMIUM_FILE, {}); }
 function writePremium(data) { return writeJSON(PREMIUM_FILE, data); }
 function readPremiumKeys() { return readJSON(PREMIUM_KEYS_FILE, []); }
+function readAppSettings() { return readJSON(SETTINGS_FILE, {}); }
+function isLuraphEnabled() { return readAppSettings().luraphEnabled === true; }
 function writePremiumKeys(data) { return writeJSON(PREMIUM_KEYS_FILE, data); }
 function readCooldowns() { return readJSON(HWID_COOLDOWN_FILE, {}); }
 function writeCooldowns(data) { return writeJSON(HWID_COOLDOWN_FILE, data); }
@@ -5104,16 +5107,14 @@ app.get("/obf", requireAuth, (req, res) => {
   const left = ultra ? 999999 : Math.max(0, limit - used);
   const limitLabel = ultra ? "∞" : String(limit);
   const luraphReady = Boolean(process.env.LURAPH_API_KEY);
+  const luraphOn = isLuraphEnabled();
   const leftLabel = ultra ? "∞" : String(left);
 
-  const obfEngineOptions = Object.values(OBF_MODES).map((engine) => {
+  const obfEngineOptions = Object.values(OBF_MODES).filter((engine) => engine.id !== "luraph" || (luraphOn && premium)).map((engine) => {
     const selected = engine.id === "lubmour" ? " selected" : "";
     let label = engine.id === "lubmour" ? `${engine.name} (default)` : engine.name;
     let disabled = "";
-    if (engine.id === "luraph") {
-      if (!premium) { label += " \u00b7 Premium only"; disabled = " disabled"; }
-      else if (!luraphReady) { label += " \u00b7 unavailable"; disabled = " disabled"; }
-    }
+    if (engine.id === "luraph" && !luraphReady) { label += " \u00b7 unavailable"; disabled = " disabled"; }
     return `<option value="${escapeHtml(engine.id)}"${selected}${disabled}>${escapeHtml(label)}</option>`;
   }).join("");
   const obfModeDescriptions = JSON.stringify(Object.fromEntries(
@@ -5156,7 +5157,7 @@ app.get("/obf", requireAuth, (req, res) => {
       ${obfEngineOptions}
     </select>
     <p id="obfModeDesc" style="color:var(--mute);font-size:13px;margin:0 0 14px">${escapeHtml(OBF_MODES.lubmour.desc)}</p>
-    ${premium && !luraphReady ? `<p style="color:var(--amber);font-size:12.5px;margin:-6px 0 14px">Luraph cloud needs the LURAPH_API_KEY environment variable on this server (your key lives at lura.ph/dashboard/account). Add it in your host, and this mode lights up.</p>` : ""}
+    ${luraphOn && premium && !luraphReady ? `<p style="color:var(--amber);font-size:12.5px;margin:-6px 0 14px">Luraph cloud needs the LURAPH_API_KEY environment variable on this server (your key lives at lura.ph/dashboard/account). Add it in your host, and this mode lights up.</p>` : ""}
     <p style="color:var(--mute2);font-size:12px;margin:-8px 0 16px">LUBMOUR OBF layers randomized loaders; extra passes trade larger output and slower startup for more analysis work. It is not full bytecode virtualization, encryption, or a guarantee against source recovery. Test in the target runtime, which must allow loadstring or load.</p>
     <div style="display:flex;gap:18px;flex-wrap:wrap;align-items:center;margin:2px 0 12px">
       <label style="display:flex;gap:8px;align-items:center;font-size:13px"><input id="runtimeIntegrity" type="checkbox" checked style="width:17px;height:17px;accent-color:var(--gold)"> Runtime integrity</label>
@@ -5291,6 +5292,9 @@ app.post("/api/obf", requireAuth, async (req, res) => {
   });
   let out;
   if (protectionSettings.mode === "luraph") {
+    if (!isLuraphEnabled()) {
+      return res.status(403).json({ error: "Luraph is turned off right now." });
+    }
     if (!isPremium(userId)) {
       return res.status(403).json({ error: "Luraph obfuscation requires a paid plan (Premium or Ultra).", premium: isPremium(userId), plan: getUserPlan(userId) || "free" });
     }
@@ -5821,9 +5825,19 @@ document.getElementById('srcSearch').addEventListener('input', function(e){
 });
 
 // ==================== OWNER PREMIUM KEY TOOL ====================
+app.post("/admin/premium-keys/luraph", isAdmin, (req, res) => {
+  const enabled = Boolean(req.body && req.body.enabled);
+  const settings = readAppSettings();
+  settings.luraphEnabled = enabled;
+  writeJSON(SETTINGS_FILE, settings);
+  console.log(`Luraph obfuscator ${enabled ? "enabled" : "disabled"} by admin ${req.session.user.id}`);
+  res.json({ ok: true, luraphEnabled: enabled });
+});
+
 app.get("/admin/premium-keys", isAdmin, (req, res) => {
   const pkeys = readPremiumKeys();
   const unused = pkeys.filter(k => !k.redeemedBy).length;
+  const luraphOn = isLuraphEnabled();
   const body = `<main class="wrap" style="padding-bottom:60px">
     <div class="workspace-panel page-head">
       <div class="panel-kicker">OWNER TOOL / PREMIUM KEYS</div>
@@ -5851,6 +5865,12 @@ app.get("/admin/premium-keys", isAdmin, (req, res) => {
         <h2>${unused} unused key${unused === 1 ? "" : "s"}</h2>
         <p class="panel-copy">New keys use the VALUTMOR format and can be redeemed once at the Premium redemption page.</p>
         <div class="kv" style="margin-top:18px"><div><span>Total generated</span><b>${pkeys.length}</b></div><div><span>Unused</span><b>${unused}</b></div><div><span>Format</span><b class="mono">THELAB-...</b></div></div>
+        <div class="form" style="margin-top:16px;padding:16px">
+          <div class="panel-kicker">LURAPH OBFUSCATOR</div>
+          <h2 style="margin:6px 0 4px;font-size:17px">${luraphOn ? "Enabled" : "Disabled"}</h2>
+          <p class="panel-copy">${luraphOn ? "Premium and Ultra users can pick Luraph in the Protection lab. Requires LURAPH_API_KEY on the host." : "Luraph is hidden from every plan right now. Turn it on when the API key is set."}</p>
+          <button class="btn ${luraphOn ? "btn-ghost" : "btn-gold"}" id="luraphToggle" type="button" style="margin-top:10px">${luraphOn ? "Turn Luraph off" : "Turn Luraph on"}</button>
+        </div>
       </aside>
     </section>
   </main>`;
@@ -5869,6 +5889,17 @@ $('premiumKeyForm').addEventListener('submit',async function(e){
 });
 function copyKeys(){copyText(lastKeys.join('\n'));}
 function downloadKeys(){var b=new Blob([lastKeys.join('\n')+'\n'],{type:'text/plain'}),a=document.createElement('a');a.href=URL.createObjectURL(b);a.download='the-lab-premium-keys.txt';a.click();URL.revokeObjectURL(a.href);}
+$('luraphToggle').addEventListener('click',async function(){
+  var btn=this;var next=!${luraphOn};btn.disabled=true;
+  btn.textContent=next?'Turning on...':'Turning off...';
+  try{
+    var r=await fetch('/admin/premium-keys/luraph',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({enabled:next})});
+    var d=await r.json().catch(function(){return {};});
+    if(!r.ok){toast(d.error||'Could not update Luraph','err');btn.disabled=false;btn.textContent=next?'Turn Luraph on':'Turn Luraph off';return;}
+    toast(next?'Luraph enabled':'Luraph disabled','ok');
+    setTimeout(function(){location.reload();},500);
+  }catch(e){toast('Server error','err');btn.disabled=false;btn.textContent=next?'Turn Luraph on':'Turn Luraph off';}
+});
 `;
   res.send(page({ req, title: "THE LAB — Premium Keys", active: "admin", body, script }));
 });
