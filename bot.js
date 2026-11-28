@@ -1881,10 +1881,7 @@ ${loader.code}
               .setDescription("You need to be whitelisted to reset HWID.\nIf you have a script key, click on the Redeem button below to redeem it")
               .setColor(0x9B1E18)
               .setTimestamp();
-            const redeemRow = new ActionRowBuilder().addComponents(
-              new ButtonBuilder().setCustomId("redeem_key").setLabel("Redeem Key").setEmoji("🔑").setStyle(ButtonStyle.Success)
-            );
-            return interaction.editReply({ embeds: [notWhitelisted], components: [redeemRow] }).catch(() => {});
+            return interaction.editReply({ embeds: [notWhitelisted], components: [] }).catch(() => {});
           }
 
           const result = await axios.post(`${CONFIG.apiBase}/api/hwid/reset-self`,
