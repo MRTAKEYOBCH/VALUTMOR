@@ -2672,6 +2672,66 @@ html.has-splash:not([data-theme="classic"]) #welcome{display:flex}
   body::before,.hero h1 em,.term,.card,.plan.prem,.marquee-track{animation:none}
   html.has-splash #welcome{display:none!important}
 }
+
+/* ===== GOLD SIDEBAR LAYOUT (final layer) ===== */
+:root{
+  --bg:#0c0904;--bg2:#120d06;--panel:#17110a;--panel2:#1f1710;
+  --line:rgba(245,184,61,.16);--line2:rgba(245,184,61,.34);
+  --gold:#f5b83d;--amber:#e09a1a;--violet:#d9a441;--violet2:#f0c96a;--cyan:#ffd98a;
+  --ink:#fbf3e1;--mute:#b09c72;--mute2:#7d6c48;
+  --grad-gold:linear-gradient(135deg,#ffe29a 0%,#f5b83d 52%,#c9861a 100%);
+  --grad-violet:linear-gradient(135deg,#ffe29a 0%,#d9a441 55%,#a8721a 100%);
+  --grad-mesh:radial-gradient(900px 520px at 95% -10%,rgba(245,184,61,.14),transparent 60%),radial-gradient(700px 520px at 0% 100%,rgba(201,134,26,.10),transparent 60%);
+  --shadow-glow:0 0 70px rgba(245,184,61,.14);
+}
+body{background:var(--bg) var(--grad-mesh);background-attachment:fixed;color:var(--ink)}
+.shell{display:flex;min-height:100vh}
+.side{position:fixed;inset:0 auto 0 0;width:252px;z-index:60;display:flex;flex-direction:column;gap:6px;padding:22px 16px;background:linear-gradient(180deg,#140e06,#0a0703);border-right:1px solid var(--line2);overflow-y:auto}
+.side-brand{display:flex;justify-content:center;padding:4px 4px 18px;margin-bottom:8px;border-bottom:1px solid var(--line)}
+.side-brand img{display:block;width:auto;height:54px;max-width:100%;object-fit:contain}
+.side-nav{display:flex;flex-direction:column;gap:3px;flex:1}
+.side-nav a{display:flex;align-items:center;gap:10px;padding:11px 14px;border-radius:12px;font-size:14px;font-weight:600;color:var(--mute);border:1px solid transparent;transition:all .16s}
+.side-nav a:hover{color:var(--ink);background:rgba(245,184,61,.07)}
+.side-nav a.on{color:#1a1100;background:var(--grad-gold);box-shadow:0 6px 22px rgba(245,184,61,.28)}
+.side-sep{height:1px;background:var(--line);margin:10px 4px}
+.side-user{display:flex;flex-direction:column;gap:10px;padding:14px;border-radius:14px;background:var(--panel);border:1px solid var(--line2)}
+.side-user .who{display:flex;align-items:center;gap:10px;min-width:0}
+.side-user .who span{font-size:13px;font-weight:700;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.side-user .avatar{width:34px;height:34px;border-radius:50%}
+.shell-main{flex:1;min-width:0;margin-left:252px;display:flex;flex-direction:column;min-height:100vh}
+.shell-main>main,.shell-main>.workspace-shell{flex:1}
+.topbar{display:none}
+.shell.no-side .shell-main{margin-left:0}
+.workspace-sidebar,.workspace-dock{display:none!important}
+.workspace-shell{display:block!important;padding-left:0!important}
+.workspace-main{width:min(1180px,calc(100% - 40px));margin:0 auto}
+.wrap{width:min(1120px,calc(100% - 48px))}
+/* gold surfaces */
+.stat,.form,.sc,.plan,.box,.card,.workspace-panel,.term,.faq details{background:linear-gradient(160deg,var(--panel2),var(--panel))!important;border:1px solid var(--line)!important;border-radius:14px!important}
+.btn-gold{background:var(--grad-gold)!important;color:#1a1100!important;border-color:transparent!important;box-shadow:0 8px 26px rgba(245,184,61,.28)!important}
+.btn-ghost{border-color:var(--line2)!important;color:var(--ink)!important}
+.badge.prem{background:rgba(245,184,61,.14)!important;color:var(--gold)!important;border-color:var(--line2)!important}
+a{color:var(--gold)}
+input,textarea,select{background:#0f0b05!important;border-color:var(--line2)!important;color:var(--ink)!important}
+input:focus,textarea:focus{box-shadow:0 0 0 3px rgba(245,184,61,.16)!important}
+.foot{background:transparent;border-top:1px solid var(--line)}
+/* home: centered hero, stats as a strip */
+.hero{grid-template-columns:1fr!important;text-align:center;justify-items:center;padding-top:56px!important}
+.hero h1 em{background:var(--grad-gold);-webkit-background-clip:text;background-clip:text;color:transparent}
+.hero-cta{justify-content:center}
+.hero-stats{display:grid!important;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px;width:100%;margin-top:30px}
+.hero-stats>div{padding:16px;border:1px solid var(--line);border-radius:14px;background:var(--panel)}
+.hero .term{width:min(720px,100%);text-align:left;margin-top:26px}
+.hero:before{display:none!important}
+@media(max-width:900px){
+  .side{transform:translateX(-102%);transition:transform .22s;width:270px}
+  .side.open{transform:none;box-shadow:0 0 0 100vmax rgba(0,0,0,.6)}
+  .shell-main{margin-left:0}
+  .topbar{display:flex;align-items:center;gap:12px;position:sticky;top:0;z-index:50;height:58px;padding:0 14px;background:rgba(12,9,4,.92);backdrop-filter:blur(14px);border-bottom:1px solid var(--line2)}
+  .topbar img{height:36px;width:auto}
+  .topbar .burger{display:block;margin-left:auto;background:none;border:1px solid var(--line2);color:var(--gold);width:40px;height:40px;border-radius:11px;font-size:18px;cursor:pointer}
+  .hero-stats{grid-template-columns:repeat(2,minmax(0,1fr))}
+}
 `;
 
 const SHARED_JS = `
@@ -2717,6 +2777,7 @@ function page({ req, title, active, body, script, bare, workspace = false }) {
   const user = req.session && req.session.user;
   const prem = user ? isPremium(user.id) : false;
   const isAdminUser = user && isAdminId(user.id);
+  const noSide = !!bare && active === ""; // login + workspace chooser stay full-screen
   const link = (href, label, key) => `<a href="${href}"${active === key ? ' class="on"' : ""}>${label}</a>`;
   const right = user
     ? `<span class="badge ${prem ? "prem" : "free"}">${prem ? "👑 Premium" : "Free"}</span>
@@ -2737,28 +2798,31 @@ ${active === "home" ? '<script>try{if(document.documentElement.getAttribute("dat
 <style>${CSS}</style>
 </head>
 <body${workspace ? ' class="workspace-page"' : ""}>${active === "home" ? SPLASH_HTML : ""}
-<header class="nav"><div class="wrap nav-in">
-  <a class="brand" href="/" aria-label="VALUTMOR home"><img class="brand-logo" src="/labmour-logo.png" alt="VALUTMOR Lua Whitelisting"></a>
-  <button class="burger" onclick="toggleNav()" aria-label="Menu">☰</button>
-  <nav class="nav-links" id="navLinks">
+<div class="shell${noSide ? " no-side" : ""}">
+${noSide ? "" : `<aside class="side" id="navLinks">
+  <a class="side-brand" href="/" aria-label="VALUTMOR home"><img src="/labmour-logo.png" alt="VALUTMOR Lua Whitelisting"></a>
+  <nav class="side-nav">
+    ${link("/", "Home", "home")}
     ${link("/dashboard", "Workspace", "dashboard")}
     ${user ? link("/profile", "Profile", "profile") : ""}
     ${link("/obf", "Protection lab", "obf")}
     ${user ? link("/free", "Free", "free") : ""}
     ${link("/updates", "VALUTMOR Updates", "updates")}
-    ${isAdminUser ? link("/admin/sources", "🕵️ Player Source", "sources") : ""}
-    ${isAdminUser ? link("/admin/servers", "🤖 Bot Servers", "servers") : ""}
-    ${isAdminUser ? link("/admin/payments", "💸 Payments", "payments") : ""}
-    ${isAdminUser ? link("/admin/dashboard", "🛡️ Admin", "admin") : ""}
+    ${isAdminUser ? `<div class="side-sep"></div>${link("/admin/sources", "🕵️ Player Source", "sources")}${link("/admin/servers", "🤖 Bot Servers", "servers")}${link("/admin/payments", "💸 Payments", "payments")}${link("/admin/dashboard", "🛡️ Admin", "admin")}` : ""}
+    <div class="side-sep"></div>
     <a href="${DISCORD_INVITE}" target="_blank" rel="noopener">Discord</a>
   </nav>
-  <div class="nav-right">${right}</div>
-</div></header>
-${workspace ? `<div class="workspace-shell">${workspaceSidebar(active)}<div class="workspace-main">${body}</div></div>${workspaceDock(active)}` : body}
+  <div class="side-user">${right}</div>
+</aside>`}
+<div class="shell-main">
+${noSide ? "" : `<div class="topbar"><a href="/"><img src="/labmour-logo.png" alt="VALUTMOR"></a><button class="burger" onclick="toggleNav()" aria-label="Menu">☰</button></div>`}
+${workspace ? `<div class="workspace-shell"><div class="workspace-main">${body}</div></div>` : body}
 ${bare ? "" : `<footer class="foot"><div class="wrap foot-in">
   <span>VALUTMOR — Lua whitelisting</span>
   <nav><a href="/updates">VALUTMOR Updates</a><a href="/redeem">Redeem</a><a href="${BOT_INVITE}" target="_blank" rel="noopener">Invite bot</a><a href="${DISCORD_INVITE}" target="_blank" rel="noopener">Support</a></nav>
 </div></footer>`}
+</div>
+</div>
 <script>${SHARED_JS}${script || ""}</script>
 </body>
 </html>`;
