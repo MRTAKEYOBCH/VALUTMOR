@@ -1400,8 +1400,7 @@ function attachClientHandlers(client, botConfig) {
 
     // Custom "Watching" status per bot; other bots are left as-is.
     const PRESENCE_BY_BOT = {
-      "1": "https://luarmor.net",
-      "2": "luamour.net",
+      "2": "https://luarmor.net",
     };
     if (PRESENCE_BY_BOT[botConfig.id]) {
       try {
