@@ -207,7 +207,7 @@ function getDiscordRedirectUri(req) {
 const API_SECRET = process.env.API_SECRET;
 
 if (!API_SECRET) {
-  console.error("❌ FATAL: env var API_SECRET is not set!");
+  console.error("FATAL: env var API_SECRET is not set!");
   process.exit(1);
 }
 
@@ -216,7 +216,7 @@ if (!API_SECRET) {
 // cache so the rest of the existing server can continue using synchronous helpers.
 const DATABASE_URL = process.env.DATABASE_URL;
 if (!DATABASE_URL) {
-  console.error("❌ FATAL: env var DATABASE_URL is not set!");
+  console.error("FATAL: env var DATABASE_URL is not set!");
   process.exit(1);
 }
 
@@ -361,7 +361,7 @@ app.use(async (req, res, next) => {
   const userId = req.session?.user?.id;
   if (!userId) return next();
   try { await refreshSharedPlanCache(userId); }
-  catch (err) { console.warn("⚠️ Could not refresh shared plan cache:", err.message); }
+  catch (err) { console.warn("Could not refresh shared plan cache:", err.message); }
   next();
 });
 
@@ -670,7 +670,7 @@ async function initPostgres() {
         try {
           if (fs.existsSync(file)) value = JSON.parse(fs.readFileSync(file, "utf8"));
         } catch (e) {
-          console.warn(`⚠️ Could not migrate ${file}:`, e.message);
+          console.warn(`⚠ Could not migrate ${file}:`, e.message);
         }
         memoryStore[key] = value;
         await client.query(
@@ -705,11 +705,11 @@ async function initPostgres() {
     }
 
     if (scriptsChanged) {
-      console.log("✅ Existing script source files migrated to PostgreSQL.");
+      console.log("Existing script source files migrated to PostgreSQL.");
     }
 
     databaseReady = true;
-    console.log("✅ PostgreSQL connected and data store initialized.");
+    console.log("PostgreSQL connected and data store initialized.");
   } finally {
     client.release();
   }
@@ -2125,14 +2125,13 @@ function isAdmin(req, res, next) {
 }
 function requireInternalSecret(req, res, next) {
   if (!checkApiSecret(req)) {
-    console.warn(`⚠️  Internal API rejected: bad/missing x-api-secret on ${req.method} ${req.originalUrl} from ${req.ip}`);
+    console.warn(`⚠  Internal API rejected: bad/missing x-api-secret on ${req.method} ${req.originalUrl} from ${req.ip}`);
     return res.status(403).json({ error: "Forbidden" });
   }
   next();
 }
 
 // ==================== UI KIT ====================
-const SPLASH_HTML = `<div id="welcome" role="dialog" aria-label="Welcome to VALUTMOR"><div class="w-small">WELCOME TO</div><div class="w-title" aria-hidden="true">${"VALUTMOR".split("").map((c, i) => `<span style="animation-delay:${(0.35 + i * 0.07).toFixed(2)}s">${c}</span>`).join("")}</div><div class="w-bar"><i></i></div><div class="w-hint">tap anywhere to enter</div></div><script>(function(){var el=document.getElementById('welcome');if(!el)return;var done=false;function close(){if(done)return;done=true;el.classList.add('out');try{sessionStorage.setItem('labmour-welcomed','1');}catch(e){}setTimeout(function(){el.remove();document.documentElement.classList.remove('has-splash');},750);}el.addEventListener('click',close);setTimeout(close,3000);})();</script>`;
 
 const FONTS = `<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin><link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&family=JetBrains+Mono:wght@400;500;600;700&family=Sora:wght@400;500;600;700;800&display=swap" rel="stylesheet">`;
 
@@ -2654,9 +2653,6 @@ input:focus,textarea:focus,select:focus{border-color:var(--gold);box-shadow:0 0 
 @keyframes aeShine{to{background-position:200% 0}}
 @keyframes aeFloat{0%,100%{transform:perspective(1400px) rotateY(-9deg) rotateX(4deg) translateY(0)}50%{transform:perspective(1400px) rotateY(-9deg) rotateX(4deg) translateY(-12px)}}
 @keyframes aeMarq{to{transform:translateX(-50%)}}
-@keyframes wRise{to{opacity:1;transform:none}}
-@keyframes wFade{to{opacity:1}}
-@keyframes wBar{to{transform:translateX(0)}}
 
 html:not([data-theme]){
   --bg:#000000;--bg2:#050505;--panel:#0c0c0c;--panel2:#161616;
@@ -2726,21 +2722,6 @@ body::after{content:"";position:fixed;inset:0;z-index:-1;pointer-events:none;opa
 .btn-gold:hover::after{transform:translateX(120%)}
 input:focus,textarea:focus,select:focus{border-color:var(--cyan);box-shadow:0 0 0 4px rgba(94,242,255,.14),0 0 28px rgba(138,123,255,.18)}
 
-/* welcome splash */
-#welcome{display:none;position:fixed;inset:0;z-index:9999;flex-direction:column;align-items:center;justify-content:center;gap:20px;background:#05050b;cursor:pointer;overflow:hidden;transition:opacity .7s ease,transform .7s ease}
-html.has-splash:not([data-theme="classic"]) #welcome{display:flex}
-#welcome.out{opacity:0;transform:scale(1.05);pointer-events:none}
-#welcome::before{content:"";position:absolute;inset:-20%;background:radial-gradient(40% 40% at 30% 30%,rgba(94,242,255,.4),transparent 70%),radial-gradient(40% 40% at 70% 65%,rgba(255,107,214,.35),transparent 70%),radial-gradient(35% 35% at 55% 20%,rgba(138,123,255,.35),transparent 70%);filter:blur(34px);animation:aeDrift 8s ease-in-out infinite alternate}
-.w-small{position:relative;font:700 13px var(--mono);letter-spacing:.55em;color:#c4c6e6;opacity:0;animation:wFade .8s .15s forwards}
-.w-title{position:relative;display:flex;font:800 clamp(46px,14vw,160px)/1 'Sora',sans-serif;letter-spacing:-.04em}
-.w-title span{display:inline-block;opacity:0;transform:translateY(60%) rotateX(-70deg);background:linear-gradient(110deg,#5ef2ff,#8a7bff 40%,#ff6bd6 75%,#ffc46b);-webkit-background-clip:text;background-clip:text;color:transparent;animation:wRise .9s cubic-bezier(.2,.9,.2,1) forwards}
-.w-bar{position:relative;width:min(280px,60vw);height:3px;border-radius:3px;background:rgba(255,255,255,.1);overflow:hidden}
-.w-bar i{display:block;height:100%;width:100%;background:linear-gradient(110deg,#5ef2ff,#ff6bd6,#ffc46b);transform:translateX(-100%);animation:wBar 2.7s .2s cubic-bezier(.4,0,.2,1) forwards}
-.w-hint{position:relative;font:600 11px var(--mono);letter-spacing:.3em;text-transform:uppercase;color:#7c7ea6;opacity:0;animation:wFade .8s 1.2s forwards}
-@media(prefers-reduced-motion:reduce){
-  body::before,.hero h1 em,.term,.card,.plan.prem,.marquee-track{animation:none}
-  html.has-splash #welcome{display:none!important}
-}
 
 /* ===== GOLD SIDEBAR LAYOUT (final layer) ===== */
 :root{
@@ -2801,6 +2782,69 @@ input:focus,textarea:focus{box-shadow:0 0 0 3px rgba(245,184,61,.16)!important}
   .topbar .burger{display:block;margin-left:auto;background:none;border:1px solid var(--line2);color:var(--gold);width:40px;height:40px;border-radius:11px;font-size:18px;cursor:pointer}
   .hero-stats{grid-template-columns:repeat(2,minmax(0,1fr))}
 }
+
+/* ===== VALUTMOR CLEAN UI (final layer) ===== */
+:root,html:not([data-theme]){
+  --bg:#0a0b0d;--bg2:#0e0f12;--panel:#121316;--panel2:#17181c;
+  --line:rgba(228,231,238,.1);--line2:rgba(228,231,238,.2);
+  --gold:#f5b83d;--amber:#e8b64c;--ink:#f3f4f6;--mute:#a3a7ae;--mute2:#75797f;
+  --grad-gold:linear-gradient(135deg,#ffd98a 0%,#f5b83d 55%,#dd9a1f 100%);
+  --radius:12px;--radius-lg:14px;
+}
+body{background:var(--bg);background-image:radial-gradient(1100px 480px at 80% -8%,rgba(245,184,61,.07),transparent 60%),linear-gradient(rgba(228,231,238,.022) 1px,transparent 1px),linear-gradient(90deg,rgba(228,231,238,.022) 1px,transparent 1px);background-size:auto,52px 52px,52px 52px}
+body::after{display:none}
+.card,.plan.prem,.workspace-panel:hover,.card:hover,.plan:hover,.stat:hover,.sc:hover,.box:hover,.form:hover,.steps>div:hover,.rows>div:hover{animation:none!important}
+.workspace-panel,.card,.plan,.stat,.sc,.box,.form,.steps>div,.rows>div{border:1px solid var(--line)!important;border-radius:var(--radius-lg)!important;background:linear-gradient(180deg,rgba(255,255,255,.028),rgba(255,255,255,0)),var(--panel)!important;box-shadow:0 12px 34px rgba(0,0,0,.28)!important}
+.workspace-panel:hover,.card:hover,.plan:hover,.stat:hover,.sc:hover,.box:hover,.form:hover,.steps>div:hover,.rows>div:hover{border-color:var(--line2)!important;transform:none}
+.btn-gold::after{display:none}
+.btn{border-radius:10px!important}
+.btn-gold{background:var(--grad-gold)!important;color:#1a1100!important;box-shadow:0 6px 20px rgba(245,184,61,.22)!important}
+.btn-ghost{background:rgba(255,255,255,.035)!important;border:1px solid var(--line2)!important}
+.btn-ghost:hover{border-color:rgba(245,184,61,.5)!important}
+.nav{border-radius:0!important;border:0!important;border-bottom:1px solid var(--line)!important;background:rgba(10,11,13,.85)!important;box-shadow:none!important}
+.nav-in{height:64px}
+.brand-logo{height:44px}
+.side{width:264px;padding:18px 12px;background:#0d0e11!important;border-right:1px solid var(--line)!important}
+.side-brand{padding:6px 8px 16px;margin-bottom:10px}
+.side-brand img{height:46px}
+.side-nav a{gap:11px;padding:10px 12px;border-radius:9px;font-size:13.5px;font-weight:600;color:var(--mute);transition:background .15s,color .15s}
+.side-nav a svg{width:17px;height:17px;flex:none;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+.side-nav a span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.side-nav a:hover{color:var(--ink);background:rgba(255,255,255,.05)}
+.side-nav a.on{color:var(--ink);background:rgba(245,184,61,.1);box-shadow:inset 2px 0 var(--gold)}
+.side-nav a.on::after{display:none}
+.side-sep{margin:10px 8px}
+.side-user{padding:12px;background:rgba(255,255,255,.03);border-color:var(--line)!important;border-radius:12px}
+.burger-lines{display:block;width:16px;height:2px;border-radius:2px;background:currentColor;position:relative}
+.burger-lines::before,.burger-lines::after{content:"";position:absolute;left:0;width:16px;height:2px;border-radius:2px;background:currentColor}
+.burger-lines::before{top:-5px}
+.burger-lines::after{top:5px}
+.hero{grid-template-columns:minmax(0,1.02fr) minmax(0,.98fr)!important;text-align:left;justify-items:start;gap:56px!important;padding:88px 0 72px!important}
+.hero:before{display:none!important}
+.hero h1{font-size:clamp(40px,4.8vw,68px)!important;letter-spacing:-2px!important}
+.hero-cta{justify-content:flex-start!important}
+.hero-stats{display:flex!important;flex-wrap:wrap;margin-top:36px;padding:0;border:0}
+.hero-stats>div{padding:14px 18px;border:1px solid var(--line);border-radius:12px;background:rgba(255,255,255,.025);min-width:0;margin:0 10px 10px 0}
+.hero-stats b{font-size:24px}
+.hero .term{margin-top:0;text-align:left;transform:none!important;animation:none!important;border-radius:14px!important}
+.marquee{display:none!important}
+.section{padding:72px 0}
+.page-head{padding-top:44px}
+.page-head h1{font-size:clamp(32px,4vw,48px)!important}
+.stat{padding:16px 18px}
+.stat b{font-size:22px}
+.workspace-shell{display:block!important;padding-left:0!important}
+.workspace-sidebar,.workspace-dock{display:none!important}
+.workspace-main{width:min(1180px,calc(100% - 40px));margin:0 auto}
+.alert{border-radius:12px}
+input,textarea,select{background:#0c0d10!important;border-color:var(--line2)!important;border-radius:10px!important}
+.sc{min-height:84px}
+.foot{border-top:1px solid var(--line)!important}
+@media(max-width:900px){
+  .side{width:280px}
+  .hero{grid-template-columns:1fr!important;gap:40px!important;padding:64px 0 56px!important}
+  .nav-in{height:60px}
+}
 `;
 
 const SHARED_JS = `
@@ -2815,13 +2859,12 @@ function toggleNav(){$('navLinks').classList.toggle('open');}
     try{
       var a=JSON.parse(sessionStorage.getItem('labmour-ui-errors')||'[]');
       if(!a.length||location.pathname==='/diagnostics')return;
-      var p=document.createElement('a');p.href='/diagnostics';p.textContent='⚠ '+a.length+' page issue'+(a.length>1?'s':'')+' - tap to see what is wrong';
+      var p=document.createElement('a');p.href='/diagnostics';p.textContent=a.length+' page issue'+(a.length>1?'s':'')+' - tap to see what is wrong';
       p.style.cssText='position:fixed;left:50%;bottom:16px;transform:translateX(-50%);z-index:9000;padding:9px 16px;border-radius:999px;background:#2a1216;color:#ff9aa5;border:1px solid #ff5d6e;font:600 12px sans-serif;text-decoration:none;box-shadow:0 10px 30px rgba(0,0,0,.4)';
       document.body.appendChild(p);
     }catch(e){}
   });
 })();
-document.addEventListener('pointermove',function(e){var c=e.target.closest&&e.target.closest('.workspace-panel,.card,.plan,.stat,.sc,.box,.form,.steps>div,.rows>div');if(!c)return;var r=c.getBoundingClientRect();c.style.setProperty('--mx',(e.clientX-r.left)+'px');c.style.setProperty('--my',(e.clientY-r.top)+'px');});
 
 async function copyText(txt){try{await navigator.clipboard.writeText(txt);toast('Copied to clipboard','ok');}catch(e){toast('Copy failed','err');}}
 `;
@@ -2847,9 +2890,23 @@ function page({ req, title, active, body, script, bare, workspace = false }) {
   const prem = user ? isPremium(user.id) : false;
   const isAdminUser = user && isAdminId(user.id);
   const noSide = !!bare && active === ""; // login + workspace chooser stay full-screen
-  const link = (href, label, key) => `<a href="${href}"${active === key ? ' class="on"' : ""}>${label}</a>`;
+  const SIDE_ICONS = {
+    "/": '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m3 10 9-7 9 7"/><path d="M5 9v11h14V9M9 20v-7h6v7"/></svg>',
+    "/dashboard": '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="7" height="9" rx="1.5"/><rect x="14" y="3" width="7" height="5" rx="1.5"/><rect x="14" y="12" width="7" height="9" rx="1.5"/><rect x="3" y="16" width="7" height="5" rx="1.5"/></svg>',
+    "/profile": '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M4 21c.8-4.1 3.5-6 8-6s7.2 1.9 8 6"/></svg>',
+    "/obf": '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 4 4 8l4 4M16 4l4 4-4 4M14 3l-4 18"/></svg>',
+    "/free": '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 12v8H4v-8M2 7h20v5H2zM12 22V7M12 7c-1-3-3-4-4.5-3S6 7 12 7Zm0 0c1-3 3-4 4.5-3S18 7 12 7Z"/></svg>',
+    "/updates": '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12m0 0 4-4m-4 4-4-4"/><path d="M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2"/></svg>',
+    "/redeem": '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 12v8H4v-8M2 7h20v5H2zM12 22V7M12 7c-1-3-3-4-4.5-3S6 7 12 7Zm0 0c1-3 3-4 4.5-3S18 7 12 7Z"/></svg>',
+    [DISCORD_INVITE]: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5c2.7-1.2 5.3-1.2 8 0M7 17.5c1.5 1 3.2 1.5 5 1.5s3.5-.5 5-1.5M9 12h.01M15 12h.01"/></svg>',
+    "/admin/sources": '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m21 21-4.3-4.3"/></svg>',
+    "/admin/servers": '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="7" rx="2"/><rect x="3" y="13" width="18" height="7" rx="2"/><path d="M7 7.5h.01M7 16.5h.01"/></svg>',
+    "/admin/payments": '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="2" y="5" width="20" height="14" rx="2"/><path d="M2 10h20"/></svg>',
+    "/admin/dashboard": '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3 4 6v5c0 5 3.4 8.6 8 10 4.6-1.4 8-5 8-10V6l-8-3Z"/></svg>',
+  };
+  const link = (href, label, key) => `<a href="${href}"${active === key ? ' class="on"' : ""}>${SIDE_ICONS[href] || ""}<span>${label}</span></a>`;
   const right = user
-    ? `<span class="badge ${prem ? "prem" : "free"}">${prem ? "👑 Premium" : "Free"}</span>
+    ? `<span class="badge ${prem ? "prem" : "free"}">${prem ? "Premium" : "Free"}</span>
        <img class="avatar" src="${escapeHtml(user.avatar)}" alt="">
        <span class="uname" style="font-size:13px;font-weight:600">${escapeHtml(user.username)}</span>
        <a class="btn btn-ghost btn-sm" href="/logout">Logout</a>`
@@ -2863,10 +2920,9 @@ function page({ req, title, active, body, script, bare, workspace = false }) {
 <meta name="theme-color" content="#0a0908">
 ${FAVICON}
 ${FONTS}
-${active === "home" ? '<script>try{if(document.documentElement.getAttribute("data-theme")!=="classic"&&!sessionStorage.getItem("labmour-welcomed"))document.documentElement.classList.add("has-splash");}catch(e){}</script>' : ""}
 <style>${CSS}</style>
 </head>
-<body${workspace ? ' class="workspace-page"' : ""}>${active === "home" ? SPLASH_HTML : ""}
+<body${workspace ? ' class="workspace-page"' : ""}>
 <div class="shell${noSide ? " no-side" : ""}">
 ${noSide ? "" : `<aside class="side" id="navLinks">
   <a class="side-brand" href="/" aria-label="VALUTMOR home"><img src="/valutmor-logo.png" alt="VALUTMOR Lua Whitelisting"></a>
@@ -2877,14 +2933,14 @@ ${noSide ? "" : `<aside class="side" id="navLinks">
     ${link("/obf", "Protection lab", "obf")}
     ${user ? link("/free", "Free", "free") : ""}
     ${link("/updates", "VALUTMOR Updates", "updates")}
-    ${isAdminUser ? `<div class="side-sep"></div>${link("/admin/sources", "🕵️ Player Source", "sources")}${link("/admin/servers", "🤖 Bot Servers", "servers")}${link("/admin/payments", "💸 Payments", "payments")}${link("/admin/dashboard", "🛡️ Admin", "admin")}` : ""}
+    ${isAdminUser ? `<div class="side-sep"></div>${link("/admin/sources", "Player Source", "sources")}${link("/admin/servers", "Bot Servers", "servers")}${link("/admin/payments", "Payments", "payments")}${link("/admin/dashboard", "Admin", "admin")}` : ""}
     <div class="side-sep"></div>
     <a href="${DISCORD_INVITE}" target="_blank" rel="noopener">Discord</a>
   </nav>
   <div class="side-user">${right}</div>
 </aside>`}
 <div class="shell-main">
-${noSide ? "" : `<div class="topbar"><a href="/"><img src="/valutmor-logo.png" alt="VALUTMOR"></a><button class="burger" onclick="toggleNav()" aria-label="Menu">☰</button></div>`}
+${noSide ? "" : `<div class="topbar"><a href="/"><img src="/valutmor-logo.png" alt="VALUTMOR"></a><button class="burger" onclick="toggleNav()" aria-label="Menu"><span class="burger-lines" aria-hidden="true"></span></button></div>`}
 ${workspace ? `<div class="workspace-shell"><div class="workspace-main">${body}</div></div>` : body}
 ${bare ? "" : `<footer class="foot"><div class="wrap foot-in">
   <span>VALUTMOR — Lua whitelisting</span>
@@ -3332,7 +3388,7 @@ app.put("/api/scripts/:id", requireAuth, async (req, res) => {
     return res.status(503).json({ error: "Script metadata could not be durably saved. Please retry." });
   }
 
-  console.log(`✏️  Script updated: "${script.name}" (${script.id}) by ${script.ownerId}`);
+  console.log(`Script updated: "${script.name}" (${script.id}) by ${script.ownerId}`);
 
   res.json({
     success: true,
@@ -3555,7 +3611,7 @@ async function notifyPremiumKeyDropClaim(keyEntry, user) {
     process.env.BOT_TOKEN_4,
   ].filter(Boolean))];
   if (tokens.length === 0) {
-    console.warn("⚠️ Premium keydrop was redeemed, but no Discord bot token is configured on the website service.");
+    console.warn("Premium keydrop was redeemed, but no Discord bot token is configured on the website service.");
     return;
   }
 
@@ -3572,7 +3628,7 @@ async function notifyPremiumKeyDropClaim(keyEntry, user) {
       });
       return;
     } catch (err) {
-      console.warn(`⚠️ Could not post ${planLabel} keydrop claim notice with one configured bot:`, err.response?.status || err.code || err.message);
+      console.warn(`⚠ Could not post ${planLabel} keydrop claim notice with one configured bot:`, err.response?.status || err.code || err.message);
     }
   }
 }
@@ -3790,7 +3846,7 @@ app.post("/api/premium/redeem", requireAuth, requireCsrf, async (req, res) => {
 
   if (entry.keyDrop) {
     void notifyPremiumKeyDropClaim(entry, user).catch((err) => {
-      console.warn("⚠️ Premium keydrop claim notice failed:", err?.message || err);
+      console.warn("Premium keydrop claim notice failed:", err?.message || err);
     });
   }
 
@@ -4060,10 +4116,10 @@ async function triggerWebhookAsync({ scriptId, key, hwid, userId, username }) {
         title: "👑 Script Executed",
         color: 0xFFD700,
         fields: [
-          { name: "📜 Script", value: scriptName, inline: false },
-          { name: "👤 Discord User", value: userField, inline: true },
-          { name: "🔑 Key", value: key ? `\`${key}\`` : "Free Mode", inline: true },
-          { name: "🖥️ HWID", value: hwid || "Not provided", inline: false },
+          { name: "Script", value: scriptName, inline: false },
+          { name: "Discord User", value: userField, inline: true },
+          { name: "Key", value: key ? `\`${key}\`` : "Free Mode", inline: true },
+          { name: "HWID", value: hwid || "Not provided", inline: false },
         ],
         timestamp: new Date().toISOString(),
         footer: { text: "Kingmor 👑" },
@@ -4491,7 +4547,7 @@ app.post("/api/internal/store/:name", requireInternalSecret, async (req, res) =>
     console.error(`❌ Shared store persistence failed for ${name}:`, e.message);
     return res.status(503).json({ error: `Could not persist ${name}. Please retry.` });
   }
-  console.log(`📦 Store synced from bot: ${name}`);
+  console.log(`Store synced from bot: ${name}`);
   res.json({ success: true, name });
 });
 
@@ -4615,7 +4671,7 @@ app.post("/api/admin/guilds/update", requireInternalSecret, async (req, res) => 
   }
   await writeJSON(GUILDS_FILE, Array.from(merged.values()));
 
-  console.log(`📊 Bot ${id} guilds updated: ${guilds.length}`);
+  console.log(`Bot ${id} guilds updated: ${guilds.length}`);
   res.json({ success: true, botId: id, guildCount: guilds.length });
 });
 
@@ -4739,7 +4795,6 @@ app.get("/", (req, res) => {
     </div>
   </section>
 
-  <div class="marquee" aria-hidden="true"><div class="marquee-track"><span>Key + HWID lock</span><span>Discord control panel</span><span>Execution webhooks</span><span>Blacklists</span><span>Free mode</span><span>Self-service HWID reset</span><span>Lua obfuscator</span><span>Key + HWID lock</span><span>Discord control panel</span><span>Execution webhooks</span><span>Blacklists</span><span>Free mode</span><span>Self-service HWID reset</span><span>Lua obfuscator</span></div></div>
 
   <section class="section" id="features">
     <div class="split">
@@ -4917,7 +4972,7 @@ app.get("/profile", requireAuth, async (req, res) => {
     );
     shareRows = shares.rows.map((row) => ({ ...row, blocked_attempts: parseShareAttempts(row.blocked_attempts) }));
   } catch (err) {
-    console.warn("⚠️ Profile share notices could not be loaded:", err.message);
+    console.warn("Profile share notices could not be loaded:", err.message);
   }
   const sharesByHash = new Map(shareRows.map((row) => [String(row.key_hash), row]));
   const roleTags = [
@@ -5048,12 +5103,18 @@ app.get("/obf", requireAuth, (req, res) => {
   const used = getObfUsed(userId);
   const left = ultra ? 999999 : Math.max(0, limit - used);
   const limitLabel = ultra ? "∞" : String(limit);
+  const luraphReady = Boolean(process.env.LURAPH_API_KEY);
   const leftLabel = ultra ? "∞" : String(left);
 
-  const obfEngineOptions = Object.values(OBF_MODES).filter((engine) => engine.id !== "luraph" || premium).map((engine) => {
+  const obfEngineOptions = Object.values(OBF_MODES).map((engine) => {
     const selected = engine.id === "lubmour" ? " selected" : "";
-    const label = engine.id === "lubmour" ? `${engine.name} (default)` : engine.name;
-    return `<option value="${escapeHtml(engine.id)}"${selected}>${escapeHtml(label)}</option>`;
+    let label = engine.id === "lubmour" ? `${engine.name} (default)` : engine.name;
+    let disabled = "";
+    if (engine.id === "luraph") {
+      if (!premium) { label += " \u00b7 Premium only"; disabled = " disabled"; }
+      else if (!luraphReady) { label += " \u00b7 unavailable"; disabled = " disabled"; }
+    }
+    return `<option value="${escapeHtml(engine.id)}"${selected}${disabled}>${escapeHtml(label)}</option>`;
   }).join("");
   const obfModeDescriptions = JSON.stringify(Object.fromEntries(
     Object.values(OBF_MODES).map((engine) => [engine.id, engine.desc])
@@ -5095,6 +5156,7 @@ app.get("/obf", requireAuth, (req, res) => {
       ${obfEngineOptions}
     </select>
     <p id="obfModeDesc" style="color:var(--mute);font-size:13px;margin:0 0 14px">${escapeHtml(OBF_MODES.lubmour.desc)}</p>
+    ${premium && !luraphReady ? `<p style="color:var(--amber);font-size:12.5px;margin:-6px 0 14px">Luraph cloud needs the LURAPH_API_KEY environment variable on this server (your key lives at lura.ph/dashboard/account). Add it in your host, and this mode lights up.</p>` : ""}
     <p style="color:var(--mute2);font-size:12px;margin:-8px 0 16px">LUBMOUR OBF layers randomized loaders; extra passes trade larger output and slower startup for more analysis work. It is not full bytecode virtualization, encryption, or a guarantee against source recovery. Test in the target runtime, which must allow loadstring or load.</p>
     <div style="display:flex;gap:18px;flex-wrap:wrap;align-items:center;margin:2px 0 12px">
       <label style="display:flex;gap:8px;align-items:center;font-size:13px"><input id="runtimeIntegrity" type="checkbox" checked style="width:17px;height:17px;accent-color:var(--gold)"> Runtime integrity</label>
@@ -5234,7 +5296,7 @@ app.post("/api/obf", requireAuth, async (req, res) => {
     }
     if (!process.env.LURAPH_API_KEY) {
       console.error("luraph obf skipped: LURAPH_API_KEY not set");
-      return res.status(503).json({ error: "Luraph is temporarily unavailable. Pick another engine mode for now." });
+      return res.status(503).json({ error: "Luraph is not configured on this server yet. Set the LURAPH_API_KEY environment variable (key lives at lura.ph/dashboard/account), or pick another engine mode." });
     }
     try {
       out = await luraphObfuscate(source, req.body && req.body.name ? req.body.name : "script.lua");
@@ -5310,7 +5372,7 @@ app.get("/dashboard", requireAuth, (req, res) => {
     return `
 <div class="sc">
   <div class="sc-info">
-    <div class="sc-ic">👑</div>
+    <div class="sc-ic">${escapeHtml(((s.name||"S").trim().charAt(0).toUpperCase())||"S")}</div>
     <div>
       <div class="sc-name">${escapeHtml(s.name)}</div>
       <div class="sc-st ${s.enabled ? "on" : "off"}">${s.enabled ? "● Enabled" : "● Disabled"}</div>
@@ -5608,10 +5670,10 @@ app.get("/admin/sources", isAdmin, (req, res) => {
                 ${escapeHtml(s.name)}
               </div>
               <div class="src-meta">
-                <span title="Script ID">🆔 ${escapeHtml(s.id)}</span>
+                <span title="Script ID">ID ${escapeHtml(s.id)}</span>
                 <span>📦 ${sizeStr}</span>
                 <span>🔑 ${usedKeys}/${scriptKeys.length} keys used</span>
-                <span>📅 ${escapeHtml(upd)}</span>
+                <span>${escapeHtml(upd)}</span>
               </div>
             </div>
             <div class="src-act">
@@ -5645,7 +5707,7 @@ app.get("/admin/sources", isAdmin, (req, res) => {
   const body = `
 <main class="wrap" style="padding-bottom:60px">
   <div class="page-head">
-    <h1>🕵️ Player Source</h1>
+    <h1>🕵 Player Source</h1>
     <p>View and download original Lua sources uploaded by every user. Admin only.</p>
   </div>
 
@@ -6036,7 +6098,7 @@ app.post("/api/pay/orders/:id/confirm", requireAuth, requireCsrf, (req, res) => 
     void axios.post(PAY_WEBHOOK_URL, {
       content: `💸 New payment to review: **${order.username}** · ${PAY_PLANS[order.plan].label} · ${fmtIDR(order.amount)} (${order.wallet}). Review: ${PUBLIC_ORIGIN}/admin/payments`,
       allowed_mentions: { parse: [] },
-    }, { timeout: 8000 }).catch((err) => console.warn("⚠️ Payment webhook failed:", err.message));
+    }, { timeout: 8000 }).catch((err) => console.warn("Payment webhook failed:", err.message));
   }
   return res.json({ success: true });
 });
@@ -6400,7 +6462,7 @@ app.post("/api/free/create", requireAuth, async (req, res) => {
     return res.status(503).json({ error: "The script could not be durably saved. Please retry." });
   }
 
-  console.log(`🎁 Free script created: "${script.name}" (${script.id}) by ${script.ownerId}, free until ${freeUntil}`);
+  console.log(`Free script created: "${script.name}" (${script.id}) by ${script.ownerId}, free until ${freeUntil}`);
 
   const base = getBaseUrl(req);
   res.json({
@@ -6669,10 +6731,10 @@ app.get("/admin/dashboard", isAdmin, (req, res) => {
     <div class="kv">${rows.map(([k, v]) => `<div><span>${k}</span><b>${v}</b></div>`).join("")}</div>
     <div class="stack">
       <a class="btn btn-gold btn-block" href="/admin/premium-keys">🔑 Premium Keys</a>
-      <a class="btn btn-ghost btn-block" href="/admin/sources">🕵️ Player Source</a>
+      <a class="btn btn-ghost btn-block" href="/admin/sources">🕵 Player Source</a>
       <a class="btn btn-ghost btn-block" href="/admin/servers">🤖 Bot Servers</a>
       <a class="btn btn-ghost btn-block" href="/admin/payments">💸 Payments</a>
-      <a class="btn btn-ghost btn-block" href="/diagnostics">🩺 Diagnostics</a>
+      <a class="btn btn-ghost btn-block" href="/diagnostics">Diagnostics</a>
       <a class="btn btn-ghost btn-block" href="/dashboard">Back to dashboard</a>
     </div>
   </div></main>`;
