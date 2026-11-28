@@ -1791,7 +1791,7 @@ if type(uk) ~= "string" or #uk < 4 then
   end)
 end
 if type(uk) ~= "string" or #uk < 4 then
-  if lp then lp:Kick("[VALUTMOUR] Set script_key before running the loader") end
+  if lp then lp:Kick("VALUTMOR NOT KINGMOUR | Set script_key before running the loader") end
   return
 end
 uk = string.lower((tostring(uk):gsub("^%s+", ""):gsub("%s+$", "")))`
@@ -1806,14 +1806,14 @@ dbg("key resolved (" .. tostring(#tostring(uk)) .. " chars)")`;
     return httpget(${JSON.stringify(base + "/api/hwid/check?scriptId=" + scriptId + "&key=")} .. uk .. ${JSON.stringify("&hwid=")} .. hwid)
   end)
   if not ok or type(body) ~= "string" or body == "" then
-    if lp then lp:Kick("[VALUTMOUR] HWID Check Failed") end
+    if lp then lp:Kick("VALUTMOR NOT KINGMOUR | HWID Check Failed") end
     return
   end
   local data = nil
   pcall(function() data = HttpService:JSONDecode(body) end)
   if type(data) ~= "table" or not data.valid then
     local reason = (type(data) == "table" and data.reason) or "Invalid Key"
-    if lp then lp:Kick("[VALUTMOUR] " .. tostring(reason)) end
+    if lp then lp:Kick("VALUTMOR NOT KINGMOUR | " .. tostring(reason)) end
     return
   end
 end`;
@@ -1877,7 +1877,7 @@ local function decrypt(enc)
 end
 local function run(src)
   local loader=loadstring or load
-  if type(loader)~="function" then if lp then lp:Kick("[VALUTMOUR] No loadstring") end return end
+  if type(loader)~="function" then if lp then lp:Kick("VALUTMOR NOT KINGMOUR | No loadstring") end return end
   -- Best-effort anti-hook: real loadstring/load are C functions. A common
   -- generic script-dumper replaces them with a Lua wrapper that logs the
   -- source before calling through. If debug.getinfo is unavailable we skip
@@ -1886,12 +1886,12 @@ local function run(src)
   do
     local okDbg, info = pcall(function() return debug and debug.getinfo and debug.getinfo(loader) end)
     if okDbg and info and info.what ~= "C" then
-      if lp then lp:Kick("[VALUTMOUR] Runtime Integrity Check Failed") end
+      if lp then lp:Kick("VALUTMOR NOT KINGMOUR | Runtime Integrity Check Failed") end
       return
     end
   end
   local fn,err=loader(src)
-  if not fn then warn("[VALUTMOUR] compile:",err) if lp then lp:Kick("[VALUTMOUR] Script compile error") end return end
+  if not fn then warn("VALUTMOR NOT KINGMOUR | compile:",err) if lp then lp:Kick("VALUTMOR NOT KINGMOUR | Script compile error") end return end
   dbg("running script")
   local ok,re=pcall(fn)
   if not ok then warn("[VALUTMOUR] runtime:",re) else dbg("script finished") end
@@ -1970,7 +1970,7 @@ for i=1,parts do
   end
   if body==nil then
     warn("[VALUTMOUR] part fail",i,lastErr)
-    if lp then lp:Kick("[VALUTMOUR] Download failed part "..tostring(i)) end
+    if lp then lp:Kick("VALUTMOR NOT KINGMOUR | Download failed part "..tostring(i)) end
     return
   end
   if body=="" then
@@ -1978,7 +1978,7 @@ for i=1,parts do
   else
     local okd,dec=pcall(b64dec,body)
     if not okd or type(dec)~="string" or #dec==0 then
-      if lp then lp:Kick("[VALUTMOUR] Decode failed part "..tostring(i)) end
+      if lp then lp:Kick("VALUTMOR NOT KINGMOUR | Decode failed part "..tostring(i)) end
       return
     end
     pieces[i]=dec
@@ -2699,6 +2699,7 @@ async function copyText(txt){try{await navigator.clipboard.writeText(txt);toast(
 
 const WORKSPACE_NAV_ITEMS = [
   { href: "/dashboard", label: "Overview", key: "dashboard", icon: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m3 10 9-7 9 7"/><path d="M5 9v11h14V9M9 20v-7h6v7"/></svg>' },
+  { href: "/select-server", label: "Select Server", key: "select-server", icon: '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="6" rx="2"/><rect x="3" y="14" width="18" height="6" rx="2"/><path d="M7 7h.01M7 17h.01M11 7h6M11 17h6"/></svg>' },
   { href: "/obf", label: "Obfuscator", key: "obf", icon: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 4 4 8l4 4M16 4l4 4-4 4M14 3l-4 18"/></svg>' },
   { href: "/free", label: "Free", key: "free", icon: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 12v8H4v-8M2 7h20v5H2zM12 22V7M12 7c-1-3-3-4-4.5-3S6 7 12 7Zm0 0c1-3 3-4 4.5-3S18 7 12 7Z"/></svg>' },
   { href: "/profile", label: "Profile", key: "profile", icon: '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M4 21c.8-4.1 3.5-6 8-6s7.2 1.9 8 6"/></svg>' },
@@ -4015,7 +4016,7 @@ app.get("/api/loader/:id.lua", async (req, res) => {
     return `local Players = game:GetService("Players")
 local LocalPlayer = Players.LocalPlayer
 if LocalPlayer then
-    LocalPlayer:Kick("[VALUTMOUR] ${reason}")
+    LocalPlayer:Kick("VALUTMOR NOT KINGMOUR | ${reason}")
 end
 return`;
   }
@@ -4080,14 +4081,14 @@ local _km_ok, _km_body = pcall(function()
   return game:HttpGet(_km_checkUrl)
 end)
 if not _km_ok or not _km_body then
-  if _km_lp then _km_lp:Kick("[VALUTMOUR] HWID Check Failed") end
+  if _km_lp then _km_lp:Kick("VALUTMOR NOT KINGMOUR | HWID Check Failed") end
   return
 end
 local _km_data = nil
 pcall(function() _km_data = _km_HttpService:JSONDecode(_km_body) end)
 if not _km_data or not _km_data.valid then
   local reason = (type(_km_data) == "table" and _km_data.reason) or "Invalid Key"
-  if _km_lp then _km_lp:Kick("[VALUTMOUR] " .. tostring(reason)) end
+  if _km_lp then _km_lp:Kick("VALUTMOR NOT KINGMOUR | " .. tostring(reason)) end
   return
 end`}
 local _km_parts = ${parts}
@@ -4098,7 +4099,7 @@ for _km_i = 1, _km_parts do
     return game:HttpGet(_km_url)
   end)
   if not _km_ok2 or type(_km_chunk) ~= "string" or #_km_chunk == 0 then
-    if _km_lp then _km_lp:Kick("[VALUTMOUR] Failed to download script part " .. tostring(_km_i)) end
+    if _km_lp then _km_lp:Kick("VALUTMOR NOT KINGMOUR | Failed to download script part " .. tostring(_km_i)) end
     return
   end
   if string.sub(_km_chunk, 1, 10) == "-- Kingmor" and string.find(_km_chunk, "Kick", 1, true) then
@@ -4111,7 +4112,7 @@ end
 local _km_src = table.concat(_km_buf)
 local _km_fn, _km_err = loadstring(_km_src)
 if not _km_fn then
-  if _km_lp then _km_lp:Kick("[VALUTMOUR] Script compile error") end
+  if _km_lp then _km_lp:Kick("VALUTMOR NOT KINGMOUR | Script compile error") end
   warn("[VALUTMOUR] compile error:", _km_err)
   return
 end
@@ -4146,14 +4147,14 @@ local _km_ok, _km_body = pcall(function()
   return game:HttpGet("${base}/api/hwid/check?scriptId=${scriptId}&key=" .. _km_key .. "&hwid=" .. _km_hwid)
 end)
 if not _km_ok or not _km_body then
-  if _km_lp then _km_lp:Kick("[VALUTMOUR] HWID Check Failed") end
+  if _km_lp then _km_lp:Kick("VALUTMOR NOT KINGMOUR | HWID Check Failed") end
   return
 end
 local _km_data = nil
 pcall(function() _km_data = _km_HttpService:JSONDecode(_km_body) end)
 if not _km_data or not _km_data.valid then
   local reason = (type(_km_data) == "table" and _km_data.reason) or "Invalid Key"
-  if _km_lp then _km_lp:Kick("[VALUTMOUR] " .. tostring(reason)) end
+  if _km_lp then _km_lp:Kick("VALUTMOR NOT KINGMOUR | " .. tostring(reason)) end
   return
 end
 
@@ -5134,6 +5135,111 @@ app.post("/api/lua/copilot", requireAuth, async (req, res) => {
   if (source.length > MAX_SOURCE_CHARS) return res.status(413).json({ error: "Lua source exceeds the 25MB limit", requestId: req.requestId });
   const result = await askLuaCopilot(source, question);
   return res.json({ success: true, ...result, requestId: req.requestId });
+});
+
+// ==================== SELECT SERVER TAB ====================
+app.get("/select-server", requireAuth, (req, res) => {
+  const csrfToken = getCsrfToken(req);
+  const userId = String(req.session.user.id);
+  const scripts = readDB().filter((item) => String(item.ownerId) === userId);
+  const selectedBotId = String(req.session.selectedBot || "1");
+  const bot = getBotCatalog().find((item) => item.id === selectedBotId) || getBotCatalog()[0];
+  const cards = scripts.map((item) => {
+    const selectedCount = Array.isArray(item.panelGuildIds) ? item.panelGuildIds.length : 0;
+    return `<article class="workspace-panel select-server-card">
+      <div class="select-server-copy">
+        <div class="panel-kicker">SCRIPT</div>
+        <h2>${escapeHtml(item.name || "Unnamed script")}</h2>
+        <p class="panel-copy">${selectedCount} server${selectedCount === 1 ? "" : "s"} selected</p>
+      </div>
+      <button class="btn btn-gold btn-sm select-server-open" type="button" data-script-id="${escapeHtml(item.id)}" onclick="openScriptServers(this)">Select servers</button>
+    </article>`;
+  }).join("");
+
+  const body = `
+  <main class="wrap" style="padding-bottom:50px">
+    <header class="workspace-panel page-head">
+      <div class="panel-kicker">WORKSPACE / SERVER ACCESS</div>
+      <h1>Select Server</h1>
+      <p>Choose which Discord servers each script is available in. The selected bot only offers a script in the servers you assign here.</p>
+      <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-top:14px">
+        <span class="badge prem">Active bot: ${escapeHtml(bot.name)}</span>
+        <a class="btn btn-ghost btn-sm" href="/select-bot">Change bot</a>
+      </div>
+    </header>
+    <section style="display:grid;gap:12px;margin-top:18px">
+      ${cards || `<div class="workspace-panel"><p class="panel-copy">You have not uploaded any scripts yet. Upload a script from the Overview tab first.</p><a class="btn btn-gold btn-sm" href="/dashboard">Open Overview</a></div>`}
+    </section>
+  </main>
+  <div class="modal-bg" id="selectServerModal">
+    <div class="modal">
+      <h3 id="selectServerTitle">Select servers</h3>
+      <p class="panel-copy" style="margin:0 0 12px">Select the Discord servers where this script should be available to the bot.</p>
+      <div id="selectServerList" style="max-height:300px;overflow:auto;display:flex;flex-direction:column;gap:9px"></div>
+      <div class="modal-act">
+        <button class="btn btn-ghost" type="button" onclick="closeScriptServers()">Cancel</button>
+        <button class="btn btn-gold" id="selectServerSave" type="button" onclick="saveScriptServers()">Save selection</button>
+      </div>
+    </div>
+  </div>
+  <style>
+    .select-server-card{display:flex;align-items:center;justify-content:space-between;gap:16px}
+    .select-server-copy{min-width:0}
+    .select-server-copy h2{overflow-wrap:anywhere;margin:3px 0 5px}
+    @media(max-width:560px){.select-server-card{align-items:flex-start;flex-direction:column}.select-server-card .btn{width:100%}}
+  </style>`;
+
+  const script = `
+  var SELECT_SERVER_CSRF=${JSON.stringify(csrfToken)};
+  var activeScriptServerId=null;
+  function selectServerEsc(v){return String(v).replace(/[&<>"']/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c];});}
+  async function openScriptServers(button){
+    var id=button.getAttribute('data-script-id');
+    activeScriptServerId=id;
+    var modal=document.getElementById('selectServerModal');
+    var list=document.getElementById('selectServerList');
+    var save=document.getElementById('selectServerSave');
+    list.innerHTML='<span class="panel-copy">Loading your servers...</span>';
+    save.disabled=true;
+    modal.classList.add('show');
+    try{
+      var response=await fetch('/api/scripts/'+encodeURIComponent(id)+'/servers',{credentials:'same-origin'});
+      var data=await response.json().catch(function(){return {};});
+      if(!response.ok){toast(data.error||'Could not load servers','err');closeScriptServers();return;}
+      if(data.needsRelogin){list.innerHTML='<p class="panel-copy">Your Discord server list needs refreshing. <a href="/logout" style="color:var(--gold)">Log out</a>, then sign in again.</p>';return;}
+      if(!Array.isArray(data.servers)||!data.servers.length){list.innerHTML='<p class="panel-copy">No eligible servers found. The selected bot must be in the server, and your Discord account needs Manage Server or Administrator permission.</p>';return;}
+      list.innerHTML=data.servers.map(function(g){
+        return '<label style="display:flex;align-items:center;gap:10px;padding:9px 10px;border:1px solid var(--line);border-radius:10px;cursor:pointer"><input class="selectServerCheck" type="checkbox" value="'+selectServerEsc(g.id)+'"'+(g.selected?' checked':'')+' style="width:18px;height:18px;accent-color:var(--gold)"><span>'+selectServerEsc(g.name)+'</span></label>';
+      }).join('');
+      save.disabled=false;
+      document.getElementById('selectServerTitle').textContent='Servers for '+button.closest('.select-server-card').querySelector('h2').textContent;
+    }catch(error){toast('Could not load your servers','err');closeScriptServers();}
+  }
+  function closeScriptServers(){document.getElementById('selectServerModal').classList.remove('show');activeScriptServerId=null;}
+  async function saveScriptServers(){
+    if(!activeScriptServerId)return;
+    var save=document.getElementById('selectServerSave');
+    var ids=Array.from(document.querySelectorAll('.selectServerCheck:checked')).map(function(c){return c.value;});
+    save.disabled=true;save.textContent='Saving...';
+    try{
+      var response=await fetch('/api/scripts/'+encodeURIComponent(activeScriptServerId)+'/servers',{
+        method:'PUT',credentials:'same-origin',
+        headers:{'Content-Type':'application/json','X-CSRF-Token':SELECT_SERVER_CSRF},
+        body:JSON.stringify({guildIds:ids})
+      });
+      var data=await response.json().catch(function(){return {};});
+      if(!response.ok){toast(data.error||'Could not save server selection','err');return;}
+      var button=document.querySelector('.select-server-open[data-script-id="'+activeScriptServerId+'"]');
+      if(button){var copy=button.closest('.select-server-card').querySelector('.panel-copy');copy.textContent=ids.length+' server'+(ids.length===1?'':'s')+' selected';}
+      toast('Server selection saved','ok');closeScriptServers();
+    }catch(error){toast('Could not save server selection','err');}
+    finally{save.disabled=false;save.textContent='Save selection';}
+  }
+  document.getElementById('selectServerModal').addEventListener('click',function(e){if(e.target.id==='selectServerModal')closeScriptServers();});
+  `;
+
+  res.set("Cache-Control", "no-store, private");
+  res.send(page({ req, title: "VALUTMOR — Select Server", active: "select-server", body, script, workspace: true }));
 });
 
 app.get("/dashboard", requireAuth, (req, res) => {
