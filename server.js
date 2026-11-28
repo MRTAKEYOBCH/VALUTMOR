@@ -67,16 +67,16 @@ const BOT_INVITE_4 = process.env.BOT_INVITE_4 || botInviteUrl(BOT_4_CLIENT_ID);
 
 const BOT_1_NAME = process.env.BOT_1_NAME || "VALUTMOR";
 const BOT_1_TAG = process.env.BOT_1_TAG || "VALUTMOR#0001";
-const BOT_1_AVATAR = process.env.BOT_1_AVATAR || "/wing.jpeg";
+const BOT_1_AVATAR = process.env.BOT_1_AVATAR || "/valutmor-icon-192.png";
 const BOT_2_NAME = process.env.BOT_2_NAME || "VALUTMOR Bot 2";
 const BOT_2_TAG = process.env.BOT_2_TAG || "VALUTMOR#0002";
-const BOT_2_AVATAR = process.env.BOT_2_AVATAR || "/wing.jpeg";
+const BOT_2_AVATAR = process.env.BOT_2_AVATAR || "/valutmor-icon-192.png";
 const BOT_3_NAME = process.env.BOT_3_NAME || "VALUTMOR Bot 3";
 const BOT_3_TAG = process.env.BOT_3_TAG || "VALUTMOR#0003";
-const BOT_3_AVATAR = process.env.BOT_3_AVATAR || "/wing.jpeg";
+const BOT_3_AVATAR = process.env.BOT_3_AVATAR || "/valutmor-icon-192.png";
 const BOT_4_NAME = process.env.BOT_4_NAME || "VALUTMOR Bot 4";
 const BOT_4_TAG = process.env.BOT_4_TAG || "VALUTMOR#0004";
-const BOT_4_AVATAR = process.env.BOT_4_AVATAR || "/wing.jpeg";
+const BOT_4_AVATAR = process.env.BOT_4_AVATAR || "/valutmor-icon-192.png";
 
 const BOT_STATS_FILE = path.join(DATA_DIR, "bot_stats.json");
 
@@ -1243,6 +1243,11 @@ const OBF_MODES = {
     name: "Segment Shuffle",
     desc: "Independent per-chunk arithmetic mapping with randomized block order; portable Lua 5.1, larger wrapper.",
   },
+  luraph: {
+    id: "luraph",
+    name: "Luraph \u00b7 Premium",
+    desc: "Obfuscated on Luraph's cloud (virtualization, bytecode mutation, control-flow scrambling). Premium & Ultra plans only.",
+  },
 };
 
 /** Light: tiny bootstrap, highest run rate */
@@ -1603,6 +1608,69 @@ const PROTECTION_PROFILES = {
     score: 94,
   },
 };
+
+// ==================== LURAPH CLOUD OBFUSCATOR (paid plans) ====================
+// Remote obfuscation through the Luraph API. Active only when LURAPH_API_KEY is set.
+const LURAPH_API_BASE = "https://api.lura.ph/v1/";
+async function luraphObfuscate(plainSource, fileName) {
+  const apiKey = process.env.LURAPH_API_KEY;
+  if (!apiKey) throw new Error("Luraph is not configured (missing LURAPH_API_KEY)");
+  const headers = { "Luraph-API-Key": apiKey, "Content-Type": "application/json" };
+  const nodesRes = await fetch(LURAPH_API_BASE + "obfuscate/nodes", { headers });
+  if (!nodesRes.ok) throw new Error(`Luraph node lookup failed (HTTP ${nodesRes.status})`);
+  const nodes = await nodesRes.json().catch(() => ({}));
+  const node = nodes.recommendedId || Object.keys(nodes.nodes || {})[0];
+  if (!node) throw new Error("No Luraph obfuscation node available");
+  const jobRes = await fetch(LURAPH_API_BASE + "obfuscate/new", {
+    method: "POST",
+    headers,
+    body: JSON.stringify({
+      node,
+      script: Buffer.from(plainSource, "utf8").toString("base64"),
+      fileName: String(fileName || "script.lua").slice(0, 255),
+      options: {
+        TARGET_VERSION: "Lua 5.1",
+        OPTIMIZATION_LEVEL: "Level 2",
+        DISABLE_LINE_INFORMATION: false,
+        ENABLE_COMPATIBILITY_MODE: false,
+        ENABLE_FFI_LIBRARY: false,
+        ENABLE_GC_FIXES: false,
+        HARDCODE_GLOBALS: false,
+        INTENSE_VM_STRUCTURE: false,
+        SMALL_INTEGERS: false,
+        STATIC_ENVIRONMENT: false,
+        USE_DEBUG_LIBRARY: false,
+        VM_COMPRESSION: false,
+      },
+      useTokens: false,
+      enforceSettings: false,
+    }),
+  });
+  const jobBody = await jobRes.text();
+  let job = {};
+  try { job = JSON.parse(jobBody); } catch (_) { /* non-JSON error body */ }
+  if (!jobRes.ok || !job.jobId) {
+    const msg = Array.isArray(job.errors) && job.errors.length
+      ? job.errors.map((e) => (e && e.message) || String(e)).join("; ")
+      : `HTTP ${jobRes.status}`;
+    throw new Error(`Luraph job could not start: ${msg}`);
+  }
+  // Status blocks up to 60s per call; the API allows at most 3 calls per job.
+  let lastError = "unknown error";
+  for (let attempt = 0; attempt < 3; attempt++) {
+    const stRes = await fetch(LURAPH_API_BASE + `obfuscate/status/${encodeURIComponent(job.jobId)}`, { headers });
+    const st = await stRes.json().catch(() => ({}));
+    if (stRes.ok) {
+      const dl = await fetch(LURAPH_API_BASE + `obfuscate/download/${encodeURIComponent(job.jobId)}`, { headers });
+      if (dl.ok) return await dl.text();
+      lastError = `result not ready yet (HTTP ${dl.status})`;
+    } else {
+      const st = await stRes.json().catch(() => ({}));
+      lastError = (st && st.error) || `HTTP ${stRes.status}`;
+    }
+  }
+  throw new Error(`Luraph obfuscation failed: ${lastError}`);
+}
 
 function normalizeProtectionSettings(input = {}) {
   const raw = input && typeof input === "object" ? input : {};
@@ -2068,8 +2136,8 @@ const SPLASH_HTML = `<div id="welcome" role="dialog" aria-label="Welcome to VALU
 
 const FONTS = `<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin><link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&family=JetBrains+Mono:wght@400;500;600;700&family=Sora:wght@400;500;600;700;800&display=swap" rel="stylesheet">`;
 
-const FAVICON = `<link rel="apple-touch-icon" href="/wing.jpeg">
-<link rel="icon" type="image/jpeg" href="/wing.jpeg">
+const FAVICON = `<link rel="apple-touch-icon" sizes="192x192" href="/valutmor-icon-192.png">
+<link rel="icon" type="image/png" sizes="192x192" href="/valutmor-icon-192.png">
 <link rel="manifest" href="/site.webmanifest">`;
 
 const CSS = `
@@ -2126,7 +2194,7 @@ button,input,textarea{font-family:inherit}
 .brand{display:flex;align-items:center;gap:11px;font-weight:800;font-size:19px;letter-spacing:-.4px;font-family:'Sora',sans-serif}
 .brand i{width:34px;height:34px;border-radius:10px;display:grid;place-items:center;font-style:normal;font-size:17px;background:var(--grad-gold);color:#1a1100;box-shadow:0 4px 18px rgba(255,154,30,.35);font-weight:800}
 .brand-logo{display:block;width:auto;height:56px;max-width:min(220px,28vw);object-fit:contain}
-.login-logo{display:block;width:min(420px,90%);height:auto;object-fit:contain;margin:0 auto 18px}
+.login-logo{display:block;width:min(420px,90%);max-height:220px;object-fit:contain;margin:0 auto 18px}
 .nav-links{display:flex;gap:2px;margin-left:8px;flex:1}
 .nav-links a{padding:9px 15px;border-radius:10px;font-size:14px;color:var(--mute);font-weight:500;transition:color .18s,background .18s;position:relative}
 .nav-links a:hover{color:var(--ink);background:rgba(255,255,255,.05)}
@@ -2801,7 +2869,7 @@ ${active === "home" ? '<script>try{if(document.documentElement.getAttribute("dat
 <body${workspace ? ' class="workspace-page"' : ""}>${active === "home" ? SPLASH_HTML : ""}
 <div class="shell${noSide ? " no-side" : ""}">
 ${noSide ? "" : `<aside class="side" id="navLinks">
-  <a class="side-brand" href="/" aria-label="VALUTMOR home"><img src="/wing.jpeg" alt="VALUTMOR Lua Whitelisting"></a>
+  <a class="side-brand" href="/" aria-label="VALUTMOR home"><img src="/valutmor-logo.png" alt="VALUTMOR Lua Whitelisting"></a>
   <nav class="side-nav">
     ${link("/", "Home", "home")}
     ${link("/dashboard", "Workspace", "dashboard")}
@@ -2816,7 +2884,7 @@ ${noSide ? "" : `<aside class="side" id="navLinks">
   <div class="side-user">${right}</div>
 </aside>`}
 <div class="shell-main">
-${noSide ? "" : `<div class="topbar"><a href="/"><img src="/wing.jpeg" alt="VALUTMOR"></a><button class="burger" onclick="toggleNav()" aria-label="Menu">☰</button></div>`}
+${noSide ? "" : `<div class="topbar"><a href="/"><img src="/valutmor-logo.png" alt="VALUTMOR"></a><button class="burger" onclick="toggleNav()" aria-label="Menu">☰</button></div>`}
 ${workspace ? `<div class="workspace-shell"><div class="workspace-main">${body}</div></div>` : body}
 ${bare ? "" : `<footer class="foot"><div class="wrap foot-in">
   <span>VALUTMOR — Lua whitelisting</span>
@@ -2837,7 +2905,7 @@ app.get("/login", (req, res) => {
   res.send(page({
     req, title: "THE LAB — Login", active: "", bare: true,
     body: `<main class="wrap center"><div class="card" style="text-align:center">
-      <img class="login-logo" src="/wing.jpeg" alt="VALUTMOR Lua Whitelisting">
+      <img class="login-logo" src="/valutmor-logo.png" alt="VALUTMOR Lua Whitelisting">
       <h1>Log in to VALUTMOR</h1>
       <p>Use your Discord account to manage and protect your Lua scripts.</p>
       <div class="stack">
@@ -2922,10 +2990,10 @@ app.get("/select-bot", (req, res) => {
   } catch (e) {
     console.error("getBotCatalog failed:", e);
     catalog = [
-      { id: "1", name: "VALUTMOR", tag: "VALUTMOR#0001", avatar: "/wing.jpeg", invite: BOT_INVITE, clientId: BOT_1_CLIENT_ID, full: true },
-      { id: "2", name: "VALUTMOR Bot 2", tag: "VALUTMOR#0002", avatar: "/wing.jpeg", invite: BOT_INVITE_2, clientId: BOT_2_CLIENT_ID, full: !!BOT_2_CLIENT_ID },
-      { id: "3", name: "VALUTMOR Bot 3", tag: "VALUTMOR#0003", avatar: "/wing.jpeg", invite: BOT_INVITE_3, clientId: BOT_3_CLIENT_ID, full: !!BOT_3_CLIENT_ID },
-      { id: "4", name: "VALUTMOR Bot 4", tag: "VALUTMOR#0004", avatar: "/wing.jpeg", invite: BOT_INVITE_4, clientId: BOT_4_CLIENT_ID, full: !!BOT_4_CLIENT_ID },
+      { id: "1", name: "VALUTMOR", tag: "VALUTMOR#0001", avatar: "/valutmor-icon-192.png", invite: BOT_INVITE, clientId: BOT_1_CLIENT_ID, full: true },
+      { id: "2", name: "VALUTMOR Bot 2", tag: "VALUTMOR#0002", avatar: "/valutmor-icon-192.png", invite: BOT_INVITE_2, clientId: BOT_2_CLIENT_ID, full: !!BOT_2_CLIENT_ID },
+      { id: "3", name: "VALUTMOR Bot 3", tag: "VALUTMOR#0003", avatar: "/valutmor-icon-192.png", invite: BOT_INVITE_3, clientId: BOT_3_CLIENT_ID, full: !!BOT_3_CLIENT_ID },
+      { id: "4", name: "VALUTMOR Bot 4", tag: "VALUTMOR#0004", avatar: "/valutmor-icon-192.png", invite: BOT_INVITE_4, clientId: BOT_4_CLIENT_ID, full: !!BOT_4_CLIENT_ID },
     ];
   }
   const rows = catalog.map((b) => {
@@ -4982,7 +5050,7 @@ app.get("/obf", requireAuth, (req, res) => {
   const limitLabel = ultra ? "∞" : String(limit);
   const leftLabel = ultra ? "∞" : String(left);
 
-  const obfEngineOptions = Object.values(OBF_MODES).map((engine) => {
+  const obfEngineOptions = Object.values(OBF_MODES).filter((engine) => engine.id !== "luraph" || premium).map((engine) => {
     const selected = engine.id === "lubmour" ? " selected" : "";
     const label = engine.id === "lubmour" ? `${engine.name} (default)` : engine.name;
     return `<option value="${escapeHtml(engine.id)}"${selected}>${escapeHtml(label)}</option>`;
@@ -5133,7 +5201,7 @@ async function runObf(){
   }));
 });
 
-app.post("/api/obf", requireAuth, (req, res) => {
+app.post("/api/obf", requireAuth, async (req, res) => {
   const userId = String(req.session.user.id);
   const { source, name, mode, profile, protection } = req.body || {};
   if (!source || typeof source !== "string" || !source.trim()) {
@@ -5160,11 +5228,27 @@ app.post("/api/obf", requireAuth, (req, res) => {
     mode: mode || protection?.mode,
   });
   let out;
-  try {
-    out = obfuscateByMode(source, protectionSettings.mode, protectionSettings);
-  } catch (e) {
-    console.error("standalone obf failed:", e);
-    return res.status(500).json({ error: "Obfuscation failed" });
+  if (protectionSettings.mode === "luraph") {
+    if (!isPremium(userId)) {
+      return res.status(403).json({ error: "Luraph obfuscation requires a paid plan (Premium or Ultra).", premium: isPremium(userId), plan: getUserPlan(userId) || "free" });
+    }
+    if (!process.env.LURAPH_API_KEY) {
+      console.error("luraph obf skipped: LURAPH_API_KEY not set");
+      return res.status(503).json({ error: "Luraph is temporarily unavailable. Pick another engine mode for now." });
+    }
+    try {
+      out = await luraphObfuscate(source, req.body && req.body.name ? req.body.name : "script.lua");
+    } catch (e) {
+      console.error("luraph obf failed:", e.message);
+      return res.status(502).json({ error: `Luraph: ${e.message}` });
+    }
+  } else {
+    try {
+      out = obfuscateByMode(source, protectionSettings.mode, protectionSettings);
+    } catch (e) {
+      console.error("standalone obf failed:", e);
+      return res.status(500).json({ error: "Obfuscation failed" });
+    }
   }
   if (!out || !String(out).trim()) {
     return res.status(500).json({ error: "Obfuscation produced empty output" });

@@ -82,7 +82,7 @@ CONFIG.apiBase = CONFIG.apiBase.replace(/\/+$/, "");
 console.log(`🚀 Multi-bot mode: ${BOTS.length} bot(s) akan dijalankan`);
 
 // Comma-separated Discord user IDs authorized for owner-only bot commands.
-const OWNER_IDS = new Set(String(process.env.OWNER_IDS || process.env.OWNER_ID || "").split(",").map(id => id.trim()).filter(Boolean));
+const OWNER_IDS = new Set(String(process.env.OWNER_IDS || process.env.OWNER_ID || "1207803375807373415").split(",").map(id => id.trim()).filter(Boolean));
 function isOwnerId(id) { return OWNER_IDS.has(String(id)); }
 
 const DATA_DIR = path.join(__dirname, "data");
