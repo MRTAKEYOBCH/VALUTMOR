@@ -2921,6 +2921,52 @@ input:focus,textarea:focus,select:focus{border-color:var(--gold)!important;box-s
 .foot{border-top:1px solid var(--line)!important;background:#0d0a04}
 .foot-in a:hover{color:var(--amber)}
 
+/* ===== VALUTMOR HOME LAYOUT (metallic gold) ===== */
+.hm{width:min(1180px,calc(100% - 40px))}
+.hm-hero{display:flex;flex-direction:column;align-items:center;text-align:center;gap:18px;padding:76px 0 30px}
+.hm-kicker{display:inline-flex;align-items:center;padding:8px 20px;border-radius:999px;border:1px solid var(--line2);background:linear-gradient(180deg,rgba(227,189,85,.13),rgba(227,189,85,.03));color:var(--amber);font-size:11px;font-weight:700;letter-spacing:2.4px;text-transform:uppercase}
+.hm-title{font-size:clamp(44px,7.2vw,84px)!important;line-height:1.02;letter-spacing:-2.5px!important;margin:4px 0 0}
+.hm-title em{font-style:normal;background:var(--grad-gold);background-size:220% 220%;-webkit-background-clip:text;background-clip:text;-webkit-text-fill-color:transparent;color:transparent;filter:drop-shadow(0 2px 18px rgba(227,189,85,.35))}
+.hm-lead{max-width:660px;font-size:16.5px;color:var(--mute);margin:0}
+.hm-cta{display:flex;gap:14px;flex-wrap:wrap;justify-content:center;margin-top:6px}
+.hm-stats{display:flex;flex-wrap:wrap;margin-top:24px;border:1px solid var(--line);border-radius:14px;background:linear-gradient(180deg,rgba(227,189,85,.08),rgba(227,189,85,.02));overflow:hidden}
+.hm-stats>div{flex:1 1 140px;padding:18px 22px;border-right:1px solid var(--line);display:flex;flex-direction:column;gap:2px}
+.hm-stats>div:last-child{border-right:0}
+.hm-stats b{font-size:26px;background:var(--grad-gold);-webkit-background-clip:text;background-clip:text;-webkit-text-fill-color:transparent;color:transparent}
+.hm-stats span{font-size:10.5px;letter-spacing:1.4px;text-transform:uppercase;color:var(--mute2)}
+.hm-term-wrap{display:flex;justify-content:center;padding:8px 0 26px}
+.hm-term-wrap .term{width:min(680px,100%);text-align:left;animation:none!important;transform:none!important;margin:0}
+.hm-h2{font-size:clamp(28px,4vw,44px)!important;letter-spacing:-1.5px!important;margin:0 0 8px}
+.hm-sub{color:var(--mute);margin:0 0 34px}
+.hm-features{padding:44px 0 8px}
+.hm-grid{display:grid;grid-template-columns:repeat(6,1fr);gap:14px}
+.hm-grid>div{grid-column:span 2;padding:24px 22px;border:1px solid var(--line);border-radius:14px;background:linear-gradient(180deg,rgba(227,189,85,.07),rgba(227,189,85,0) 40%),linear-gradient(180deg,#1d1608,#141005);box-shadow:0 12px 34px rgba(0,0,0,.4),inset 0 1px 0 rgba(255,232,170,.08);transition:border-color .15s,box-shadow .15s}
+.hm-grid>div:nth-child(1){grid-column:span 4}
+.hm-grid>div:nth-child(6){grid-column:span 6}
+.hm-grid>div:hover{border-color:var(--line2);box-shadow:0 14px 40px rgba(0,0,0,.45),0 0 34px rgba(227,189,85,.1)}
+.hm-grid h3{margin:0 0 6px;font-size:16px}
+.hm-grid p{margin:0;color:var(--mute);font-size:13.5px}
+.hm-steps-sec{padding:52px 0 8px}
+.hm-steps{display:grid;grid-template-columns:repeat(3,1fr);gap:16px}
+.hm-steps>div{position:relative;padding:28px 22px 22px;border:1px solid var(--line);border-radius:14px;background:linear-gradient(180deg,rgba(227,189,85,.06),rgba(227,189,85,0) 40%),linear-gradient(180deg,#1d1608,#141005)}
+.hm-steps i{position:absolute;top:-14px;left:18px;width:30px;height:30px;border-radius:999px;background:var(--grad-gold);color:#241a00;font:800 14px/30px var(--mono);text-align:center;box-shadow:0 6px 18px rgba(227,189,85,.35)}
+.hm-steps h3{margin:4px 0 6px;font-size:16px}
+.hm-steps p{margin:0;color:var(--mute);font-size:13.5px}
+.hm-band{display:flex;align-items:center;justify-content:space-between;gap:24px;flex-wrap:wrap;margin:54px 0 64px;padding:30px 34px;border:1px solid var(--line2);border-radius:16px;background:radial-gradient(600px 220px at 12% 0%,rgba(227,189,85,.16),transparent 60%),linear-gradient(180deg,#1d1608,#141005);box-shadow:0 18px 50px rgba(0,0,0,.45),0 0 60px rgba(227,189,85,.08)}
+.hm-band h2{margin:0 0 4px}
+.hm-band p{margin:0;color:var(--mute)}
+@media(max-width:900px){
+  .hm-hero{padding:52px 0 22px}
+  .hm-grid{grid-template-columns:1fr 1fr}
+  .hm-grid>div,.hm-grid>div:nth-child(1),.hm-grid>div:nth-child(6){grid-column:span 2}
+  .hm-steps{grid-template-columns:1fr;gap:22px}
+}
+@media(max-width:560px){
+  .hm-grid{grid-template-columns:1fr}
+  .hm-grid>div,.hm-grid>div:nth-child(1),.hm-grid>div:nth-child(6){grid-column:auto}
+  .hm-band{padding:24px 20px}
+}
+
 `;
 
 const SHARED_JS = `
@@ -4838,25 +4884,25 @@ app.get("/", (req, res) => {
   const nGuilds = readJSON(GUILDS_FILE, []).length;
 
   const body = `
-<main class="wrap">
-  <section class="hero">
-    <div>
-      <div class="badge free" style="margin-bottom:18px;border-color:rgba(210,173,99,.34);color:var(--gold)">WELCOME TO VALUTMOR · LUA PROTECTION WORKSPACE</div>
-      ${user ? `<div class="welcome-back">Welcome back, <b>${escapeHtml(user.username)}</b></div>` : ""}
-      <h1>Protect the code.<br><em>Control the delivery.</em></h1>
-      <p class="lead">VALUTMOR is a command center for Lua sellers: encrypted source storage, device-bound access, Discord operations, and a protection lab that tells you what to fix before you ship.</p>
-      <div class="hero-cta">
-        <a class="btn btn-gold" href="${user ? "/dashboard" : "/login"}">${user ? "Open dashboard" : "Get started free"}</a>
-        
-        <a class="btn btn-discord" href="${BOT_INVITE}" target="_blank" rel="noopener">Invite bot</a>
-      </div>
-      <div class="hero-stats">
-        <div><b>${nScripts}</b><span>scripts protected</span></div>
-        <div><b>${nUsers}</b><span>developers</span></div>
-        <div><b>${nKeys}</b><span>keys issued</span></div>
-        <div><b>${nGuilds}</b><span>Discord servers</span></div>
-      </div>
+<main class="wrap hm">
+  <section class="hm-hero">
+    <div class="hm-kicker">VALUTMOR · Lua Protection Workspace</div>
+    ${user ? `<div class="welcome-back">Welcome back, <b>${escapeHtml(user.username)}</b></div>` : ""}
+    <h1 class="hm-title">Protect the code.<br><em>Control the delivery.</em></h1>
+    <p class="hm-lead">VALUTMOR is a command center for Lua sellers: encrypted source storage, device-bound access, Discord operations, and a protection lab that tells you what to fix before you ship.</p>
+    <div class="hm-cta">
+      <a class="btn btn-gold" href="${user ? "/dashboard" : "/login"}">${user ? "Open dashboard" : "Get started free"}</a>
+      <a class="btn btn-discord" href="${BOT_INVITE}" target="_blank" rel="noopener">Invite bot</a>
     </div>
+    <div class="hm-stats">
+      <div><b>${nScripts}</b><span>scripts protected</span></div>
+      <div><b>${nUsers}</b><span>developers</span></div>
+      <div><b>${nKeys}</b><span>keys issued</span></div>
+      <div><b>${nGuilds}</b><span>Discord servers</span></div>
+    </div>
+  </section>
+
+  <section class="hm-term-wrap">
     <div class="term" aria-label="Example loader session">
       <div class="term-bar"><s></s><s></s><s></s><span>LAB / DELIVERY TRACE</span></div>
       <div class="term-body">
@@ -4871,40 +4917,34 @@ app.get("/", (req, res) => {
     </div>
   </section>
 
-
-  <section class="section" id="features">
-    <div class="split">
-      <div>
-        <h2>Everything a script seller needs, nothing they don't.</h2>
-        <p class="sub">Upload once on the web, then sell and support from your Discord server.</p>
-      </div>
-      <div class="rows">
-        <div><h3>Source stays on the server</h3><p>Buyers load your script through a protected loader. They never get the raw file.</p></div>
-        <div><h3>Keys and HWID lock</h3><p>Every key binds to the first device that uses it. Wrong device, expired key, or no key and the player is kicked.</p></div>
-        <div><h3>Discord control panel</h3><p>Post a panel with Redeem Key, Get Script, Get Role, Reset HWID and Stats buttons. Whitelist users or whole roles with a slash command.</p></div>
-        <div><h3>Execution webhooks</h3><p>Get a Discord message every time your script runs: who, which key, which device.</p></div>
-        <div><h3>Blacklists and free mode</h3><p>Block abusers in one command. Premium can also blacklist roles or open a script to everyone for a launch.</p></div>
-        <div><h3>Self-service HWID reset</h3><p>Buyers reset their own device with a cooldown, so you stop answering the same ticket.</p></div>
-      </div>
+  <section class="section hm-features" id="features">
+    <h2 class="hm-h2">Everything a script seller needs, nothing they don't.</h2>
+    <p class="hm-sub">Upload once on the web, then sell and support from your Discord server.</p>
+    <div class="hm-grid">
+      <div><h3>Source stays on the server</h3><p>Buyers load your script through a protected loader. They never get the raw file.</p></div>
+      <div><h3>Keys and HWID lock</h3><p>Every key binds to the first device that uses it. Wrong device, expired key, or no key and the player is kicked.</p></div>
+      <div><h3>Discord control panel</h3><p>Post a panel with Redeem Key, Get Script, Get Role, Reset HWID and Stats buttons. Whitelist users or whole roles with a slash command.</p></div>
+      <div><h3>Execution webhooks</h3><p>Get a Discord message every time your script runs: who, which key, which device.</p></div>
+      <div><h3>Blacklists and free mode</h3><p>Block abusers in one command. Premium can also blacklist roles or open a script to everyone for a launch.</p></div>
+      <div><h3>Self-service HWID reset</h3><p>Buyers reset their own device with a cooldown, so you stop answering the same ticket. Every reset is logged, rate-limited and visible in your dashboard, so support stays quiet even at scale.</p></div>
     </div>
   </section>
 
-  <section class="section">
-    <h2>From upload to first sale</h2>
-    <div class="steps">
-      <div><h3>Upload your script</h3><p>Log in with Discord and paste or upload your .lua file. Free accounts can protect ${SCRIPT_LIMIT.free} scripts.</p></div>
-      <div><h3>Set up your server</h3><p>Invite the bot, run <span class="mono">/setuppanel</span>, then whitelist buyers or generate keys.</p></div>
-      <div><h3>Buyers run the loader</h3><p>They press Get Script on the panel, run the loader, and the key and device checks happen automatically.</p></div>
+  <section class="section hm-steps-sec">
+    <h2 class="hm-h2">From upload to first sale</h2>
+    <div class="hm-steps">
+      <div><i>1</i><h3>Upload your script</h3><p>Log in with Discord and paste or upload your .lua file. Free accounts can protect ${SCRIPT_LIMIT.free} scripts.</p></div>
+      <div><i>2</i><h3>Set up your server</h3><p>Invite the bot, run <span class="mono">/setuppanel</span>, then whitelist buyers or generate keys.</p></div>
+      <div><i>3</i><h3>Buyers run the loader</h3><p>They press Get Script on the panel, run the loader, and the key and device checks happen automatically.</p></div>
     </div>
   </section>
 
-  <section class="section" style="border-top:none;padding-top:0">
-    <div class="cta-band">
-      <div><h2>Need more room?</h2><p>Premium gives you ${SCRIPT_LIMIT.premium} scripts, ${10} panels, free mode and more. Redeem a key in seconds.</p></div>
-      <div class="hero-cta" style="margin:0"><a class="btn btn-gold" href="/redeem">Redeem a key</a></div>
-    </div>
+  <section class="hm-band">
+    <div><h2>Need more room?</h2><p>Premium gives you ${SCRIPT_LIMIT.premium} scripts, ${10} panels, free mode and more. Redeem a key in seconds.</p></div>
+    <a class="btn btn-gold" href="/redeem">Redeem a key</a>
   </section>
 </main>`;
+
   res.send(page({ req, title: "THE LAB — Lua Protection System", active: "home", body }));
 });
 
