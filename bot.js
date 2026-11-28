@@ -1412,6 +1412,9 @@ function attachClientHandlers(client, botConfig) {
       } catch (err) {
         console.error(`❌ [${botConfig.name}] Could not set presence:`, err.message);
       }
+    } else {
+      // Every other bot (including the first) shows no activity.
+      try { client.user.setPresence({ activities: [], status: "online" }); } catch {}
     }
     console.log(`🆔 Logged-in application ID: ${applicationId}`);
     console.log(`🧩 Command count: ${commands.length}`);
