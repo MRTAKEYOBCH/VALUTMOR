@@ -198,10 +198,10 @@ function writeConfig(data) {
 
 // ==================== SERVER SCRIPT REGISTRATION ====================
 // On the website each script has panelGuildIds = servers its panels are for.
-// A script with no servers picked yet stays available everywhere (legacy behaviour).
+// Strict: a script is only usable for panels in servers that were ticked for it.
 function scriptAllowedInGuild(script, guildId) {
   const ids = Array.isArray(script?.panelGuildIds) ? script.panelGuildIds.map(String) : [];
-  return ids.length === 0 || ids.includes(String(guildId));
+  return ids.includes(String(guildId));
 }
 
 // ==================== PER-SERVER DISABLE ====================
