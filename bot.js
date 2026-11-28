@@ -1398,14 +1398,18 @@ function attachClientHandlers(client, botConfig) {
     console.log(`👑 [${botConfig.name}] Logged in as ${client.user.tag}`);
     console.log(`📌 [${botConfig.name}] application=${client.application?.id || botConfig.clientId} servers=${client.guilds.cache.size}`);
 
-    // Only the second bot (id "2") shows this status; other bots are left as-is.
-    if (botConfig.id === "2") {
+    // Custom "Watching" status per bot; other bots are left as-is.
+    const PRESENCE_BY_BOT = {
+      "1": "https://luarmor.net",
+      "2": "luamour.net",
+    };
+    if (PRESENCE_BY_BOT[botConfig.id]) {
       try {
         client.user.setPresence({
-          activities: [{ name: "luamour.net", type: ActivityType.Watching }],
+          activities: [{ name: PRESENCE_BY_BOT[botConfig.id], type: ActivityType.Watching }],
           status: "online",
         });
-        console.log(`👀 [${botConfig.name}] Status set: Watching luamour.net`);
+        console.log(`👀 [${botConfig.name}] Status set: Watching ${PRESENCE_BY_BOT[botConfig.id]}`);
       } catch (err) {
         console.error(`❌ [${botConfig.name}] Could not set presence:`, err.message);
       }
@@ -1619,10 +1623,7 @@ async function handleInteraction(interaction) {
           "If you have a script key, click on the Redeem button below to redeem it"
         )
         .setTimestamp();
-      const row = new ActionRowBuilder().addComponents(
-        new ButtonBuilder().setCustomId("redeem_key").setLabel("Redeem Key").setEmoji("🔑").setStyle(ButtonStyle.Success)
-      );
-      return { embeds: [embed], components: [row] };
+      return { embeds: [embed], components: [] };
     }
 
     async function resolveLoaderCode(scriptId) {
