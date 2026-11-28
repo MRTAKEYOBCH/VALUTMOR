@@ -196,6 +196,14 @@ function writeConfig(data) {
   });
 }
 
+// ==================== SERVER SCRIPT REGISTRATION ====================
+// On the website each script has panelGuildIds = servers its panels are for.
+// A script with no servers picked yet stays available everywhere (legacy behaviour).
+function scriptAllowedInGuild(script, guildId) {
+  const ids = Array.isArray(script?.panelGuildIds) ? script.panelGuildIds.map(String) : [];
+  return ids.length === 0 || ids.includes(String(guildId));
+}
+
 // ==================== PER-SERVER DISABLE ====================
 // Stored inside botconfig[guildId].disabledBots (array of bot application IDs) so it persists with the existing store.
 function isBotDisabledInGuild(guildId, applicationId) {
@@ -1273,6 +1281,9 @@ const commands = [
     .setName("list")
     .setDescription("Publicly show all bot commands and what they do"),
   new SlashCommandBuilder()
+    .setName("serverscripts")
+    .setDescription("Show the scripts registered for this server"),
+  new SlashCommandBuilder()
     .setName("owners")
     .setDescription("Show who the owners of this bot are"),
   new SlashCommandBuilder()
@@ -1601,14 +1612,17 @@ async function handleInteraction(interaction) {
 
     function notWhitelistedReply() {
       const embed = new EmbedBuilder()
-        .setColor(0xFF0000)
+        .setColor(0x9B1E18)
         .setTitle("Not whitelisted!")
         .setDescription(
-          "You need to be whitelisted to get this script.\n\n" +
-          "If you have a script key, you need to redeem it first."
+          "You need to be whitelisted to get this script.\n" +
+          "If you have a script key, click on the Redeem button below to redeem it"
         )
         .setTimestamp();
-      return { embeds: [embed], components: [] };
+      const row = new ActionRowBuilder().addComponents(
+        new ButtonBuilder().setCustomId("redeem_key").setLabel("Redeem Key").setEmoji("🔑").setStyle(ButtonStyle.Success)
+      );
+      return { embeds: [embed], components: [row] };
     }
 
     async function resolveLoaderCode(scriptId) {
@@ -1859,9 +1873,15 @@ ${loader.code}
             !(k.expiry && new Date(k.expiry) < new Date())
           );
           if (!whitelisted) {
-            await interaction.editReply({ content: "✅ HWID reset!" }).catch(() => {});
-            await new Promise(resolve => setTimeout(resolve, 2000));
-            return interaction.editReply({ content: "😂 Sike, I lied — you are not whitelisted for this script." }).catch(() => {});
+            const notWhitelisted = new EmbedBuilder()
+              .setTitle("Not whitelisted!")
+              .setDescription("You need to be whitelisted to reset HWID.\nIf you have a script key, click on the Redeem button below to redeem it")
+              .setColor(0x9B1E18)
+              .setTimestamp();
+            const redeemRow = new ActionRowBuilder().addComponents(
+              new ButtonBuilder().setCustomId("redeem_key").setLabel("Redeem Key").setEmoji("🔑").setStyle(ButtonStyle.Success)
+            );
+            return interaction.editReply({ embeds: [notWhitelisted], components: [redeemRow] }).catch(() => {});
           }
 
           const result = await axios.post(`${CONFIG.apiBase}/api/hwid/reset-self`,
@@ -2362,7 +2382,7 @@ ${sharedLoader}
           const { title } = tempData;
           panelTempData.delete(interaction.user.id);
 
-          const myScripts = await getScriptsByOwner(interaction.user.id);
+          const myScripts = await getScriptsByOwner(interaction.user.id, { bypassCache: true });
           const selectedScript = myScripts.find(s => s.id === scriptId);
           const limitInfo = await checkPanelLimit(interaction.user.id, interaction.guildId, scriptId);
           if (!limitInfo.canCreate) {
@@ -2371,6 +2391,9 @@ ${sharedLoader}
             }).catch(() => {});
           }
           if (!selectedScript) return interaction.editReply({ content: "❌ Script not found or not yours!" }).catch(() => {});
+          if (!scriptAllowedInGuild(selectedScript, interaction.guildId)) {
+            return interaction.editReply({ content: "❌ That script is not registered for this server." }).catch(() => {});
+          }
 
           await sendPanelEmbed(interaction.channel, title, scriptId, selectedScript.name, interaction.user.id, interaction.guildId);
           const used1 = limitInfo.replacing ? limitInfo.count : Math.min(limitInfo.count + 1, limitInfo.max);
@@ -2691,6 +2714,33 @@ ${sharedLoader}
         } catch (err) {
           console.error("sources failed:", err);
           return interaction.editReply({ content: "❌ Failed to collect script sources." }).catch(() => {});
+        }
+      }
+
+      if (commandName === "serverscripts") {
+        if (!interaction.guildId) {
+          return interaction.reply({ content: "❌ Use this inside a server.", ephemeral: true }).catch(() => {});
+        }
+        await interaction.deferReply({ ephemeral: true }).catch(() => {});
+        try {
+          const res = await axios.get(`${CONFIG.apiBase}/api/scripts/internal`, { headers: internalHeaders, timeout: 8000 });
+          const here = (Array.isArray(res.data) ? res.data : []).filter(sc =>
+            Array.isArray(sc.panelGuildIds) && sc.panelGuildIds.map(String).includes(String(interaction.guildId))
+          );
+          if (here.length === 0) {
+            return interaction.editReply({ content: "ℹ️ No scripts are registered for this server yet. On the website, open a script's menu → **Panel servers** and tick this server." }).catch(() => {});
+          }
+          const lines = here.slice(0, 25).map(sc =>
+            `• **${String(sc.name || "Unnamed").replace(/[@`*_~|]/g, "")}** — \`${sc.id}\` · by ${sc.ownerUsername ? String(sc.ownerUsername).replace(/[@`*_~|]/g, "") : "unknown"}`
+          );
+          const embed = new EmbedBuilder()
+            .setTitle("📜 Scripts for this server")
+            .setDescription(lines.join("\n") + (here.length > 25 ? `\n…and ${here.length - 25} more` : ""))
+            .setColor(0xD39834);
+          return interaction.editReply({ embeds: [embed] }).catch(() => {});
+        } catch (err) {
+          console.error(`serverscripts failed: ${describeAxiosError(err)}`);
+          return interaction.editReply({ content: "❌ Could not load this server's scripts." }).catch(() => {});
         }
       }
 
@@ -3221,8 +3271,12 @@ ${sharedLoader}
 
         try {
           const title = interaction.options.getString("title");
-          const myScripts = await getScriptsByOwner(interaction.user.id);
-          if (myScripts.length === 0) return interaction.editReply({ content: "❌ You don't have any scripts yet." }).catch(() => {});
+          const ownedScripts = await getScriptsByOwner(interaction.user.id, { bypassCache: true });
+          if (ownedScripts.length === 0) return interaction.editReply({ content: "❌ You don't have any scripts yet." }).catch(() => {});
+          const myScripts = ownedScripts.filter(sc => scriptAllowedInGuild(sc, interaction.guildId));
+          if (myScripts.length === 0) {
+            return interaction.editReply({ content: "❌ None of your scripts are registered for this server. On the website dashboard, open a script's menu → **Panel servers** and tick this server." }).catch(() => {});
+          }
 
           if (myScripts.length === 1) {
             await sendPanelEmbed(interaction.channel, title, myScripts[0].id, myScripts[0].name, interaction.user.id, interaction.guildId);

@@ -1791,7 +1791,7 @@ if type(uk) ~= "string" or #uk < 4 then
   end)
 end
 if type(uk) ~= "string" or #uk < 4 then
-  if lp then lp:Kick("[Kingmor] Set script_key before running the loader") end
+  if lp then lp:Kick("[VALUTMOUR] Set script_key before running the loader") end
   return
 end
 uk = string.lower((tostring(uk):gsub("^%s+", ""):gsub("%s+$", "")))`
@@ -1806,14 +1806,14 @@ dbg("key resolved (" .. tostring(#tostring(uk)) .. " chars)")`;
     return httpget(${JSON.stringify(base + "/api/hwid/check?scriptId=" + scriptId + "&key=")} .. uk .. ${JSON.stringify("&hwid=")} .. hwid)
   end)
   if not ok or type(body) ~= "string" or body == "" then
-    if lp then lp:Kick("[Kingmor] HWID Check Failed") end
+    if lp then lp:Kick("[VALUTMOUR] HWID Check Failed") end
     return
   end
   local data = nil
   pcall(function() data = HttpService:JSONDecode(body) end)
   if type(data) ~= "table" or not data.valid then
     local reason = (type(data) == "table" and data.reason) or "Invalid Key"
-    if lp then lp:Kick("[Kingmor] " .. tostring(reason)) end
+    if lp then lp:Kick("[VALUTMOUR] " .. tostring(reason)) end
     return
   end
 end`;
@@ -1877,7 +1877,7 @@ local function decrypt(enc)
 end
 local function run(src)
   local loader=loadstring or load
-  if type(loader)~="function" then if lp then lp:Kick("[Kingmor] No loadstring") end return end
+  if type(loader)~="function" then if lp then lp:Kick("[VALUTMOUR] No loadstring") end return end
   -- Best-effort anti-hook: real loadstring/load are C functions. A common
   -- generic script-dumper replaces them with a Lua wrapper that logs the
   -- source before calling through. If debug.getinfo is unavailable we skip
@@ -1886,15 +1886,15 @@ local function run(src)
   do
     local okDbg, info = pcall(function() return debug and debug.getinfo and debug.getinfo(loader) end)
     if okDbg and info and info.what ~= "C" then
-      if lp then lp:Kick("[Kingmor] Runtime Integrity Check Failed") end
+      if lp then lp:Kick("[VALUTMOUR] Runtime Integrity Check Failed") end
       return
     end
   end
   local fn,err=loader(src)
-  if not fn then warn("[Kingmor] compile:",err) if lp then lp:Kick("[Kingmor] Script compile error") end return end
+  if not fn then warn("[VALUTMOUR] compile:",err) if lp then lp:Kick("[VALUTMOUR] Script compile error") end return end
   dbg("running script")
   local ok,re=pcall(fn)
-  if not ok then warn("[Kingmor] runtime:",re) else dbg("script finished") end
+  if not ok then warn("[VALUTMOUR] runtime:",re) else dbg("script finished") end
 end`;
 
   // SMALL: inline — no extra HTTP (fixes download failed for normal scripts)
@@ -1969,8 +1969,8 @@ for i=1,parts do
     nap(0.35*attempt)
   end
   if body==nil then
-    warn("[Kingmor] part fail",i,lastErr)
-    if lp then lp:Kick("[Kingmor] Download failed part "..tostring(i)) end
+    warn("[VALUTMOUR] part fail",i,lastErr)
+    if lp then lp:Kick("[VALUTMOUR] Download failed part "..tostring(i)) end
     return
   end
   if body=="" then
@@ -1978,7 +1978,7 @@ for i=1,parts do
   else
     local okd,dec=pcall(b64dec,body)
     if not okd or type(dec)~="string" or #dec==0 then
-      if lp then lp:Kick("[Kingmor] Decode failed part "..tostring(i)) end
+      if lp then lp:Kick("[VALUTMOUR] Decode failed part "..tostring(i)) end
       return
     end
     pieces[i]=dec
@@ -2788,7 +2788,7 @@ app.get("/auth/discord", (req, res) => {
     client_id: DISCORD_CLIENT_ID,
     redirect_uri: getDiscordRedirectUri(req),
     response_type: "code",
-    scope: "identify",
+    scope: "identify guilds",
   });
   res.redirect(`https://discord.com/oauth2/authorize?${params}`);
 });
@@ -2815,6 +2815,19 @@ app.get("/auth/discord/callback", async (req, res) => {
     const discordUser = userRes.data;
     const persistentUser = await upsertDiscordUser(discordUser);
     req.session.user = persistentUser;
+    // Servers this user can manage (owner / Administrator / Manage Server) — used to pick panel servers per script.
+    try {
+      const guildsRes = await axios.get("https://discord.com/api/users/@me/guilds", {
+        headers: { Authorization: `Bearer ${access_token}` },
+        timeout: 10000,
+      });
+      req.session.manageGuilds = (Array.isArray(guildsRes.data) ? guildsRes.data : [])
+        .filter((g) => g && (g.owner || (BigInt(g.permissions || 0) & 0x28n) !== 0n))
+        .map((g) => ({ id: String(g.id), name: String(g.name || "").slice(0, 100) }));
+    } catch (e) {
+      console.warn("Could not load user guilds:", e?.response?.status || e.message);
+      req.session.manageGuilds = null;
+    }
     // Restore bot choice from PostgreSQL (survives redeploy / new session)
     if (persistentUser.selectedBot) {
       req.session.selectedBot = persistentUser.selectedBot;
@@ -2984,6 +2997,7 @@ app.get("/api/scripts/internal", requireInternalSecret, (req, res) => {
     filtered.map((s) => ({
       id: s.id, name: s.name, enabled: s.enabled,
       ownerId: s.ownerId, ownerUsername: s.ownerUsername, guildId: s.guildId,
+      panelGuildIds: Array.isArray(s.panelGuildIds) ? s.panelGuildIds.map(String) : [],
     }))
   );
 });
@@ -2995,6 +3009,7 @@ app.get("/api/scripts/internal/:id", requireInternalSecret, (req, res) => {
   res.json({
     id: script.id, name: script.name, enabled: script.enabled,
     ownerId: script.ownerId, ownerUsername: script.ownerUsername, guildId: script.guildId,
+    panelGuildIds: Array.isArray(script.panelGuildIds) ? script.panelGuildIds.map(String) : [],
   });
 });
 
@@ -3190,6 +3205,53 @@ app.put("/api/scripts/:id", requireAuth, async (req, res) => {
     success: true,
     script: { id: script.id, name: script.name, enabled: script.enabled, updatedAt: script.updatedAt },
   });
+});
+
+// ==================== PANEL SERVERS (per script) ====================
+// Servers the logged-in user may register this script's panels for: servers they manage that the selected bot is in.
+function getSelectablePanelGuilds(req) {
+  const botId = String(req.session.selectedBot || "1");
+  const entry = readBotStats()[botId];
+  const botGuilds = entry && Array.isArray(entry.guilds) ? entry.guilds : [];
+  if (isAdminId(req.session.user.id)) return botGuilds.map((g) => ({ id: String(g.id), name: g.name }));
+  const manage = req.session.manageGuilds;
+  if (!Array.isArray(manage)) return null; // logged in before the guilds scope existed
+  const manageIds = new Set(manage.map((g) => String(g.id)));
+  return botGuilds.filter((g) => manageIds.has(String(g.id))).map((g) => ({ id: String(g.id), name: g.name }));
+}
+
+app.get("/api/scripts/:id/servers", requireAuth, (req, res) => {
+  const script = readDB().find((s) => s.id === req.params.id);
+  if (!script || String(script.ownerId) !== String(req.session.user.id)) return res.status(404).json({ error: "Script not found" });
+  const servers = getSelectablePanelGuilds(req);
+  if (!servers) return res.json({ needsRelogin: true, servers: [], selected: [] });
+  const selected = new Set((Array.isArray(script.panelGuildIds) ? script.panelGuildIds : []).map(String));
+  res.json({
+    needsRelogin: false,
+    servers: servers.map((g) => ({ id: g.id, name: g.name, selected: selected.has(g.id) })),
+  });
+});
+
+app.put("/api/scripts/:id/servers", requireAuth, requireCsrf, async (req, res) => {
+  const db = readDB().map((item) => ({ ...item }));
+  const script = db.find((s) => s.id === req.params.id);
+  if (!script || String(script.ownerId) !== String(req.session.user.id)) return res.status(404).json({ error: "Script not found" });
+  const allowed = getSelectablePanelGuilds(req);
+  if (!allowed) return res.status(409).json({ error: "Log out and log back in to load your servers.", needsRelogin: true });
+  const allowedIds = new Set(allowed.map((g) => g.id));
+  const requested = Array.isArray(req.body?.guildIds) ? [...new Set(req.body.guildIds.map(String))] : [];
+  if (requested.some((id) => !allowedIds.has(id))) return res.status(403).json({ error: "You can only pick servers you manage that this bot is in." });
+  // Keep registrations for servers outside the current list (e.g. servers of another bot).
+  const kept = (Array.isArray(script.panelGuildIds) ? script.panelGuildIds : []).map(String).filter((id) => !allowedIds.has(id));
+  script.panelGuildIds = [...new Set([...kept, ...requested])].slice(0, 100);
+  script.updatedAt = new Date().toISOString();
+  try {
+    await writeJSONChecked(DB_FILE, db);
+  } catch (e) {
+    console.error("❌ Panel servers persistence failed:", e.message);
+    return res.status(503).json({ error: "Could not save. Please retry." });
+  }
+  res.json({ success: true, selected: script.panelGuildIds });
 });
 
 app.post("/api/scripts/:id/toggle", requireAuth, async (req, res) => {
@@ -3953,7 +4015,7 @@ app.get("/api/loader/:id.lua", async (req, res) => {
     return `local Players = game:GetService("Players")
 local LocalPlayer = Players.LocalPlayer
 if LocalPlayer then
-    LocalPlayer:Kick("[Kingmor] ${reason}")
+    LocalPlayer:Kick("[VALUTMOUR] ${reason}")
 end
 return`;
   }
@@ -4018,14 +4080,14 @@ local _km_ok, _km_body = pcall(function()
   return game:HttpGet(_km_checkUrl)
 end)
 if not _km_ok or not _km_body then
-  if _km_lp then _km_lp:Kick("[Kingmor] HWID Check Failed") end
+  if _km_lp then _km_lp:Kick("[VALUTMOUR] HWID Check Failed") end
   return
 end
 local _km_data = nil
 pcall(function() _km_data = _km_HttpService:JSONDecode(_km_body) end)
 if not _km_data or not _km_data.valid then
   local reason = (type(_km_data) == "table" and _km_data.reason) or "Invalid Key"
-  if _km_lp then _km_lp:Kick("[Kingmor] " .. tostring(reason)) end
+  if _km_lp then _km_lp:Kick("[VALUTMOUR] " .. tostring(reason)) end
   return
 end`}
 local _km_parts = ${parts}
@@ -4036,7 +4098,7 @@ for _km_i = 1, _km_parts do
     return game:HttpGet(_km_url)
   end)
   if not _km_ok2 or type(_km_chunk) ~= "string" or #_km_chunk == 0 then
-    if _km_lp then _km_lp:Kick("[Kingmor] Failed to download script part " .. tostring(_km_i)) end
+    if _km_lp then _km_lp:Kick("[VALUTMOUR] Failed to download script part " .. tostring(_km_i)) end
     return
   end
   if string.sub(_km_chunk, 1, 10) == "-- Kingmor" and string.find(_km_chunk, "Kick", 1, true) then
@@ -4049,8 +4111,8 @@ end
 local _km_src = table.concat(_km_buf)
 local _km_fn, _km_err = loadstring(_km_src)
 if not _km_fn then
-  if _km_lp then _km_lp:Kick("[Kingmor] Script compile error") end
-  warn("[Kingmor] compile error:", _km_err)
+  if _km_lp then _km_lp:Kick("[VALUTMOUR] Script compile error") end
+  warn("[VALUTMOUR] compile error:", _km_err)
   return
 end
 _km_fn()`;
@@ -4084,14 +4146,14 @@ local _km_ok, _km_body = pcall(function()
   return game:HttpGet("${base}/api/hwid/check?scriptId=${scriptId}&key=" .. _km_key .. "&hwid=" .. _km_hwid)
 end)
 if not _km_ok or not _km_body then
-  if _km_lp then _km_lp:Kick("[Kingmor] HWID Check Failed") end
+  if _km_lp then _km_lp:Kick("[VALUTMOUR] HWID Check Failed") end
   return
 end
 local _km_data = nil
 pcall(function() _km_data = _km_HttpService:JSONDecode(_km_body) end)
 if not _km_data or not _km_data.valid then
   local reason = (type(_km_data) == "table" and _km_data.reason) or "Invalid Key"
-  if _km_lp then _km_lp:Kick("[Kingmor] " .. tostring(reason)) end
+  if _km_lp then _km_lp:Kick("[VALUTMOUR] " .. tostring(reason)) end
   return
 end
 
@@ -4145,7 +4207,7 @@ ${sourceCode}`;
     // script is small enough to obfuscate — a DIFFERENT, usually much longer
     // byte sequence than plainSource. Slicing the wrong buffer produced parts
     // that never matched what the client expected, so later parts ran out of
-    // data or decrypted to garbage → "[Kingmor] Download failed part N".
+    // data or decrypted to garbage → "[VALUTMOUR] Download failed part N".
     // Fix: rebuild the exact same payload here (obfuscateLua is now seeded
     // deterministically by scriptId, so it reproduces identical bytes) before
     // slicing, so every part — on every replica — slices the right buffer.
@@ -5075,6 +5137,7 @@ app.post("/api/lua/copilot", requireAuth, async (req, res) => {
 });
 
 app.get("/dashboard", requireAuth, (req, res) => {
+  const csrfToken = getCsrfToken(req);
   const db = readDB();
   const user = req.session.user;
   const userId = String(user.id);
@@ -5108,6 +5171,7 @@ app.get("/dashboard", requireAuth, (req, res) => {
   <button class="dots" onclick="toggleMenu('${s.id}')" aria-label="Script actions">⋮</button>
   <div class="menu" id="menu-${s.id}">
     <button onclick="openEdit('${s.id}')">Edit source</button>
+    <button onclick="openServers('${s.id}')">Panel servers</button>
     <button onclick="copyText(${escapeHtml(JSON.stringify(loaderCode))})">Copy loader</button>
     <button onclick="window.open(${escapeHtml(JSON.stringify(loaderUrl))},'_blank')">Open loader page</button>
     <button onclick="toggleScript('${s.id}')">${s.enabled ? "Disable" : "Enable"}</button>
@@ -5211,10 +5275,52 @@ app.get("/dashboard", requireAuth, (req, res) => {
       <button class="btn btn-gold" id="editSaveBtn" onclick="saveEdit()">Save changes</button>
     </div>
   </div>
+
+<div class="modal-bg" id="serversModal">
+  <div class="modal">
+    <h3>Panel servers</h3>
+    <p style="color:var(--mute);font-size:13px;margin:0 0 12px">Choose the servers this script's panels are for. The bot only offers this script in <b>/setuppanel</b> in the servers you tick.</p>
+    <div id="serversList" style="max-height:280px;overflow:auto;display:flex;flex-direction:column;gap:6px"></div>
+    <div class="modal-act">
+      <button class="btn btn-ghost" onclick="closeServers()">Cancel</button>
+      <button class="btn btn-gold" id="serversSaveBtn" onclick="saveServers()">Save servers</button>
+    </div>
+  </div>
 </div>`;
 
   const script = `
 var editingId=null;
+function esc(s){return String(s).replace(/[&<>"']/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c];});}
+var SRV_CSRF=${JSON.stringify(csrfToken)};
+var serversId=null;
+async function openServers(id){
+  serversId=id;
+  var list=$('serversList');list.innerHTML='<span style="color:var(--mute)">Loading...</span>';
+  $('serversSaveBtn').disabled=false;
+  $('serversModal').classList.add('show');
+  try{
+    var r=await fetch('/api/scripts/'+id+'/servers');var d=await r.json();
+    if(!r.ok){toast(d.error||'Failed to load servers','err');closeServers();return;}
+    if(d.needsRelogin){list.innerHTML='<span>To load your servers, <a href="/logout" style="color:var(--gold)">log out</a> and log back in with Discord.</span>';$('serversSaveBtn').disabled=true;return;}
+    if(!d.servers.length){list.innerHTML='<span style="color:var(--mute)">No servers found. You need Manage Server permission in a server this bot has joined.</span>';$('serversSaveBtn').disabled=true;return;}
+    list.innerHTML=d.servers.map(function(g){
+      return '<label style="display:flex;align-items:center;gap:10px;cursor:pointer;user-select:none"><input type="checkbox" class="srvChk" value="'+esc(g.id)+'"'+(g.selected?' checked':'')+' style="width:18px;height:18px;accent-color:var(--gold)"><span>'+esc(g.name)+'</span></label>';
+    }).join('');
+  }catch(e){toast('Failed to load servers','err');closeServers();}
+}
+function closeServers(){$('serversModal').classList.remove('show');serversId=null;}
+async function saveServers(){
+  if(!serversId)return;
+  var ids=[].slice.call(document.querySelectorAll('.srvChk')).filter(function(c){return c.checked;}).map(function(c){return c.value;});
+  var b=$('serversSaveBtn');b.disabled=true;b.textContent='Saving...';
+  try{
+    var r=await fetch('/api/scripts/'+serversId+'/servers',{method:'PUT',headers:{'Content-Type':'application/json','X-CSRF-Token':SRV_CSRF},body:JSON.stringify({guildIds:ids})});
+    var d=await r.json();
+    if(!r.ok){toast(d.error||'Failed to save','err');b.disabled=false;b.textContent='Save servers';return;}
+    toast('Servers saved','ok');closeServers();b.disabled=false;b.textContent='Save servers';
+  }catch(e){toast('Server error','err');b.disabled=false;b.textContent='Save servers';}
+}
+$('serversModal').addEventListener('click',function(e){if(e.target.id==='serversModal')closeServers();});
 var MAX=25*1024*1024;
 function readFileInto(input,nameEl,onText){
   var f=input.files[0];if(!f)return;
@@ -5298,7 +5404,7 @@ async function saveEdit(){
   }catch(e){toast('Server error','err');b.disabled=false;b.textContent='Save changes';}
 }
 $('editModal').addEventListener('click',function(e){if(e.target.id==='editModal')closeEdit();});
-document.addEventListener('keydown',function(e){if(e.key==='Escape'&&$('editModal').classList.contains('show'))closeEdit();});`;
+document.addEventListener('keydown',function(e){if(e.key==='Escape'&&$('editModal').classList.contains('show'))closeEdit();if(e.key==='Escape'&&$('serversModal').classList.contains('show'))closeServers();});`;
 
   res.send(page({ req, title: "THE LAB — Dashboard", active: "dashboard", body, script, workspace: true }));
 });
@@ -5907,7 +6013,7 @@ function classifyProbe(p) {
   const body = p.body || "";
   const kb = (Buffer.byteLength(body, "utf8") / 1024).toFixed(1);
   if (p.status === 200 && /secure loader/i.test(body)) return { ok: true, label: "Loader endpoint responds", detail: `HTTP 200, ${kb} KB, valid loader returned` };
-  const kick = body.match(/Kick\("\[Kingmor\] ([^"]+)"\)/);
+  const kick = body.match(/Kick\("\[VALUTMOUR\] ([^"]+)"\)/);
   if (kick) return { ok: false, label: "Loader endpoint responds", detail: `Players are kicked with: "${kick[1]}"`, fix: "Fix the item marked above that matches this message." };
   if (/temporarily unavailable/i.test(body)) return { ok: false, label: "Loader endpoint responds", detail: `HTTP ${p.status}: the loader could not read its data and sends only a comment, so nothing runs.`, fix: "Check the 'Server data' checks at the top and the server logs." };
   if (p.status === 404) return { ok: false, label: "Loader endpoint responds", detail: "HTTP 404: script not found.", fix: "The loader URL has the wrong script ID." };
