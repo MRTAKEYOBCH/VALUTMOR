@@ -3229,6 +3229,9 @@ app.get("/api/scripts/:id/servers", requireAuth, (req, res) => {
   const selected = new Set((Array.isArray(script.panelGuildIds) ? script.panelGuildIds : []).map(String));
   res.json({
     needsRelogin: false,
+    // An empty selection means unrestricted: the script can be used for panel setup
+    // in any server where the selected bot is present. Non-empty selections restrict it.
+    allServers: selected.size === 0,
     servers: servers.map((g) => ({ id: g.id, name: g.name, selected: selected.has(g.id) })),
   });
 });
@@ -5146,11 +5149,12 @@ app.get("/select-server", requireAuth, (req, res) => {
   const bot = getBotCatalog().find((item) => item.id === selectedBotId) || getBotCatalog()[0];
   const cards = scripts.map((item) => {
     const selectedCount = Array.isArray(item.panelGuildIds) ? item.panelGuildIds.length : 0;
+    const serverSummary = selectedCount === 0 ? "All servers (default)" : `${selectedCount} server${selectedCount === 1 ? "" : "s"} restricted`;
     return `<article class="workspace-panel select-server-card">
       <div class="select-server-copy">
         <div class="panel-kicker">SCRIPT</div>
         <h2>${escapeHtml(item.name || "Unnamed script")}</h2>
-        <p class="panel-copy">${selectedCount} server${selectedCount === 1 ? "" : "s"} selected</p>
+        <p class="panel-copy">${serverSummary}</p>
       </div>
       <button class="btn btn-gold btn-sm select-server-open" type="button" data-script-id="${escapeHtml(item.id)}" onclick="openScriptServers(this)">Select servers</button>
     </article>`;
@@ -5161,7 +5165,7 @@ app.get("/select-server", requireAuth, (req, res) => {
     <header class="workspace-panel page-head">
       <div class="panel-kicker">WORKSPACE / SERVER ACCESS</div>
       <h1>Select Server</h1>
-      <p>Choose which Discord servers each script is available in. The selected bot only offers a script in the servers you assign here.</p>
+      <p>Server selection is optional. By default, each script can be used for panel setup in any server where the selected bot is present. Choose specific servers only if you want to restrict a script.</p>
       <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-top:14px">
         <span class="badge prem">Active bot: ${escapeHtml(bot.name)}</span>
         <a class="btn btn-ghost btn-sm" href="/select-bot">Change bot</a>
@@ -5174,7 +5178,7 @@ app.get("/select-server", requireAuth, (req, res) => {
   <div class="modal-bg" id="selectServerModal">
     <div class="modal">
       <h3 id="selectServerTitle">Select servers</h3>
-      <p class="panel-copy" style="margin:0 0 12px">Select the Discord servers where this script should be available to the bot.</p>
+      <p class="panel-copy" style="margin:0 0 12px">Choose specific servers to restrict this script. Leave every box unchecked to allow panel setup in all servers where the bot is present.</p>
       <div id="selectServerList" style="max-height:300px;overflow:auto;display:flex;flex-direction:column;gap:9px"></div>
       <div class="modal-act">
         <button class="btn btn-ghost" type="button" onclick="closeScriptServers()">Cancel</button>
@@ -5230,7 +5234,7 @@ app.get("/select-server", requireAuth, (req, res) => {
       var data=await response.json().catch(function(){return {};});
       if(!response.ok){toast(data.error||'Could not save server selection','err');return;}
       var button=document.querySelector('.select-server-open[data-script-id="'+activeScriptServerId+'"]');
-      if(button){var copy=button.closest('.select-server-card').querySelector('.panel-copy');copy.textContent=ids.length+' server'+(ids.length===1?'':'s')+' selected';}
+      if(button){var copy=button.closest('.select-server-card').querySelector('.panel-copy');copy.textContent=ids.length===0?'All servers (default)':ids.length+' server'+(ids.length===1?'':'s')+' restricted';}
       toast('Server selection saved','ok');closeScriptServers();
     }catch(error){toast('Could not save server selection','err');}
     finally{save.disabled=false;save.textContent='Save selection';}
@@ -5385,7 +5389,7 @@ app.get("/dashboard", requireAuth, (req, res) => {
 <div class="modal-bg" id="serversModal">
   <div class="modal">
     <h3>Panel servers</h3>
-    <p style="color:var(--mute);font-size:13px;margin:0 0 12px">Choose the servers this script's panels are for. The bot only offers this script in <b>/setuppanel</b> in the servers you tick.</p>
+    <p style="color:var(--mute);font-size:13px;margin:0 0 12px">Server selection is optional. Leave every box unchecked to allow <b>/setuppanel</b> in any server where the bot is present. Select servers only if you want to restrict this script.</p>
     <div id="serversList" style="max-height:280px;overflow:auto;display:flex;flex-direction:column;gap:6px"></div>
     <div class="modal-act">
       <button class="btn btn-ghost" onclick="closeServers()">Cancel</button>
