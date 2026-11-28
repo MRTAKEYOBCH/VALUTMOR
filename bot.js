@@ -365,7 +365,7 @@ function premiumRequiredReply(commandName, extraNote) {
   const embed = new EmbedBuilder()
     .setTitle("👑 Premium Feature")
     .setDescription(
-      `The command \`/${commandName}\` is only available for **THE LAB Premium** users.\n\n` +
+      `The command \`/${commandName}\` is only available for **VALUTMOR Premium** users.\n\n` +
       `**Why upgrade?**\n` +
       `• 📜 **10 scripts** (Free: 2)\n` +
       `• 🎛️ \`/setuppanel\` — up to **10 panels** (Free: 3 · Ultra: unlimited)\n` +
@@ -384,7 +384,7 @@ function premiumRequiredReply(commandName, extraNote) {
       `4. Redeem it on the website: ${CONFIG.apiBase}/redeem`
     )
     .setColor(0xFFD700)
-    .setFooter({ text: "THE LAB ✦" });
+    .setFooter({ text: "VALUTMOR ✦" });
 
   if (extraNote) embed.addFields({ name: "ℹ️ Note", value: extraNote });
 
@@ -771,7 +771,7 @@ async function updateGuildsList(client, botConfig = null) {
   }
 }
 
-// ==================== EXTRAS (/keypremium + /whitelist dropdown) ====================
+// ==================== EXTRAS (/generateapikey + /whitelist dropdown) ====================
 const createExtras = function createExtras(ctx) {
   const {
     CONFIG, isOwnerId, internalHeaders,
@@ -782,8 +782,8 @@ const createExtras = function createExtras(ctx) {
 
   const commands = [
     new SlashCommandBuilder()
-      .setName("keypremium")
-      .setDescription("[OWNER ONLY] Create THE LAB Premium or Ultra Premium key(s)")
+      .setName("generateapikey")
+      .setDescription("[OWNER ONLY] Generate VALUTMOR Premium or Ultra Premium API key(s)")
       .setDefaultMemberPermissions(0)
       .addStringOption(o =>
         o.setName("plan")
@@ -1038,11 +1038,11 @@ const createExtras = function createExtras(ctx) {
   // ==================== HANDLER ====================
   async function handle(interaction) {
     try {
-      // ---------- /keypremium ----------
-      if (interaction.isChatInputCommand() && interaction.commandName === "keypremium") {
+      // ---------- /generateapikey ----------
+      if (interaction.isChatInputCommand() && interaction.commandName === "generateapikey") {
         // Owner-only command; authorization is checked by the configured OWNER_IDS allowlist.
         if (!isOwnerId(interaction.user.id)) {
-          await interaction.reply({ content: "❌ This command is restricted to the THE LAB admin only.", ephemeral: true }).catch(() => {});
+          await interaction.reply({ content: "❌ This command is restricted to the VALUTMOR admin only.", ephemeral: true }).catch(() => {});
           return true;
         }
         await interaction.deferReply({ ephemeral: true }).catch(() => {});
@@ -1064,23 +1064,23 @@ const createExtras = function createExtras(ctx) {
             { headers: internalHeaders, timeout: 8000 });
           data = res.data;
         } catch (err) {
-          console.error(`❌ keypremium failed: ${describeAxiosError(err)}`);
+          console.error(`❌ generateapikey failed: ${describeAxiosError(err)}`);
           await interaction.editReply({ content: "❌ Failed to create key(s). Check that the web server is online and API_SECRET matches." }).catch(() => {});
           return true;
         }
 
-        const planTitle = plan === "ultra" ? "⚡ Ultra Premium" : "👑 Premium";
+        const planTitle = plan === "ultra" ? "⚡ Ultra Premium API" : "👑 Premium API";
         const embed = new EmbedBuilder()
-          .setTitle(`${planTitle} Key(s) Created`)
+          .setTitle(`${planTitle} Key(s) Generated`)
           .setColor(plan === "ultra" ? 0xA855F7 : 0xFFD700)
           .setDescription(data.keys.map(k => "`" + k + "`").join("\n"))
           .addFields(
-            { name: "📦 Plan", value: plan === "ultra" ? "Ultra Premium (unlimited)" : "Premium", inline: true },
+            { name: "📦 API Plan", value: plan === "ultra" ? "Ultra Premium (unlimited)" : "Premium", inline: true },
             { name: "⏱️ Duration", value: parsed.label, inline: true },
             { name: "🔑 Amount", value: String(data.keys.length), inline: true },
             { name: "🌐 Redeem at", value: `${CONFIG.apiBase}/redeem`, inline: false }
           )
-          .setFooter({ text: "Each key can be redeemed once • THE LAB" })
+          .setFooter({ text: "Each API key can be redeemed once • VALUTMOR" })
           .setTimestamp();
 
         await interaction.editReply({ embeds: [embed] }).catch(() => {});
@@ -1217,7 +1217,7 @@ const createExtras = function createExtras(ctx) {
         return true;
       }
     } catch (err) {
-      console.error("❌ kingmor-extras error:", err);
+      console.error("❌ valutmor-extras error:", err);
       try {
         if (interaction.deferred || interaction.replied) {
           await interaction.editReply({ content: "❌ Something went wrong. Please try again.", components: [] });
@@ -1383,7 +1383,7 @@ const commands = [
     .setDescription("[OWNER ONLY] Grant or revoke Premium access")
     .setDefaultMemberPermissions(0)
     .addSubcommand(sub => sub.setName("add").setDescription("Grant Premium or Ultra access to a user").addUserOption(o => o.setName("user").setDescription("User to grant access").setRequired(true)).addStringOption(o => o.setName("plan").setDescription("Plan to grant").setRequired(true).addChoices({ name: "Premium", value: "premium" }, { name: "Ultra Premium", value: "ultra" })).addStringOption(o => o.setName("duration").setDescription("Duration (e.g. 7d, 30d, 1y, lifetime)").setRequired(true)))
-    .addSubcommand(sub => sub.setName("remove").setDescription("Revoke Premium access from a user").addUserOption(o => o.setName("user").setDescription("User to revoke Premium").setRequired(true)))
+    .addSubcommand(sub => sub.setName("removeapikey").setDescription("Remove a user's Premium API key and revoke access").addUserOption(o => o.setName("user").setDescription("User whose Premium API key should be removed").setRequired(true)))
     .addSubcommand(sub => sub.setName("list").setDescription("List all Premium users"))
     .addSubcommand(sub => sub.setName("check").setDescription("Check Premium status").addUserOption(o => o.setName("user").setDescription("User to check").setRequired(true))),
 ].map(c => c.toJSON()).concat(extras.commands);
@@ -2876,7 +2876,7 @@ ${sharedLoader}
             const planLabel = plan === "ultra" ? "Ultra Premium" : "Premium";
             const embed = new EmbedBuilder()
               .setTitle(`${plan === "ultra" ? "⚡" : "👑"} ${planLabel} Granted`)
-              .setDescription(`<@${targetUser.id}> has been granted **THE LAB ${planLabel}**!`)
+              .setDescription(`<@${targetUser.id}> has been granted **VALUTMOR ${planLabel}**!`)
               .setColor(plan === "ultra" ? 0xA855F7 : 0xFFD700)
               .addFields(
                 { name: "👤 User", value: `<@${targetUser.id}>`, inline: true },
@@ -2886,19 +2886,19 @@ ${sharedLoader}
                 { name: "📅 Expiry", value: expiry ? new Date(expiry).toLocaleString() : "♾️ Lifetime", inline: false },
                 { name: "🔄 Status", value: isNew ? "🆕 New grant" : "🔁 Updated", inline: true }
               )
-              .setFooter({ text: "THE LAB ✦" })
+              .setFooter({ text: "VALUTMOR ✦" })
               .setTimestamp();
 
             return interaction.editReply({ embeds: [embed] }).catch(() => {});
           }
 
-          if (sub === "remove") {
+          if (sub === "removeapikey") {
             const targetUser = interaction.options.getUser("user");
             const premium = readPremium();
 
             if (!premium[String(targetUser.id)]) {
               return interaction.editReply({
-                content: `❌ <@${targetUser.id}> is not a Premium user.`
+                content: `❌ <@${targetUser.id}> has no active Premium API key or Premium access to remove.`
               }).catch(() => {});
             }
 
@@ -2915,8 +2915,8 @@ ${sharedLoader}
             }
 
             const embed = new EmbedBuilder()
-              .setTitle("🚫 Premium Revoked")
-              .setDescription(`<@${targetUser.id}>'s Premium access has been **removed**.`)
+              .setTitle("🗝️ API Key Removed")
+              .setDescription(`<@${targetUser.id}>'s Premium API key has been **removed** and Premium access revoked.`)
               .setColor(0xFF4D4D)
               .setTimestamp();
 
@@ -2986,7 +2986,7 @@ ${sharedLoader}
                 { name: "📅 Since", value: entry.since ? new Date(entry.since).toLocaleString() : "Unknown", inline: false },
                 { name: "⏱️ Expiry", value: entry.expiry ? new Date(entry.expiry).toLocaleString() : "♾️ Lifetime", inline: false }
               )
-              .setFooter({ text: "THE LAB ✦" })
+              .setFooter({ text: "VALUTMOR ✦" })
               .setTimestamp();
 
             return interaction.editReply({ embeds: [embed] }).catch(() => {});
@@ -3084,7 +3084,7 @@ ${sharedLoader}
         const statusText = premium ? "✅ **You are Premium!**" : "🆓 You are currently on the Free plan.";
 
         const embed = new EmbedBuilder()
-          .setTitle("👑 THE LAB Premium")
+          .setTitle("👑 VALUTMOR Premium")
           .setDescription(
             `${statusText}\n\n` +
             `**Free plan:** 2 scripts, 2 panels, lifetime whitelist, key system & HWID lock.\n\n` +
@@ -3106,7 +3106,7 @@ ${sharedLoader}
             `4. Redeem it on the website: ${CONFIG.apiBase}/redeem`
           )
           .setColor(0xFFD700)
-          .setFooter({ text: "THE LAB ✦" })
+          .setFooter({ text: "VALUTMOR ✦" })
           .setTimestamp();
 
         const row = new ActionRowBuilder().addComponents(
@@ -3982,7 +3982,7 @@ ${sharedLoader}
               { name: "🔑 Key Count", value: String(userKeys.length), inline: true },
               { name: "🖥️ HWID", value: userKeys.some(k => k.hwid) ? "🔒 Bound" : "🔓 Not bound", inline: true }
             )
-            .setFooter({ text: "THE LAB ✦" })
+            .setFooter({ text: "VALUTMOR ✦" })
             .setTimestamp();
 
           return interaction.editReply({ embeds: [embed] }).catch(() => {});
