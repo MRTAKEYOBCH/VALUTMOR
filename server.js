@@ -1656,19 +1656,25 @@ async function luraphObfuscate(plainSource, fileName) {
       : `HTTP ${jobRes.status}`;
     throw new Error(`Luraph job could not start: ${msg}`);
   }
-  // Status blocks up to 60s per call; the API allows at most 3 calls per job.
+  // Status blocks until the job finishes (max 60s, max 3 calls per job), and
+  // reports success/error. Only download when the job actually succeeded.
   let lastError = "unknown error";
   for (let attempt = 0; attempt < 3; attempt++) {
     const stRes = await fetch(LURAPH_API_BASE + `obfuscate/status/${encodeURIComponent(job.jobId)}`, { headers });
     const st = await stRes.json().catch(() => ({}));
-    if (stRes.ok) {
-      const dl = await fetch(LURAPH_API_BASE + `obfuscate/download/${encodeURIComponent(job.jobId)}`, { headers });
-      if (dl.ok) return await dl.text();
-      lastError = `result not ready yet (HTTP ${dl.status})`;
-    } else {
-      const st = await stRes.json().catch(() => ({}));
-      lastError = (st && st.error) || `HTTP ${stRes.status}`;
+    if (!stRes.ok) {
+      lastError = (st && st.error) || `status check failed (HTTP ${stRes.status})`;
+      continue;
     }
+    if (st && st.success === false) {
+      throw new Error(`Luraph could not obfuscate this script: ${st.error || "the job failed on Luraph's side"}`);
+    }
+    const dl = await fetch(LURAPH_API_BASE + `obfuscate/download/${encodeURIComponent(job.jobId)}`, { headers });
+    if (dl.ok) return await dl.text();
+    lastError = (dl.status === 404 || dl.status === 410)
+      ? "the result is no longer available on Luraph (job may have failed)"
+      : `download failed (HTTP ${dl.status})`;
+    break;
   }
   throw new Error(`Luraph obfuscation failed: ${lastError}`);
 }
