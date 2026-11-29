@@ -92,7 +92,6 @@ const BLACKLIST_FILE = path.join(DATA_DIR, "blacklist.json");
 const PREMIUM_FILE = path.join(DATA_DIR, "premium.json");
 const HWID_COOLDOWN_FILE = path.join(DATA_DIR, "hwid_cooldowns.json");
 const COOKIES_FILE = path.join(DATA_DIR, "cookies.json");
-const PREMIUM_KEYS_FILE = path.join(DATA_DIR, "premium_keys.json");
 
 if (!fs.existsSync(DATA_DIR)) fs.mkdirSync(DATA_DIR, { recursive: true });
 
@@ -114,7 +113,6 @@ const storeCache = {
   botconfig: {},
   blacklist: [],
   premium: {},
-  premium_keys: [],
   hwid_cooldowns: {},
   cookies: [],
 };
@@ -237,7 +235,6 @@ function writePremium(data) {
   storeCache.premium = data && typeof data === "object" ? data : {};
   return queuePush("premium", storeCache.premium);
 }
-function readPremiumKeys() { return Array.isArray(storeCache.premium_keys) ? storeCache.premium_keys : []; }
 
 function readCooldowns() {
   return storeCache.hwid_cooldowns && typeof storeCache.hwid_cooldowns === "object"
@@ -261,7 +258,6 @@ async function initStoreFromServer() {
     ["botconfig", CONFIG_FILE, {}],
     ["blacklist", BLACKLIST_FILE, []],
     ["premium", PREMIUM_FILE, {}],
-    ["premium_keys", PREMIUM_KEYS_FILE, []],
     ["hwid_cooldowns", HWID_COOLDOWN_FILE, {}],
     ["cookies", COOKIES_FILE, []],
   ];
@@ -786,15 +782,6 @@ const createExtras = function createExtras(ctx) {
 
   const commands = [
     new SlashCommandBuilder()
-      .setName("mass-whitelist")
-      .setDescription("Whitelist every member with the given role for a script")
-      .addRoleOption(o => o.setName("role").setDescription("Role whose members should be whitelisted").setRequired(true))
-      .addIntegerOption(o => o.setName("days").setDescription("Duration in days (0=lifetime)").setRequired(true)),
-    new SlashCommandBuilder()
-      .setName("unwhitelist")
-      .setDescription("Remove a user's whitelist access in this server")
-      .addUserOption(o => o.setName("user").setDescription("User to unwhitelist").setRequired(true)),
-    new SlashCommandBuilder()
       .setName("generateapikey")
       .setDescription("[OWNER ONLY] Generate VALUTMOR Premium or Ultra Premium API key(s)")
       .setDefaultMemberPermissions(0)
@@ -1101,147 +1088,6 @@ const createExtras = function createExtras(ctx) {
       }
 
       // ---------- /whitelist ----------
-      // ---------- /mass-whitelist (Luarmor: whitelist an entire role) ----------
-      if (interaction.isChatInputCommand() && interaction.commandName === "mass-whitelist") {
-        if (!canWhitelist(interaction.member, interaction.guildId)) {
-          await interaction.reply({ content: "❌ You need the configured whitelist role or Administrator permission.", ephemeral: true }).catch(() => {});
-          return true;
-        }
-        await interaction.deferReply({ ephemeral: true }).catch(() => {});
-        try {
-          const targetRole = interaction.options.getRole("role");
-          const days = interaction.options.getInteger("days");
-          if (!targetRole) { await interaction.editReply({ content: "❌ Select a **role**!" }).catch(() => {}); return true; }
-          if (days === null || days < 0) { await interaction.editReply({ content: "❌ Days must be 0 or more (0 = lifetime)." }).catch(() => {}); return true; }
-
-          const checked = validateRoleOption(interaction, targetRole);
-          if (!checked.ok) { await interaction.editReply({ content: checked.error }).catch(() => {}); return true; }
-
-          const guildConfig = readConfig()[interaction.guildId] || {};
-          const currentGuildScriptIds = new Set();
-          if (guildConfig.panels && typeof guildConfig.panels === "object") {
-            for (const sid of Object.keys(guildConfig.panels)) currentGuildScriptIds.add(String(sid));
-          }
-          if (guildConfig.panelScriptId) currentGuildScriptIds.add(String(guildConfig.panelScriptId));
-
-          const candidates = [];
-          for (const scriptId of currentGuildScriptIds) {
-            const panel = findPanelForScript(scriptId, interaction.guildId);
-            if (!panel || !panel.channelId) continue;
-            const info = await fetchScriptById(scriptId);
-            if (!info) continue;
-            const panelChannel = await interaction.guild.channels.fetch(String(panel.channelId)).catch(() => null);
-            if (!panelChannel || String(panelChannel.guild?.id) !== String(interaction.guildId)) continue;
-            candidates.push(info);
-          }
-
-          if (candidates.length === 0) {
-            await interaction.editReply({
-              content: "❌ No script access panel is configured in this server. Run /setuppanel for the website script, then try /mass-whitelist again."
-            }).catch(() => {});
-            return true;
-          }
-
-          if (candidates.length === 1) {
-            const msg = await doWhitelist(interaction, { targetType: "role", targetId: targetRole.id, days, scriptId: candidates[0].id });
-            const isError = typeof msg === "string" && msg.startsWith("❌");
-            if (!isError) {
-              const posted = await postWhitelistMessage(interaction, msg);
-              await interaction.editReply({
-                content: posted ? `✅ Mass whitelist done for **${interaction.guild.name}**. Message posted in the configured whitelist channel.` : msg
-              }).catch(() => {});
-            } else {
-              await interaction.editReply({ content: msg }).catch(() => {});
-            }
-            return true;
-          }
-
-          const select = new StringSelectMenuBuilder()
-            .setCustomId(`whitelist_pick:role:${targetRole.id}:${days}`)
-            .setPlaceholder("Select a script...")
-            .addOptions(scriptOptions(candidates));
-          await interaction.editReply({
-            content: `Select the script to mass-whitelist <@&${targetRole.id}> for (${days === 0 ? "lifetime" : days + " day(s)"}):`,
-            components: [new ActionRowBuilder().addComponents(select)]
-          }).catch(() => {});
-          return true;
-        } catch (err) {
-          console.error("mass-whitelist failed:", err);
-          await interaction.editReply({ content: "❌ Something went wrong. Please try again." }).catch(() => {});
-          return true;
-        }
-      }
-
-      // ---------- /unwhitelist (Luarmor: remove access) ----------
-      if (interaction.isChatInputCommand() && interaction.commandName === "unwhitelist") {
-        if (!canWhitelist(interaction.member, interaction.guildId)) {
-          await interaction.reply({ content: "❌ You need the configured whitelist role or Administrator permission.", ephemeral: true }).catch(() => {});
-          return true;
-        }
-        await interaction.deferReply({ ephemeral: true }).catch(() => {});
-        try {
-          const targetUser = interaction.options.getUser("user");
-          if (!targetUser) { await interaction.editReply({ content: "❌ Select a **user**!" }).catch(() => {}); return true; }
-
-          const guildConfig = readConfig()[interaction.guildId] || {};
-          const currentGuildScriptIds = new Set();
-          if (guildConfig.panels && typeof guildConfig.panels === "object") {
-            for (const sid of Object.keys(guildConfig.panels)) currentGuildScriptIds.add(String(sid));
-          }
-          if (guildConfig.panelScriptId) currentGuildScriptIds.add(String(guildConfig.panelScriptId));
-          if (currentGuildScriptIds.size === 0) {
-            await interaction.editReply({ content: "❌ No script panel is configured in this server. Run /setuppanel first." }).catch(() => {});
-            return true;
-          }
-
-          const previousKeys = readKeys();
-          let removed = 0;
-          const remaining = previousKeys.filter((k) => {
-            const hit = String(k.userId) === String(targetUser.id) && currentGuildScriptIds.has(String(k.scriptId));
-            if (hit) removed++;
-            return !hit;
-          });
-          if (removed === 0) {
-            await interaction.editReply({ content: `ℹ️ <@${targetUser.id}> has no whitelist entries in this server.` }).catch(() => {});
-            return true;
-          }
-          const keyWrite = writeKeys(remaining);
-          const pendingKeys = readKeys();
-          if (!(await keyWrite)) {
-            if (readKeys() === pendingKeys) storeCache.keys = previousKeys;
-            await interaction.editReply({ content: "❌ Could not save to the website database. Nothing was removed; please try again." }).catch(() => {});
-            return true;
-          }
-
-          let roleNote = "";
-          const stillActive = readKeys().some((k) =>
-            String(k.userId) === String(targetUser.id) &&
-            !(k.expiry && new Date(k.expiry) < new Date())
-          );
-          if (!stillActive) {
-            const buyerRoleIds = new Set();
-            for (const sid of currentGuildScriptIds) {
-              const r = guildConfig.buyerRoles?.[sid] || guildConfig.buyerRole;
-              if (r) buyerRoleIds.add(String(r));
-            }
-            try {
-              const member = await interaction.guild.members.fetch(targetUser.id);
-              for (const roleId of buyerRoleIds) {
-                if (member.roles.cache.has(roleId)) { await member.roles.remove(roleId).catch(() => {}); roleNote = " Buyer role removed."; }
-              }
-            } catch {}
-          }
-
-          await interaction.editReply({
-            content: `✅ <@${targetUser.id}> has been unwhitelisted in this server. (${removed} key(s) removed)${roleNote}`
-          }).catch(() => {});
-        } catch (err) {
-          console.error("unwhitelist failed:", err);
-          await interaction.editReply({ content: "❌ Failed to unwhitelist." }).catch(() => {});
-        }
-        return true;
-      }
-
       if (interaction.isChatInputCommand() && interaction.commandName === "whitelist") {
         if (!canWhitelist(interaction.member, interaction.guildId)) {
           await interaction.reply({ content: "❌ You need the configured whitelist role or Administrator permission.", ephemeral: true }).catch(() => {});
@@ -1431,26 +1277,6 @@ async function handleAdditionalUtilityCommand(interaction, commandName) {
 }
 
 const commands = [
-  new SlashCommandBuilder()
-    .setName("login")
-    .setDescription("Log this server in with a VALUTMOR Premium or Ultra Premium API key")
-    .addStringOption(o => o.setName("api_key").setDescription("Your premium or ultra API key (VALUTMOR-XXXXXX-XXXXXX-XXXXXX)").setRequired(true)),
-  new SlashCommandBuilder()
-    .setName("logout")
-    .setDescription("Log this server out and remove its stored API key"),
-  new SlashCommandBuilder()
-    .setName("force-hwidreset")
-    .setDescription("Reset a user's or role's HWID, ignoring any cooldown")
-    .addUserOption(o => o.setName("user").setDescription("User whose HWID should be reset").setRequired(false))
-    .addRoleOption(o => o.setName("role").setDescription("Role whose members' HWIDs should be reset").setRequired(false)),
-  new SlashCommandBuilder()
-    .setName("setlogs")
-    .setDescription("Log every command and button usage in this server to a Discord webhook")
-    .addStringOption(o => o.setName("webhook_url").setDescription("Discord webhook URL, or 'off' to disable logging").setRequired(true)),
-  new SlashCommandBuilder()
-    .setName("setpanel")
-    .setDescription("Set up a script panel with usage instructions (same as /setuppanel)")
-    .addStringOption(o => o.setName("title").setDescription("Panel title").setRequired(true)),
   new SlashCommandBuilder()
     .setName("list")
     .setDescription("Publicly show all bot commands and what they do"),
@@ -1740,28 +1566,6 @@ async function publishKeyDrop(interaction, { channel, keys, label, fileName, mes
 
 // ==================== INTERACTION HANDLER ====================
 // Shared interaction handler (akan di-attach ke setiap bot)
-async function sendGuildLog(guildId, embed) {
-  try {
-    const cfg = readConfig()[String(guildId)] || {};
-    if (!cfg.logsWebhook) return;
-    await axios.post(cfg.logsWebhook, { embeds: [embed] }, { timeout: 8000 });
-  } catch {}
-}
-function logInteractionUsage(interaction) {
-  try {
-    if (!interaction.guildId) return;
-    const cfg = readConfig()[String(interaction.guildId)] || {};
-    if (!cfg.logsWebhook) return;
-    const isCmd = interaction.isChatInputCommand?.();
-    const what = isCmd ? `/${interaction.commandName}` : (interaction.customId || interaction.constructor.name);
-    const embed = new EmbedBuilder()
-      .setColor(0x5865F2)
-      .setDescription(`**${what}** used by <@${interaction.user?.id}> (${interaction.user?.tag || "unknown"}) in <#${interaction.channelId}>`)
-      .setTimestamp();
-    void sendGuildLog(interaction.guildId, embed);
-  } catch {}
-}
-
 async function handleInteraction(interaction) {
   try {
     // Server disabled for this bot: block everyone, owners included, so the block is real.
@@ -1794,7 +1598,6 @@ async function handleInteraction(interaction) {
       }
     }
 
-    logInteractionUsage(interaction);
     if (await extras.handle(interaction)) return;
 
     if ((interaction.isButton() || interaction.isModalSubmit() || interaction.isStringSelectMenu()) && interaction.guild) {
@@ -2809,190 +2612,6 @@ ${sharedLoader}
     // ==================== SLASH COMMANDS ====================
     if (interaction.isChatInputCommand()) {
       const commandName = interaction.commandName;
-
-      // ---------- /login (Luarmor-style: link the server with a premium or ultra API key) ----------
-      if (commandName === "login") {
-        const isAdminish = isOwnerId(interaction.user.id) || interaction.member?.permissions?.has?.("Administrator");
-        if (!isAdminish) {
-          return interaction.reply({ content: "❌ Administrator permission is required to log this server in.", ephemeral: true }).catch(() => {});
-        }
-        await interaction.deferReply({ ephemeral: true }).catch(() => {});
-        try {
-          const raw = String(interaction.options.getString("api_key") || "").trim().toUpperCase();
-          if (!/^(?:VALUTMOR|THELAB|KINGMOR)-[0-9A-F]{6}-[0-9A-F]{6}-[0-9A-F]{6}$/.test(raw)) {
-            return interaction.editReply({ content: "❌ Invalid API key format. Keys look like VALUTMOR-XXXXXX-XXXXXX-XXXXXX." }).catch(() => {});
-          }
-          const keys = readPremiumKeys();
-          const entry = keys.find((k) => k.key === raw);
-          if (!entry) return interaction.editReply({ content: "❌ That API key was not found. Check it and try again." }).catch(() => {});
-          if (entry.redeemedBy && String(entry.redeemedBy) !== String(interaction.user.id)) {
-            return interaction.editReply({ content: "❌ This API key is already used by another Discord account." }).catch(() => {});
-          }
-          const now = Date.now();
-          if (entry.redeemedAt && typeof entry.durationMs === "number" && Number.isFinite(entry.durationMs)) {
-            const keyExpiry = new Date(entry.redeemedAt).getTime() + entry.durationMs;
-            if (Number.isFinite(keyExpiry) && keyExpiry < now) {
-              return interaction.editReply({ content: "❌ This API key has expired." }).catch(() => {});
-            }
-          }
-          const plan = String(entry.plan || "premium").toLowerCase() === "ultra" ? "ultra" : "premium";
-          const premiumMap = { ...readPremium() };
-          const existing = premiumMap[String(interaction.user.id)];
-          let newExpiry;
-          if (entry.durationMs === null || entry.durationMs === undefined) newExpiry = null;
-          else if (existing && !existing.expiry) newExpiry = null;
-          else {
-            const current = existing && existing.expiry ? new Date(existing.expiry).getTime() : 0;
-            const base = current > now ? current : now;
-            newExpiry = new Date(base + entry.durationMs).toISOString();
-          }
-          const prevPlan = existing && (!existing.expiry || new Date(existing.expiry) > new Date())
-            ? String(existing.plan || "premium").toLowerCase() : null;
-          const finalPlan = prevPlan === "ultra" || plan === "ultra" ? "ultra" : plan;
-          premiumMap[String(interaction.user.id)] = {
-            plan: finalPlan, expiry: newExpiry,
-            since: existing?.since || new Date().toISOString(),
-            updatedAt: new Date().toISOString(), via: "key",
-          };
-          const premiumSaved = await writePremium(premiumMap);
-          if (!entry.redeemedBy) {
-            entry.redeemedBy = String(interaction.user.id);
-            entry.redeemedByUsername = interaction.user.username;
-            entry.redeemedAt = new Date().toISOString();
-          }
-          storeCache.premium_keys = keys;
-          const keysSaved = await queuePush("premium_keys", keys);
-          if (!premiumSaved || !keysSaved) {
-            return interaction.editReply({ content: "❌ Could not save your login to the database. Please try again." }).catch(() => {});
-          }
-          const cfg = { ...readConfig() };
-          const gid = String(interaction.guildId);
-          cfg[gid] = { ...(cfg[gid] || {}), login: { key: raw, plan: finalPlan, by: String(interaction.user.id), username: interaction.user.username, at: new Date().toISOString() } };
-          const cfgSaved = await writeConfig(cfg);
-          if (!cfgSaved) return interaction.editReply({ content: "❌ Could not save this server's login. Please try again." }).catch(() => {});
-          const embed = new EmbedBuilder()
-            .setColor(0x22c55e)
-            .setTitle("✅ Logged in!")
-            .setDescription(
-              `**${interaction.guild.name}** is now logged in with your **${finalPlan === "ultra" ? "Ultra Premium" : "Premium"}** API key.\n` +
-              `Expiry: ${newExpiry ? new Date(newExpiry).toLocaleDateString() : "♾️ Lifetime"}`
-            )
-            .setTimestamp();
-          return interaction.editReply({ embeds: [embed] }).catch(() => {});
-        } catch (err) {
-          console.error("login failed:", err);
-          return interaction.editReply({ content: "❌ Failed to log in. Please try again." }).catch(() => {});
-        }
-      }
-
-      // ---------- /logout ----------
-      if (commandName === "logout") {
-        const isAdminish = isOwnerId(interaction.user.id) || interaction.member?.permissions?.has?.("Administrator");
-        if (!isAdminish) {
-          return interaction.reply({ content: "❌ Administrator permission is required to log this server out.", ephemeral: true }).catch(() => {});
-        }
-        await interaction.deferReply({ ephemeral: true }).catch(() => {});
-        try {
-          const cfg = { ...readConfig() };
-          const gid = String(interaction.guildId);
-          const g = { ...(cfg[gid] || {}) };
-          if (!g.login) return interaction.editReply({ content: "ℹ️ This server is not logged in." }).catch(() => {});
-          delete g.login;
-          cfg[gid] = g;
-          const ok = await writeConfig(cfg);
-          if (!ok) return interaction.editReply({ content: "❌ Could not save. Please try again." }).catch(() => {});
-          return interaction.editReply({ content: "✅ This server has been logged out." }).catch(() => {});
-        } catch (err) {
-          console.error("logout failed:", err);
-          return interaction.editReply({ content: "❌ Failed to log out." }).catch(() => {});
-        }
-      }
-
-      // ---------- /force-hwidreset (Luarmor: ignores cooldowns) ----------
-      if (commandName === "force-hwidreset") {
-        if (!hasPermission(interaction.member, interaction.guildId)) {
-          return interaction.reply({ content: "❌ No permission.", ephemeral: true }).catch(() => {});
-        }
-        await interaction.deferReply({ ephemeral: true }).catch(() => {});
-        try {
-          const targetUser = interaction.options.getUser("user");
-          const rawRole = interaction.options.getRole("role");
-          if ((targetUser && rawRole) || (!targetUser && !rawRole)) {
-            return interaction.editReply({ content: "❌ Select either a user or a role, not both." }).catch(() => {});
-          }
-          let targetIds = new Set();
-          let targetLabel = "the selected users";
-          if (targetUser) {
-            targetIds.add(String(targetUser.id));
-            targetLabel = `<@${targetUser.id}>`;
-          } else {
-            const checked = validateRoleOption(interaction, rawRole);
-            if (!checked.ok) return interaction.editReply({ content: checked.error }).catch(() => {});
-            await interaction.guild.members.fetch().catch(() => {});
-            for (const member of checked.role.members.values()) {
-              if (!member.user.bot) targetIds.add(String(member.id));
-            }
-            targetLabel = `members of **${checked.role.name}**`;
-          }
-          const keys = readKeys();
-          let matchingKeys = 0;
-          let resetCount = 0;
-          const updatedKeys = keys.map((k) => {
-            if (targetIds.has(String(k.userId))) {
-              matchingKeys++;
-              if (k.hwid) {
-                resetCount++;
-                return { ...k, hwid: null, lastHwidReset: new Date().toISOString() };
-              }
-            }
-            return k;
-          });
-          if (matchingKeys === 0) return interaction.editReply({ content: `❌ No keys were found for ${targetLabel}.` }).catch(() => {});
-          if (resetCount === 0) return interaction.editReply({ content: `ℹ️ No HWIDs are currently registered for ${targetLabel}.` }).catch(() => {});
-          await persistKeys(updatedKeys);
-          return interaction.editReply({ content: `✅ HWID force-reset for ${targetLabel}! Cooldown ignored. (${resetCount} key(s), ${targetIds.size} member(s) checked)` }).catch(() => {});
-        } catch (err) {
-          console.error("force-hwidreset failed:", err);
-          return interaction.editReply({ content: "❌ Failed to reset HWID." }).catch(() => {});
-        }
-      }
-
-      // ---------- /setlogs (Luarmor: log command and button usage to a webhook) ----------
-      if (commandName === "setlogs") {
-        const isAdminish = isOwnerId(interaction.user.id) || interaction.member?.permissions?.has?.("Administrator");
-        if (!isAdminish) {
-          return interaction.reply({ content: "❌ Administrator permission is required to configure logging.", ephemeral: true }).catch(() => {});
-        }
-        await interaction.deferReply({ ephemeral: true }).catch(() => {});
-        try {
-          const raw = String(interaction.options.getString("webhook_url") || "").trim();
-          const cfg = { ...readConfig() };
-          const gid = String(interaction.guildId);
-          if (/^off$/i.test(raw)) {
-            const g = { ...(cfg[gid] || {}) };
-            if (!g.logsWebhook) return interaction.editReply({ content: "ℹ️ Logging is not enabled in this server." }).catch(() => {});
-            delete g.logsWebhook;
-            cfg[gid] = g;
-            const ok = await writeConfig(cfg);
-            if (!ok) return interaction.editReply({ content: "❌ Could not save. Please try again." }).catch(() => {});
-            return interaction.editReply({ content: "✅ Logging disabled for this server." }).catch(() => {});
-          }
-          if (!/^https:\/\/(discord\.com|discordapp\.com)\/api\/webhooks\//.test(raw)) {
-            return interaction.editReply({ content: "❌ That doesn't look like a Discord webhook URL. Copy one from Server Settings → Integrations → Webhooks, or send `off` to disable logging." }).catch(() => {});
-          }
-          cfg[gid] = { ...(cfg[gid] || {}), logsWebhook: raw };
-          const ok = await writeConfig(cfg);
-          if (!ok) return interaction.editReply({ content: "❌ Could not save. Please try again." }).catch(() => {});
-          try {
-            await axios.post(raw, { content: "✅ Logging enabled. VALUTMOR command and button usage in this server will be posted here." }, { timeout: 8000 });
-          } catch {}
-          return interaction.editReply({ content: "✅ Logging enabled for this server. Every command and button use will be posted to your webhook. Send `off` to disable." }).catch(() => {});
-        } catch (err) {
-          console.error("setlogs failed:", err);
-          return interaction.editReply({ content: "❌ Failed to configure logging." }).catch(() => {});
-        }
-      }
-
       if (commandName === "list") {
         const viewerIsOwner = isOwnerId(interaction.user.id);
         const fields = commands.filter(command => viewerIsOwner || !/OWNER ONLY/i.test(command.description || "")).map(command => {
@@ -3638,7 +3257,7 @@ ${sharedLoader}
         }
       }
 
-      if (commandName === "setuppanel" || commandName === "setpanel") {
+      if (commandName === "setuppanel") {
         if (!hasPermission(interaction.member, interaction.guildId)) {
           return interaction.reply({ content: "❌ No permission.", ephemeral: true }).catch(() => {});
         }
@@ -4419,7 +4038,7 @@ async function startAllBots() {
       return;
     }
     try {
-      for (const name of ["keys", "botconfig", "blacklist", "premium", "premium_keys", "hwid_cooldowns"]) {
+      for (const name of ["keys", "botconfig", "blacklist", "premium", "hwid_cooldowns"]) {
         const data = await pullStore(name);
         if (name === "keys" && Array.isArray(data)) {
           storeCache.keys = data.map((k) => ({
