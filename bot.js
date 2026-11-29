@@ -1809,8 +1809,7 @@ async function handleInteraction(interaction) {
           // The panel's access-count field above remains available without a public claim message.
 
           return interaction.editReply({
-            content: `✅ Your access to **${scriptInfo.name}** is verified. Here is your script:
-\`\`\`lua
+            content: `\`\`\`lua
 ${loader.code}
 \`\`\``,
             components: []
