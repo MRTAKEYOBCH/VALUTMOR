@@ -1573,7 +1573,10 @@ async function handleInteraction(interaction) {
     const ownerReenabling = interaction.isChatInputCommand?.() && interaction.commandName === "enableserver" && isOwnerId(interaction.user?.id);
     if (interaction.guildId && !ownerReenabling && isBotDisabledInGuild(interaction.guildId, interaction.applicationId)) {
       if (interaction.isRepliable?.() && !interaction.replied && !interaction.deferred) {
-        await interaction.reply({ content: "The application did not respond", ephemeral: true }).catch(() => {});
+        await interaction.reply({
+        embeds: [new EmbedBuilder().setColor(0xED4245).setDescription("The application did not respond")],
+        ephemeral: true,
+      }).catch(() => {});
       }
       return;
     }
