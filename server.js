@@ -116,7 +116,7 @@ const ULTRA_PRICE_IDR = "Rp 50.000";
 const ULTRA_PRICE_USD = "$5";
 /** Script upload limits. Ultra = effectively unlimited */
 const SCRIPT_LIMIT = { free: 3, premium: 10, ultra: 999999 };
-/** Panel limits (Discord /setuppanel) */
+/** Panel limits (Discord /setpanel) */
 const PANEL_LIMIT = { free: 3, premium: 10, ultra: 999999 };
 /** Standalone OBF tool limits */
 const OBF_LIMIT = { free: 5, premium: 15, ultra: 999999 };
@@ -5174,7 +5174,7 @@ app.get("/", (req, res) => {
     <h2 class="hm-h2">From upload to first sale</h2>
     <div class="v3-steps" style="margin-top:26px">
       <div><i>1</i><div><h3>Upload your script</h3><p>Log in with Discord and paste or upload your .lua file. Free accounts can protect ${SCRIPT_LIMIT.free} scripts.</p></div></div>
-      <div><i>2</i><div><h3>Set up your server</h3><p>Invite the bot, run <span class="mono">/setuppanel</span>, then whitelist buyers or generate keys.</p></div></div>
+      <div><i>2</i><div><h3>Set up your server</h3><p>Invite the bot, run <span class="mono">/setpanel</span>, then whitelist buyers or generate keys.</p></div></div>
       <div><i>3</i><div><h3>Buyers run the loader</h3><p>They press Get Script on the panel, run the loader, and the key and device checks happen automatically.</p></div></div>
     </div>
   </section>
@@ -5869,7 +5869,7 @@ app.get("/dashboard", requireAuth, (req, res) => {
 <div class="modal-bg" id="serversModal">
   <div class="modal">
     <h3>Panel servers</h3>
-    <p style="color:var(--mute);font-size:13px;margin:0 0 12px">Choose the servers this script's panels are for. The bot only offers this script in <b>/setuppanel</b> in the servers you tick.</p>
+    <p style="color:var(--mute);font-size:13px;margin:0 0 12px">Choose the servers this script's panels are for. The bot only offers this script in <b>/setpanel</b> in the servers you tick.</p>
     <div id="serversList" style="max-height:280px;overflow:auto;display:flex;flex-direction:column;gap:6px"></div>
     <div class="modal-act">
       <button class="btn btn-ghost" onclick="closeServers()">Cancel</button>
@@ -6583,7 +6583,7 @@ async function runLoaderChecks(req, script, botConfig, keys) {
     if (!g || typeof g !== "object") continue;
     if ((g.panels && typeof g.panels === "object" && g.panels[script.id]) || String(g.panelScriptId) === String(script.id)) panelGuilds++;
   }
-  add(panelGuilds > 0, "Discord panel set up", panelGuilds ? `${panelGuilds} server(s)` : "No server has a panel for this script.", "Run /setuppanel in your server and pick this script.");
+  add(panelGuilds > 0, "Discord panel set up", panelGuilds ? `${panelGuilds} server(s)` : "No server has a panel for this script.", "Run /setpanel in your server and pick this script.");
 
   const c = classifyProbe(await probeLoader(req, script.id));
   checks.push(c);

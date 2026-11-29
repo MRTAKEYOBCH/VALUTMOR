@@ -368,7 +368,7 @@ function premiumRequiredReply(commandName, extraNote) {
       `The command \`/${commandName}\` is only available for **VALUTMOR Premium** users.\n\n` +
       `**Why upgrade?**\n` +
       `• 📜 **10 scripts** (Free: 2)\n` +
-      `• 🎛️ \`/setuppanel\` — up to **10 panels** (Free: 3 · Ultra: unlimited)\n` +
+      `• 🎛️ \`/setpanel\` — up to **10 panels** (Free: 3 · Ultra: unlimited)\n` +
       `• 🎮 \`/freemode\` — enable free mode on your scripts\n` +
       `• 🚫 \`/blacklistrole\` — blacklist roles\n` +
       `• 🔓 \`/unblacklist role\` — unblacklist roles\n` +
@@ -847,14 +847,14 @@ const createExtras = function createExtras(ctx) {
     // Script MUST have a panel set up
     const panelInfo = findPanelForScript(scriptId, interaction.guildId);
     if (!panelInfo || !panelInfo.channelId) {
-      return `❌ **${scriptInfo.name}** has no panel yet.\nRun \`/setuppanel\` for this script first before whitelisting.`;
+      return `❌ **${scriptInfo.name}** has no panel yet.\nRun \`/setpanel\` for this script first before whitelisting.`;
     }
     if (String(panelInfo.guildId) !== String(interaction.guildId)) {
       return `❌ **${scriptInfo.name}** belongs to a panel in a different server. Use /whitelist in the server where this script panel is configured.`;
     }
     const panelChannel = await interaction.guild.channels.fetch(String(panelInfo.channelId)).catch(() => null);
     if (!panelChannel || String(panelChannel.guild?.id) !== String(interaction.guildId)) {
-      return `❌ **${scriptInfo.name}** has a panel channel from a different server. Run /setuppanel again in this server before using /whitelist.`;
+      return `❌ **${scriptInfo.name}** has a panel channel from a different server. Run /setpanel again in this server before using /whitelist.`;
     }
 
     const previousKeys = readKeys();
@@ -1144,9 +1144,9 @@ const createExtras = function createExtras(ctx) {
         if (candidates.length === 0) {
           let reason;
           if (currentGuildScriptIds.size === 0) {
-            reason = "No script access panel is configured in this server. Ask the script uploader to run /setuppanel here for the website script, then run /whitelist again.";
+            reason = "No script access panel is configured in this server. Ask the script uploader to run /setpanel here for the website script, then run /whitelist again.";
           } else {
-            reason = "I couldn't find a live website script for the panels configured in this server. Ask the script uploader to re-run /setuppanel and make sure the bot can view the panel channel, then try /whitelist again.";
+            reason = "I couldn't find a live website script for the panels configured in this server. Ask the script uploader to re-run /setpanel and make sure the bot can view the panel channel, then try /whitelist again.";
           }
           await interaction.editReply({
             content: `❌ ${reason}`
@@ -1197,7 +1197,7 @@ const createExtras = function createExtras(ctx) {
         const guildPanel = findPanelForScript(scriptId, interaction.guildId);
         if (!guildPanel?.channelId) {
           await interaction.editReply({
-            content: "❌ That script is not configured in this server. Run `/setuppanel` here first.",
+            content: "❌ That script is not configured in this server. Run `/setpanel` here first.",
             components: []
           }).catch(() => {});
           return true;
@@ -1265,7 +1265,7 @@ async function handleAdditionalUtilityCommand(interaction, commandName) {
         new ButtonBuilder().setLabel("Dashboard").setStyle(ButtonStyle.Link).setURL(`${CONFIG.apiBase}/dashboard`),
         new ButtonBuilder().setLabel("Redeem key").setStyle(ButtonStyle.Link).setURL(`${CONFIG.apiBase}/redeem`)
       );
-      return interaction.editReply({ content: `**Website FAQ**\n• Upload or manage a script from the dashboard.\n• The uploader runs /setuppanel in this server to create its access panel.\n• An Administrator uses /setwhitelistrole to select the whitelist-manager role.\n• That role (and Administrators) can grant access with /whitelist to a user or role.\n• Premium/Ultra script owners can use /freemode to choose a 1-hour to 30-day free window and get one shared loader for everyone.\n• Free mode expires automatically; while enabled, anyone with the loader can access the script.\n• Script source is stored by the website; a panel is needed before the bot can grant access.`, components: [row] }).catch(() => {}), true;
+      return interaction.editReply({ content: `**Website FAQ**\n• Upload or manage a script from the dashboard.\n• The uploader runs /setpanel in this server to create its access panel.\n• An Administrator uses /setwhitelistrole to select the whitelist-manager role.\n• That role (and Administrators) can grant access with /whitelist to a user or role.\n• Premium/Ultra script owners can use /freemode to choose a 1-hour to 30-day free window and get one shared loader for everyone.\n• Free mode expires automatically; while enabled, anyone with the loader can access the script.\n• Script source is stored by the website; a panel is needed before the bot can grant access.`, components: [row] }).catch(() => {}), true;
     }
 
   } catch (err) {
@@ -1329,7 +1329,7 @@ const commands = [
     .setDescription("Set the buyer role for your script")
     .addRoleOption(o => o.setName("role").setDescription("Role given to users with a key").setRequired(true)),
   new SlashCommandBuilder()
-    .setName("setuppanel")
+    .setName("setpanel")
     .setDescription("Set up a script panel with usage instructions")
     .addStringOption(o => o.setName("title").setDescription("Panel title").setRequired(true)),
   new SlashCommandBuilder()
@@ -2385,7 +2385,7 @@ ${sharedLoader}
         }
       }
 
-      if (interaction.customId === "setuppanel_select") {
+      if (interaction.customId === "setpanel_select") {
         await interaction.deferReply({ ephemeral: true }).catch(() => {});
         try {
           const scriptId = interaction.values[0];
@@ -2522,11 +2522,11 @@ ${sharedLoader}
 
           const panelInfo = findPanelForScript(script.id, interaction.guildId);
           if (!panelInfo?.channelId) {
-            return interaction.editReply({ content: `❌ **${script.name}** has no access panel in this server. Run \/setuppanel first.`, components: [] }).catch(() => {});
+            return interaction.editReply({ content: `❌ **${script.name}** has no access panel in this server. Run \/setpanel first.`, components: [] }).catch(() => {});
           }
           const panelChannel = await interaction.guild.channels.fetch(String(panelInfo.channelId)).catch(() => null);
           if (!panelChannel || String(panelChannel.guildId) !== String(interaction.guildId)) {
-            return interaction.editReply({ content: `❌ The panel for **${script.name}** is missing from this server. Run \/setuppanel again.`, components: [] }).catch(() => {});
+            return interaction.editReply({ content: `❌ The panel for **${script.name}** is missing from this server. Run \/setpanel again.`, components: [] }).catch(() => {});
           }
 
           const existingKeys = readKeys().slice();
@@ -2800,7 +2800,7 @@ ${sharedLoader}
         try {
           const entries = await getPanelScriptsForGuild(interaction.guild);
           if (entries.length === 0) {
-            return interaction.editReply({ content: "No active website scripts with panels are configured in this server yet. The script uploader can run /setuppanel here." }).catch(() => {});
+            return interaction.editReply({ content: "No active website scripts with panels are configured in this server yet. The script uploader can run /setpanel here." }).catch(() => {});
           }
           const lines = entries.map(({ script, panel }) => {
             const name = String(script.name || "Unnamed script").replace(/[@`*_~|]/g, "").slice(0, 100);
@@ -2820,7 +2820,7 @@ ${sharedLoader}
           new ButtonBuilder().setLabel("Plans").setStyle(ButtonStyle.Link).setURL(`${CONFIG.apiBase}/pricing`)
         );
         return interaction.reply({
-          content: `**Website and whitelist quick start**\n1. Upload/manage scripts from the dashboard.\n2. The uploader runs /setuppanel in this server.\n3. An Administrator runs /setwhitelistrole; members with that role can use /whitelist.\nWebsite: /website, /myscripts, /mypanels.\nPanels: /panelscripts, /setuppanel.\nAccess: /whitelist; configure access with /setwhitelistrole and /setwhitelistchannel.\nPremium: /freemode asks for a 1-hour to 30-day duration and returns one shared loader.\nMore help: /websitefaq and /list.`,
+          content: `**Website and whitelist quick start**\n1. Upload/manage scripts from the dashboard.\n2. The uploader runs /setpanel in this server.\n3. An Administrator runs /setwhitelistrole; members with that role can use /whitelist.\nWebsite: /website, /myscripts, /mypanels.\nPanels: /panelscripts, /setpanel.\nAccess: /whitelist; configure access with /setwhitelistrole and /setwhitelistchannel.\nPremium: /freemode asks for a 1-hour to 30-day duration and returns one shared loader.\nMore help: /websitefaq and /list.`,
           components: [row],
           ephemeral: true
         }).catch(() => {});
@@ -3102,7 +3102,7 @@ ${sharedLoader}
             `**Free plan:** 2 scripts, 2 panels, lifetime whitelist, key system & HWID lock.\n\n` +
             `**Unlock Premium features:**\n` +
             `• 📜 **10 scripts** (Free: 2)\n` +
-            `• 🎛️ \`/setuppanel\` — up to **10 panels** (Free: 3 · Ultra: unlimited)\n` +
+            `• 🎛️ \`/setpanel\` — up to **10 panels** (Free: 3 · Ultra: unlimited)\n` +
             `• 🎮 \`/freemode\` — Timed free access (1h–30d) + shared loader\n` +
             `• 🚫 \`/blacklistrole\` — Blacklist roles from using your scripts\n` +
             `• 🔓 \`/unblacklist role\` — Unblacklist roles\n` +
@@ -3257,7 +3257,7 @@ ${sharedLoader}
         }
       }
 
-      if (commandName === "setuppanel") {
+      if (commandName === "setpanel") {
         if (!hasPermission(interaction.member, interaction.guildId)) {
           return interaction.reply({ content: "❌ No permission.", ephemeral: true }).catch(() => {});
         }
@@ -3273,7 +3273,7 @@ ${sharedLoader}
               (limitInfo.ultra
                 ? `Ultra is unlimited. Try replacing an existing panel for this script.`
                 : limitInfo.premium
-                  ? `Premium users can create up to **${limitInfo.max} panels**. Re-run \`/setuppanel\` for a script that already has a panel to replace it.`
+                  ? `Premium users can create up to **${limitInfo.max} panels**. Re-run \`/setpanel\` for a script that already has a panel to replace it.`
                   : `Free users can create up to **${limitInfo.max} panels**.\nUpgrade to Premium (10) or Ultra (unlimited).`),
             components: limitInfo.premium ? [] : [new ActionRowBuilder().addComponents(
               new ButtonBuilder().setLabel("💎 Buy Premium / Ultra").setStyle(ButtonStyle.Link).setURL(PREMIUM_INFO.discord)
@@ -3302,7 +3302,7 @@ ${sharedLoader}
           setTimeout(() => panelTempData.delete(interaction.user.id), 5 * 60 * 1000);
 
           const select = new StringSelectMenuBuilder()
-            .setCustomId("setuppanel_select").setPlaceholder("Select a script for this panel...").addOptions(scriptSelectOptions(myScripts));
+            .setCustomId("setpanel_select").setPlaceholder("Select a script for this panel...").addOptions(scriptSelectOptions(myScripts));
 
           return interaction.editReply({
             content: `Select which script you want to use for this panel:\n_Panel usage: **${limitInfo.count}/${limitInfo.max}**_`,
@@ -3743,7 +3743,7 @@ ${sharedLoader}
 
           const guildScripts = await getPanelScriptsForGuild(interaction.guild);
           if (guildScripts.length === 0) {
-            return interaction.editReply({ content: "❌ This server has no active script panels. A script owner must run /setuppanel here first." }).catch(() => {});
+            return interaction.editReply({ content: "❌ This server has no active script panels. A script owner must run /setpanel here first." }).catch(() => {});
           }
           const availableScripts = guildScripts.map(entry => entry.script);
           const select = new StringSelectMenuBuilder()
@@ -4007,7 +4007,7 @@ ${sharedLoader}
     // Safety net: a panel button that matched nothing above must never fail silently
     if (interaction.isButton() && !interaction.replied && !interaction.deferred) {
       console.warn(`[interaction] Unhandled button id=${interaction.customId} guild=${interaction.guildId}`);
-      return interaction.reply({ content: "❌ This panel button is not recognized. Ask the owner to run /setuppanel again.", ephemeral: true }).catch(() => {});
+      return interaction.reply({ content: "❌ This panel button is not recognized. Ask the owner to run /setpanel again.", ephemeral: true }).catch(() => {});
     }
 
   } catch (err) {
