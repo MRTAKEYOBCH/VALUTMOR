@@ -1915,7 +1915,17 @@ ${loader.code}
           const scriptId = customId.includes(":") ? customId.split(":")[1] : null;
           const keys = readKeys();
           const userKeys = keys.filter(k => String(k.userId) === String(interaction.user.id));
-          if (userKeys.length === 0) return interaction.editReply({ content: "❌ You don't have any active key!" }).catch(() => {});
+          if (userKeys.length === 0 || (scriptId && userKeys.every(k => k.scriptId !== scriptId))) {
+            const nwEmbed = new EmbedBuilder()
+              .setColor(0x9B1E18)
+              .setTitle("Not whitelisted!")
+              .setDescription(
+                "You need to be whitelisted to view your stats.\n" +
+                "If you have a script key, click on the Redeem button below to redeem it"
+              )
+              .setTimestamp();
+            return interaction.editReply({ embeds: [nwEmbed], components: [] }).catch(() => {});
+          }
 
           const relevantKeys = scriptId ? userKeys.filter(k => k.scriptId === scriptId) : userKeys;
           let stats = `📊 **YOUR KEY STATUS**\n\n`;
