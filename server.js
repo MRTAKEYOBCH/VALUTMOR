@@ -2140,14 +2140,14 @@ function requireInternalSecret(req, res, next) {
 
 // ==================== UI KIT ====================
 
-const FONTS = `<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin><link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&family=JetBrains+Mono:wght@400;500;600;700&family=Sora:wght@400;500;600;700;800&family=Playfair+Display:ital,wght@0,500;0,600;0,700;0,800;1,500;1,600&display=swap" rel="stylesheet">`;
+const FONTS = `<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin><link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&family=JetBrains+Mono:wght@400;500;600;700&family=Sora:wght@400;500;600;700;800&family=Space+Grotesk:wght@500;600;700&display=swap" rel="stylesheet">`;
 
 const FAVICON = `<link rel="apple-touch-icon" sizes="192x192" href="/valutmor-icon-192.png">
 <link rel="icon" type="image/png" sizes="192x192" href="/valutmor-icon-192.png">
 <link rel="manifest" href="/site.webmanifest">`;
 
 const CSS = `
-@import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&family=JetBrains+Mono:wght@400;500;600;700&family=Sora:wght@400;500;600;700;800&family=Playfair+Display:ital,wght@0,500;0,600;0,700;0,800;1,500;1,600&display=swap');
+@import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&family=JetBrains+Mono:wght@400;500;600;700&family=Sora:wght@400;500;600;700;800&family=Space+Grotesk:wght@500;600;700&display=swap');
 
 :root{
   --bg:#050b16;
@@ -3025,6 +3025,48 @@ a:hover{color:var(--amber)}
 .foot-in{letter-spacing:.8px}
 .term{border-radius:18px!important}
 .hm-stats,.hm-stats>div{border-radius:16px}
+/* ===== VALUTMOR TECHNICAL (final layer) ===== */
+:root,html:not([data-theme]){
+  --bg:#05070a;--bg2:#090c11;
+  --panel:#0b0f14;--panel2:#101620;
+  --line:rgba(255,209,92,.13);--line2:rgba(255,209,92,.34);
+  --gold:#ffd24a;--amber:#ffe28a;--chrome:#f7e9b0;
+  --ink:#f2f5f9;--mute:#8b98a8;--mute2:#5a6675;
+  --grad-gold:linear-gradient(120deg,#fff3b0 0%,#ffd24a 45%,#e29a1f 100%);
+  --radius:6px;--radius-lg:9px;
+  --shadow-glow:0 0 60px rgba(255,210,74,.10);
+  --grad-mesh:radial-gradient(900px 480px at 70% -12%,rgba(255,210,74,.10),transparent 60%),radial-gradient(700px 500px at 8% 30%,rgba(80,180,255,.06),transparent 60%);
+}
+body{
+  font-family:'Inter',system-ui,sans-serif;
+  background-image:linear-gradient(rgba(255,210,74,.035) 1px,transparent 1px),linear-gradient(90deg,rgba(255,210,74,.035) 1px,transparent 1px),var(--grad-mesh);
+  background-size:46px 46px,46px 46px,auto;background-attachment:fixed;
+  font-size:15px;line-height:1.6;letter-spacing:0;
+}
+h1,h2,h3,h4,.hm-title,.hero h1,.db-hero h1,.brand{font-family:'Space Grotesk','Sora',sans-serif!important;font-weight:700!important;letter-spacing:-1px!important}
+.hm-title em,.hero h1 em{font-style:normal!important;letter-spacing:-1px!important}
+.panel-kicker,.hm-kicker,.db-kicker,.term-bar span{font-family:var(--mono)!important;letter-spacing:3.5px!important;color:var(--gold)!important;font-weight:600!important;font-size:10.5px!important;text-transform:uppercase}
+.btn{border-radius:7px!important;text-transform:uppercase;letter-spacing:1.1px!important;font-size:12.5px;font-weight:700;padding:13px 22px}
+.btn-sm{font-size:11.5px;padding:8px 14px}
+.btn-gold{box-shadow:0 0 26px rgba(255,210,74,.35),inset 0 1px 0 rgba(255,255,255,.4)}
+.btn-gold:hover{box-shadow:0 0 40px rgba(255,210,74,.5)}
+.btn-ghost{background:rgba(255,255,255,.02)}
+.btn-ghost:hover{border-color:var(--gold);color:var(--gold);box-shadow:0 0 22px rgba(255,210,74,.18)}
+.workspace-panel,.card,.plan,.stat,.sc,.box,.form,.steps>div,.rows>div,.hm-grid>div,.hm-steps>div,.db-card,.db-hero,.db-bot,.hm-band{border-radius:8px!important}
+.hm-band,.db-hero{border-radius:10px!important}
+input,textarea,select{border-radius:6px!important;background:rgba(255,255,255,.03)!important;border:1px solid var(--line)!important}
+input:focus,textarea:focus,select:focus{border-color:var(--gold)!important;box-shadow:0 0 0 3px rgba(255,210,74,.12)}
+.term{border-radius:9px!important;border:1px solid var(--line2)!important;box-shadow:0 0 50px rgba(255,210,74,.08)}
+.hm-stats,.hm-stats>div{border-radius:7px}
+.stat b,.hm-stats b,.hm-stats strong{font-family:var(--mono)!important;letter-spacing:-1px;text-shadow:0 0 18px rgba(255,210,74,.45)}
+.badge{border-radius:4px}
+.sc-ic{border-radius:8px;font-family:var(--mono);font-weight:700;box-shadow:0 0 18px rgba(255,210,74,.3)}
+.meter,.meter i{border-radius:99px}
+.side-nav a.on::before{background:var(--gold);box-shadow:0 0 10px rgba(255,210,74,.8)}
+.nav-links a.on,.side-nav a.on{color:var(--gold);text-shadow:0 0 14px rgba(255,210,74,.4)}
+a:hover{color:var(--amber)}
+.section{padding:72px 0}
+.foot-in{letter-spacing:.5px}
 
 `;
 
@@ -3098,7 +3140,7 @@ function page({ req, title, active, body, script, bare, workspace = false }) {
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width,initial-scale=1.0">
 <title>${escapeHtml(title.replaceAll("THE LAB", "VALUTMOR"))}</title>
-<meta name="theme-color" content="#0a0805">
+<meta name="theme-color" content="#05070a">
 ${FAVICON}
 ${FONTS}
 <style>${CSS}</style>
