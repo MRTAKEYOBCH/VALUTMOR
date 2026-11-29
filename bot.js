@@ -92,8 +92,6 @@ const BLACKLIST_FILE = path.join(DATA_DIR, "blacklist.json");
 const PREMIUM_FILE = path.join(DATA_DIR, "premium.json");
 const HWID_COOLDOWN_FILE = path.join(DATA_DIR, "hwid_cooldowns.json");
 const COOKIES_FILE = path.join(DATA_DIR, "cookies.json");
-const PREMIUM_KEYS_FILE = path.join(DATA_DIR, "premium_keys.json");
-const BOT2_LOGINS_FILE = path.join(DATA_DIR, "bot2_logins.json");
 
 if (!fs.existsSync(DATA_DIR)) fs.mkdirSync(DATA_DIR, { recursive: true });
 
@@ -115,7 +113,6 @@ const storeCache = {
   botconfig: {},
   blacklist: [],
   premium: {},
-  premium_keys: [],
   hwid_cooldowns: {},
   cookies: [],
 };
@@ -261,7 +258,6 @@ async function initStoreFromServer() {
     ["botconfig", CONFIG_FILE, {}],
     ["blacklist", BLACKLIST_FILE, []],
     ["premium", PREMIUM_FILE, {}],
-    ["premium_keys", PREMIUM_KEYS_FILE, []],
     ["hwid_cooldowns", HWID_COOLDOWN_FILE, {}],
     ["cookies", COOKIES_FILE, []],
   ];
@@ -326,38 +322,6 @@ function isUltraLocal(userId) {
   if (!entry) return false;
   if (entry.expiry && new Date(entry.expiry) < new Date()) return false;
   return String(entry.plan || "").toLowerCase() === "ultra";
-}
-
-// ==================== BOT-2 API-KEY LOGIN GATE ====================
-function readPremiumKeys() { return Array.isArray(storeCache.premium_keys) ? storeCache.premium_keys : []; }
-
-let bot2State = { users: [], guilds: [] };
-try {
-  const loaded = localRead(BOT2_LOGINS_FILE, null);
-  if (loaded && Array.isArray(loaded.users)) bot2State = { users: loaded.users, guilds: Array.isArray(loaded.guilds) ? loaded.guilds : [] };
-  else if (Array.isArray(loaded)) bot2State = { users: loaded, guilds: [] };
-} catch {}
-const bot2LoggedIn = new Set(bot2State.users.map(String));
-const bot2UnlockedGuilds = new Set(bot2State.guilds.map(String));
-function saveBot2Logins() {
-  try {
-    fs.writeFileSync(BOT2_LOGINS_FILE, JSON.stringify({ users: [...bot2LoggedIn], guilds: [...bot2UnlockedGuilds] }, null, 2));
-  } catch (err) {
-    console.warn("bot2 logins save failed:", err.message);
-  }
-}
-const clientBotConfig = new Map();
-async function registerFullCommandsForGuild(client, guildId) {
-  const cfg = clientBotConfig.get(client);
-  if (!cfg || cfg.id !== "2") return;
-  const rest = new REST({ version: "10" }).setToken(cfg.token);
-  const applicationId = client.application?.id || cfg.clientId;
-  try {
-    await rest.put(Routes.applicationGuildCommands(applicationId, String(guildId)), { body: commands });
-    console.log(`✅ [${cfg.name}] Full command set registered in guild ${guildId} after a successful login.`);
-  } catch (err) {
-    console.error(`❌ [${cfg.name}] Post-login command registration failed for guild ${guildId}:`, err.rawError || err);
-  }
 }
 
 async function checkPremium(userId) {
@@ -1312,14 +1276,7 @@ async function handleAdditionalUtilityCommand(interaction, commandName) {
   return true;
 }
 
-const loginCommand = new SlashCommandBuilder()
-  .setName("login")
-  .setDescription("Log in with your premium or ultra API key to unlock this bot")
-  .addStringOption((o) => o.setName("api_key").setDescription("Your premium or ultra API key").setRequired(true));
-const loginOnly = [loginCommand];
-
 const commands = [
-  loginCommand,
   new SlashCommandBuilder()
     .setName("list")
     .setDescription("Publicly show all bot commands and what they do"),
@@ -1434,7 +1391,6 @@ const commands = [
 
 // ==================== ATTACH HANDLERS TO A CLIENT ====================
 function attachClientHandlers(client, botConfig) {
-  clientBotConfig.set(client, botConfig);
   client.once("ready", async () => {
     const rest = new REST({ version: "10" }).setToken(botConfig.token);
     const applicationId = client.application?.id || botConfig.clientId;
@@ -1472,15 +1428,10 @@ function attachClientHandlers(client, botConfig) {
     }
 
     // Guild commands appear immediately and are the only registered copies.
-    // Bot 2 is locked until login: it only exposes /login until a premium or ultra key logs in there.
-    const guildCommandSet = (botConfig) => (botConfig.id === "2"
-      ? (bot2UnlockedGuilds.has(String(guild.id)) ? commands : loginOnly)
-      : commands);
     for (const guild of client.guilds.cache.values()) {
-      const set = guildCommandSet(botConfig);
       try {
-        await rest.put(Routes.applicationGuildCommands(applicationId, guild.id), { body: set });
-        console.log(`✅ [${botConfig.name}] Registered ${set.length} commands in ${guild.name} (${guild.id}).`);
+        await rest.put(Routes.applicationGuildCommands(applicationId, guild.id), { body: commands });
+        console.log(`✅ [${botConfig.name}] Registered ${commands.length} commands in ${guild.name} (${guild.id}).`);
       } catch (err) {
         console.error(`❌ [${botConfig.name}] Guild command registration failed for ${guild.name} (${guild.id}):`, err.rawError || err);
       }
@@ -1499,9 +1450,8 @@ function attachClientHandlers(client, botConfig) {
     try {
       const rest = new REST({ version: "10" }).setToken(botConfig.token);
       const applicationId = client.application?.id || botConfig.clientId;
-      const newGuildSet = botConfig.id === "2" && !bot2UnlockedGuilds.has(String(guild.id)) ? loginOnly : commands;
-      await rest.put(Routes.applicationGuildCommands(applicationId, guild.id), { body: newGuildSet });
-      console.log(`✅ [${botConfig.name}] Registered ${newGuildSet.length} commands in new guild ${guild.name}.`);
+      await rest.put(Routes.applicationGuildCommands(applicationId, guild.id), { body: commands });
+      console.log(`✅ [${botConfig.name}] Registered ${commands.length} commands in new guild ${guild.name}.`);
     } catch (err) {
       console.error(`❌ [${botConfig.name}] New-guild command registration failed:`, err.rawError || err);
     }
@@ -1624,19 +1574,6 @@ async function handleInteraction(interaction) {
     if (interaction.guildId && !ownerReenabling && isBotDisabledInGuild(interaction.guildId, interaction.applicationId)) {
       if (interaction.isRepliable?.() && !interaction.replied && !interaction.deferred) {
         await interaction.reply({ content: "🔕 This bot has been disabled in this server.", ephemeral: true }).catch(() => {});
-      }
-      return;
-    }
-    // Bot 2 is locked until the user logs in with a premium or ultra API key.
-    const interactingBotConfig = clientBotConfig.get(interaction.client);
-    if (
-      interactingBotConfig && interactingBotConfig.id === "2" &&
-      interaction.isChatInputCommand() && interaction.commandName !== "login" &&
-      !isOwnerId(interaction.user?.id) &&
-      !bot2LoggedIn.has(String(interaction.user?.id || ""))
-    ) {
-      if (interaction.isRepliable?.() && !interaction.replied && !interaction.deferred) {
-        await interaction.reply({ content: "🔒 You need to /login with your premium or ultra API key first.", ephemeral: true }).catch(() => {});
       }
       return;
     }
@@ -2672,84 +2609,6 @@ ${sharedLoader}
     // ==================== SLASH COMMANDS ====================
     if (interaction.isChatInputCommand()) {
       const commandName = interaction.commandName;
-      if (commandName === "login") {
-        await interaction.deferReply({ ephemeral: true }).catch(() => {});
-        try {
-          const raw = String(interaction.options.getString("api_key") || "").trim().toUpperCase();
-          if (!/^(?:VALUTMOR|THELAB|KINGMOR)-[0-9A-F]{6}-[0-9A-F]{6}-[0-9A-F]{6}$/.test(raw)) {
-            return interaction.editReply({ content: "❌ Invalid API key format. Keys look like VALUTMOR-XXXXXX-XXXXXX-XXXXXX." }).catch(() => {});
-          }
-          const keys = readPremiumKeys();
-          const entry = keys.find((k) => k.key === raw);
-          if (!entry) {
-            return interaction.editReply({ content: "❌ That API key was not found. Check it and try again." }).catch(() => {});
-          }
-          if (entry.redeemedBy && String(entry.redeemedBy) !== String(interaction.user.id)) {
-            return interaction.editReply({ content: "❌ This API key is already used by another Discord account." }).catch(() => {});
-          }
-          const now = Date.now();
-          if (entry.redeemedAt && typeof entry.durationMs === "number" && Number.isFinite(entry.durationMs)) {
-            const keyExpiry = new Date(entry.redeemedAt).getTime() + entry.durationMs;
-            if (Number.isFinite(keyExpiry) && keyExpiry < now) {
-              return interaction.editReply({ content: "❌ This API key has expired." }).catch(() => {});
-            }
-          }
-          const plan = String(entry.plan || "premium").toLowerCase() === "ultra" ? "ultra" : "premium";
-          const premiumMap = { ...readPremium() };
-          const existing = premiumMap[String(interaction.user.id)];
-          let newExpiry;
-          if (entry.durationMs === null || entry.durationMs === undefined) {
-            newExpiry = null;
-          } else if (existing && !existing.expiry) {
-            newExpiry = null;
-          } else {
-            const current = existing && existing.expiry ? new Date(existing.expiry).getTime() : 0;
-            const base = current > now ? current : now;
-            newExpiry = new Date(base + entry.durationMs).toISOString();
-          }
-          const prevPlan = existing && (!existing.expiry || new Date(existing.expiry) > new Date())
-            ? String(existing.plan || "premium").toLowerCase()
-            : null;
-          const finalPlan = prevPlan === "ultra" || plan === "ultra" ? "ultra" : plan;
-          premiumMap[String(interaction.user.id)] = {
-            plan: finalPlan,
-            expiry: newExpiry,
-            since: existing?.since || new Date().toISOString(),
-            updatedAt: new Date().toISOString(),
-            via: "key",
-          };
-          const premiumSaved = await writePremium(premiumMap);
-          if (!entry.redeemedBy) {
-            entry.redeemedBy = String(interaction.user.id);
-            entry.redeemedByUsername = interaction.user.username;
-            entry.redeemedAt = new Date().toISOString();
-          }
-          storeCache.premium_keys = keys;
-          const keysSaved = await queuePush("premium_keys", keys);
-          if (!premiumSaved || !keysSaved) {
-            return interaction.editReply({ content: "❌ Could not save your login to the database. Please try again." }).catch(() => {});
-          }
-          bot2LoggedIn.add(String(interaction.user.id));
-          if (interaction.guildId) {
-            bot2UnlockedGuilds.add(String(interaction.guildId));
-            await registerFullCommandsForGuild(interaction.client, interaction.guildId);
-          }
-          saveBot2Logins();
-          const embed = new EmbedBuilder()
-            .setColor(0x22c55e)
-            .setTitle("✅ Logged in!")
-            .setDescription(
-              `You are logged in with your **${finalPlan === "ultra" ? "Ultra Premium" : "Premium"}** API key.\n` +
-              `Expiry: ${newExpiry ? new Date(newExpiry).toLocaleDateString() : "♾️ Lifetime"}\n` +
-              "All bot commands are now unlocked for you."
-            )
-            .setTimestamp();
-          return interaction.editReply({ embeds: [embed] }).catch(() => {});
-        } catch (err) {
-          console.error("Login command error:", err);
-          return interaction.editReply({ content: "❌ Failed to log in. Please try again." }).catch(() => {});
-        }
-      }
       if (commandName === "list") {
         const viewerIsOwner = isOwnerId(interaction.user.id);
         const fields = commands.filter(command => viewerIsOwner || !/OWNER ONLY/i.test(command.description || "")).map(command => {
@@ -4176,7 +4035,7 @@ async function startAllBots() {
       return;
     }
     try {
-      for (const name of ["keys", "botconfig", "blacklist", "premium", "premium_keys", "hwid_cooldowns"]) {
+      for (const name of ["keys", "botconfig", "blacklist", "premium", "hwid_cooldowns"]) {
         const data = await pullStore(name);
         if (name === "keys" && Array.isArray(data)) {
           storeCache.keys = data.map((k) => ({
