@@ -2140,14 +2140,14 @@ function requireInternalSecret(req, res, next) {
 
 // ==================== UI KIT ====================
 
-const FONTS = `<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin><link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&family=JetBrains+Mono:wght@400;500;600;700&family=Sora:wght@400;500;600;700;800&family=Space+Grotesk:wght@500;600;700&display=swap" rel="stylesheet">`;
+const FONTS = `<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin><link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&family=JetBrains+Mono:wght@400;500;600;700&family=Sora:wght@400;500;600;700;800&family=Outfit:wght@400;500;600;700&family=Unbounded:wght@500;600;700&display=swap" rel="stylesheet">`;
 
 const FAVICON = `<link rel="apple-touch-icon" sizes="192x192" href="/valutmor-icon-192.png">
 <link rel="icon" type="image/png" sizes="192x192" href="/valutmor-icon-192.png">
 <link rel="manifest" href="/site.webmanifest">`;
 
 const CSS = `
-@import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&family=JetBrains+Mono:wght@400;500;600;700&family=Sora:wght@400;500;600;700;800&family=Space+Grotesk:wght@500;600;700&display=swap');
+@import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&family=JetBrains+Mono:wght@400;500;600;700&family=Sora:wght@400;500;600;700;800&family=Outfit:wght@400;500;600;700&family=Unbounded:wght@500;600;700&display=swap');
 
 :root{
   --bg:#050b16;
@@ -3115,6 +3115,47 @@ a:hover{color:var(--amber)}
 .v3-hero-r .term-body{min-height:0;padding:18px 20px}
 .v3-strip b{font-size:22px}
 
+/* ===== VALUTMOR NEON VIOLET (final layer) ===== */
+:root,html:not([data-theme]){
+  --bg:#08040f;--bg2:#0d0718;
+  --panel:#120a1f;--panel2:#1a0f2b;
+  --line:rgba(167,139,250,.17);--line2:rgba(167,139,250,.42);
+  --gold:#a78bfa;--amber:#c4b5fd;--chrome:#ddd6fe;
+  --ink:#f3f0ff;--mute:#a79dbf;--mute2:#6f6490;
+  --violet:#8b5cf6;--violet2:#a78bfa;--cyan:#22d3ee;
+  --grad-gold:linear-gradient(120deg,#c084fc 0%,#8b5cf6 45%,#6d28d9 100%);
+  --grad-violet:linear-gradient(135deg,#a78bfa 0%,#7c3aed 60%,#4c1d95 100%);
+  --shadow-glow:0 0 70px rgba(139,92,246,.22);
+  --grad-mesh:radial-gradient(1000px 560px at 78% -10%,rgba(139,92,246,.22),transparent 60%),radial-gradient(760px 520px at 4% 28%,rgba(34,211,238,.10),transparent 60%),radial-gradient(820px 480px at 50% 115%,rgba(192,132,252,.12),transparent 62%);
+}
+body{font-family:'Outfit','Inter',system-ui,sans-serif;letter-spacing:0;
+  background-image:linear-gradient(rgba(167,139,250,.045) 1px,transparent 1px),linear-gradient(90deg,rgba(167,139,250,.045) 1px,transparent 1px),var(--grad-mesh)}
+h1,h2,h3,h4,.hm-title,.hero h1,.db-hero h1,.brand{font-family:'Unbounded','Outfit',sans-serif!important;font-weight:600!important;letter-spacing:-.5px!important}
+.v3-hero .hm-title{font-size:clamp(26px,3.2vw,42px)!important;line-height:1.14}
+.v3-hero .hm-title em{background:var(--grad-gold);-webkit-background-clip:text;background-clip:text;color:transparent;text-shadow:none!important;font-weight:600!important}
+::selection{background:rgba(139,92,246,.4);color:#fff}
+.btn{border-radius:10px!important;text-transform:none;letter-spacing:.2px!important;font-size:14px}
+.btn-gold{background:var(--grad-gold)!important;color:#fff!important;box-shadow:0 0 28px rgba(139,92,246,.45),inset 0 1px 0 rgba(255,255,255,.25)}
+.btn-gold:hover{box-shadow:0 0 44px rgba(139,92,246,.6)}
+.btn-ghost:hover{border-color:var(--violet2);color:var(--violet2);box-shadow:0 0 22px rgba(139,92,246,.25)}
+.btn-discord{background:#6366f1!important;box-shadow:0 0 24px rgba(99,102,241,.4)}
+.workspace-panel,.card,.plan,.stat,.sc,.box,.form,.steps>div,.rows>div,.hm-grid>div,.hm-steps>div,.db-card,.db-hero,.db-bot,.hm-band,.v3-band{border-radius:14px!important;background-image:linear-gradient(160deg,rgba(255,255,255,.028),transparent 55%)}
+.v3-band{background:linear-gradient(90deg,rgba(139,92,246,.12),rgba(34,211,238,.05) 70%)}
+.v3-chip{color:var(--violet2);border-color:var(--line2);background:rgba(139,92,246,.08)}
+.v3-strip b{color:#c4b5fd;text-shadow:0 0 20px rgba(139,92,246,.55)}
+.v3-steps i{border-color:var(--line2);color:#c4b5fd;box-shadow:0 0 16px rgba(139,92,246,.35);background:rgba(139,92,246,.12)}
+.v3-steps>div:before{background:linear-gradient(180deg,var(--violet2),transparent)}
+input:focus,textarea:focus,select:focus{border-color:var(--violet2)!important;box-shadow:0 0 0 3px rgba(139,92,246,.18)!important}
+.term{border:1px solid var(--line2)!important;box-shadow:0 0 60px rgba(139,92,246,.16)!important}
+.term-bar span{color:var(--violet2)!important}
+.side-nav a.on::before{background:var(--violet2);box-shadow:0 0 12px rgba(139,92,246,.9)}
+.nav-links a.on,.side-nav a.on{color:#c4b5fd;text-shadow:0 0 16px rgba(139,92,246,.5);background:rgba(139,92,246,.1)}
+a:hover{color:var(--violet2)}
+.sc-ic{box-shadow:0 0 20px rgba(139,92,246,.4)}
+.meter{background:rgba(139,92,246,.14)}
+.badge{letter-spacing:.4px}
+input,textarea,select{background:rgba(167,139,250,.05)!important;border:1px solid var(--line)!important}
+
 `;
 
 const SHARED_JS = `
@@ -3187,7 +3228,7 @@ function page({ req, title, active, body, script, bare, workspace = false }) {
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width,initial-scale=1.0">
 <title>${escapeHtml(title.replaceAll("THE LAB", "VALUTMOR"))}</title>
-<meta name="theme-color" content="#05070a">
+<meta name="theme-color" content="#08040f">
 ${FAVICON}
 ${FONTS}
 <style>${CSS}</style>
