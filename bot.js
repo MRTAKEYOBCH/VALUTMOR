@@ -1573,7 +1573,7 @@ async function handleInteraction(interaction) {
     const ownerReenabling = interaction.isChatInputCommand?.() && interaction.commandName === "enableserver" && isOwnerId(interaction.user?.id);
     if (interaction.guildId && !ownerReenabling && isBotDisabledInGuild(interaction.guildId, interaction.applicationId)) {
       if (interaction.isRepliable?.() && !interaction.replied && !interaction.deferred) {
-        await interaction.reply({ content: "❌ **The bot is currently offline.** Please try again later.", ephemeral: true }).catch(() => {});
+        await interaction.reply({ content: "The application did not respond", ephemeral: false }).catch(() => {});
       }
       return;
     }
