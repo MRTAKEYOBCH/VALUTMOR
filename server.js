@@ -3108,6 +3108,13 @@ a:hover{color:var(--amber)}
 @media(max-width:960px){.v3-hero{grid-template-columns:1fr;gap:28px;padding-top:40px}.v3-hero-l{text-align:center}.v3-hero-l .hm-cta{justify-content:center}}
 @media(max-width:860px){.v3-spec{grid-template-columns:1fr;gap:0}.v3-strip{grid-template-columns:repeat(2,1fr)}.v3-strip>div{border-bottom:1px solid var(--line)}.v3-strip>div:nth-child(odd){border-left:none}.v3-strip>div:nth-child(n+3){border-bottom:none}.v3-band{flex-direction:column;text-align:center}.v3-dgrid{grid-template-columns:1fr}.v3-dside{position:static}}
 
+/* ===== STRUCTURE V3 POLISH ===== */
+.v3-hero .hm-title{font-size:clamp(34px,4vw,52px)!important;line-height:1.08;margin-bottom:0}
+.v3-hero .hm-lead{margin-top:16px}
+.v3-hero-r .term{height:auto;min-height:0;transform:none;align-self:center}
+.v3-hero-r .term-body{min-height:0;padding:18px 20px}
+.v3-strip b{font-size:22px}
+
 `;
 
 const SHARED_JS = `
