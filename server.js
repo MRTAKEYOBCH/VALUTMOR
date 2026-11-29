@@ -3067,6 +3067,46 @@ input:focus,textarea:focus,select:focus{border-color:var(--gold)!important;box-s
 a:hover{color:var(--amber)}
 .section{padding:72px 0}
 .foot-in{letter-spacing:.5px}
+/* ===== VALUTMOR STRUCTURE V3 ===== */
+.v3-hero{display:grid;grid-template-columns:1.05fr .95fr;gap:44px;align-items:center;padding:64px 0 40px}
+.v3-hero-l{text-align:left}
+.v3-hero-l .hm-cta{justify-content:flex-start}
+.v3-hero-l .hm-lead{margin-bottom:26px}
+.v3-hero-r .term{box-shadow:0 0 80px rgba(255,210,74,.10)}
+.v3-strip{display:grid;grid-template-columns:repeat(4,1fr);border-top:1px solid var(--line);border-bottom:1px solid var(--line)}
+.v3-strip>div{padding:22px 10px;text-align:center;border-left:1px solid var(--line)}
+.v3-strip>div:first-child{border-left:none}
+.v3-strip b{font-family:var(--mono);font-size:26px;color:var(--gold);text-shadow:0 0 18px rgba(255,210,74,.45);display:block;margin-bottom:4px}
+.v3-strip span{font-size:10px;letter-spacing:2.5px;text-transform:uppercase;color:var(--mute2);font-family:var(--mono)}
+.v3-spec{display:grid;grid-template-columns:1fr 1fr;gap:0 48px;border-top:1px solid var(--line);margin-top:24px}
+.v3-spec>div{display:flex;gap:18px;padding:24px 0;border-bottom:1px solid var(--line);align-items:flex-start}
+.v3-spec i{font-style:normal;font-family:var(--mono);color:var(--gold);font-size:13px;letter-spacing:1px;min-width:30px;padding-top:3px}
+.v3-spec h3{font-size:16px;margin-bottom:4px}
+.v3-spec p{color:var(--mute);font-size:14px;line-height:1.55}
+.v3-steps{position:relative;max-width:640px}
+.v3-steps>div{display:flex;gap:18px;position:relative;padding:0 0 28px 0}
+.v3-steps>div:before{content:"";position:absolute;left:14px;top:34px;bottom:-6px;width:1px;background:var(--line2)}
+.v3-steps>div:last-child:before{display:none}
+.v3-steps i{font-style:normal;width:29px;height:29px;border-radius:50%;display:grid;place-items:center;background:var(--panel2);border:1px solid var(--line2);color:var(--gold);font-family:var(--mono);font-size:12px;flex:none;box-shadow:0 0 14px rgba(255,210,74,.25)}
+.v3-steps h3{font-size:16px;margin:4px 0}
+.v3-steps p{color:var(--mute);font-size:14px}
+.v3-band{display:flex;align-items:center;justify-content:space-between;gap:20px;border:1px solid var(--line2);border-radius:10px;padding:26px 28px;background:linear-gradient(90deg,rgba(255,210,74,.07),transparent 60%)}
+.v3-band h2{font-size:20px}
+.v3-band p{color:var(--mute);font-size:14px;margin-top:4px}
+/* dashboard v3 */
+.v3-dbar{display:flex;align-items:flex-end;justify-content:space-between;gap:18px;padding:34px 0 20px;border-bottom:1px solid var(--line);margin-bottom:26px;flex-wrap:wrap}
+.v3-dbar h1{font-size:30px;margin:2px 0 0}
+.v3-dbar-r{display:flex;align-items:center;gap:10px;flex-wrap:wrap;padding-bottom:6px}
+.v3-chip{font-family:var(--mono);font-size:11px;letter-spacing:1.5px;text-transform:uppercase;color:var(--gold);border:1px solid var(--line2);border-radius:4px;padding:6px 10px;background:rgba(255,210,74,.06)}
+.v3-dgrid{display:grid;grid-template-columns:minmax(0,1fr) 300px;gap:22px;align-items:start}
+.v3-dmain{display:flex;flex-direction:column;gap:22px;min-width:0}
+.v3-dside{display:flex;flex-direction:column;gap:16px;position:sticky;top:86px}
+.v3-kv{display:flex;justify-content:space-between;gap:10px;padding:10px 0;border-bottom:1px solid var(--line);font-size:13.5px}
+.v3-kv:last-of-type{border-bottom:none}
+.v3-kv span{color:var(--mute2);font-family:var(--mono);font-size:10.5px;letter-spacing:1.5px;text-transform:uppercase;padding-top:2px}
+.v3-kv b{color:var(--ink);text-align:right}
+@media(max-width:960px){.v3-hero{grid-template-columns:1fr;gap:28px;padding-top:40px}.v3-hero-l{text-align:center}.v3-hero-l .hm-cta{justify-content:center}}
+@media(max-width:860px){.v3-spec{grid-template-columns:1fr;gap:0}.v3-strip{grid-template-columns:repeat(2,1fr)}.v3-strip>div{border-bottom:1px solid var(--line)}.v3-strip>div:nth-child(odd){border-left:none}.v3-strip>div:nth-child(n+3){border-bottom:none}.v3-band{flex-direction:column;text-align:center}.v3-dgrid{grid-template-columns:1fr}.v3-dside{position:static}}
 
 `;
 
@@ -4986,61 +5026,65 @@ app.get("/", (req, res) => {
 
   const body = `
 <main class="wrap hm">
-  <section class="hm-hero">
-    <div class="hm-kicker">VALUTMOR · Lua Protection Workspace</div>
-    ${user ? `<div class="welcome-back">Welcome back, <b>${escapeHtml(user.username)}</b></div>` : ""}
-    <h1 class="hm-title">Protect the code.<br><em>Control the delivery.</em></h1>
-    <p class="hm-lead">VALUTMOR is a command center for Lua sellers: encrypted source storage, device-bound access, Discord operations, and a protection lab that tells you what to fix before you ship.</p>
-    <div class="hm-cta">
-      <a class="btn btn-gold" href="${user ? "/dashboard" : "/login"}">${user ? "Open dashboard" : "Get started free"}</a>
-      <a class="btn btn-discord" href="${BOT_INVITE}" target="_blank" rel="noopener">Invite bot</a>
+  <section class="v3-hero">
+    <div class="v3-hero-l">
+      <div class="hm-kicker">VALUTMOR · Lua Protection Workspace</div>
+      ${user ? `<div class="welcome-back">Welcome back, <b>${escapeHtml(user.username)}</b></div>` : ""}
+      <h1 class="hm-title">Ship Lua scripts.<br><em>Keep the source yours.</em></h1>
+      <p class="hm-lead">Encrypted source storage, device-bound keys, Discord delivery and a protection lab that tells you what to fix before you ship.</p>
+      <div class="hm-cta">
+        <a class="btn btn-gold" href="${user ? "/dashboard" : "/login"}">${user ? "Open dashboard" : "Get started free"}</a>
+        <a class="btn btn-discord" href="${BOT_INVITE}" target="_blank" rel="noopener">Invite bot</a>
+      </div>
     </div>
-    <div class="hm-stats">
-      <div><b>${nScripts}</b><span>scripts protected</span></div>
-      <div><b>${nUsers}</b><span>developers</span></div>
-      <div><b>${nKeys}</b><span>keys issued</span></div>
-      <div><b>${nGuilds}</b><span>Discord servers</span></div>
-    </div>
-  </section>
-
-  <section class="hm-term-wrap">
-    <div class="term" aria-label="Example loader session">
-      <div class="term-bar"><s></s><s></s><s></s><span>LAB / DELIVERY TRACE</span></div>
-      <div class="term-body">
-        <span class="ln"><span class="c">-- buyer-side loader</span></span>
-        <span class="ln"><span class="k">script_key</span> = <span class="s">"YOUR_KEY"</span></span>
-        <span class="ln"><span class="k">loadstring</span>(game:<span class="k">HttpGet</span>(<span class="s">"${escapeHtml(base)}/api/loader/3fa9…e1.lua"</span>))()</span>
-        <span class="ln"><span class="c">-- VALUTMOR verification pipeline</span></span>
-        <span class="ln"><span class="ok">✓</span> key valid, not expired</span>
-        <span class="ln"><span class="ok">✓</span> HWID matches the bound device</span>
-        <span class="ln"><span class="ok">✓</span> source delivered, webhook sent</span>
+    <div class="v3-hero-r">
+      <div class="term" aria-label="Example loader session">
+        <div class="term-bar"><s></s><s></s><s></s><span>LAB / DELIVERY TRACE</span></div>
+        <div class="term-body">
+          <span class="ln"><span class="c">-- buyer-side loader</span></span>
+          <span class="ln"><span class="k">script_key</span> = <span class="s">"YOUR_KEY"</span></span>
+          <span class="ln"><span class="k">loadstring</span>(game:<span class="k">HttpGet</span>(<span class="s">"${escapeHtml(base)}/api/loader/3fa9…e1.lua"</span>))()</span>
+          <span class="ln"><span class="c">-- VALUTMOR verification pipeline</span></span>
+          <span class="ln"><span class="ok">✓</span> key valid, not expired</span>
+          <span class="ln"><span class="ok">✓</span> HWID matches the bound device</span>
+          <span class="ln"><span class="ok">✓</span> source delivered, webhook sent</span>
+        </div>
       </div>
     </div>
   </section>
 
-  <section class="section hm-features" id="features">
+  <section class="v3-strip">
+    <div><b>${nScripts}</b><span>scripts protected</span></div>
+    <div><b>${nUsers}</b><span>developers</span></div>
+    <div><b>${nKeys}</b><span>keys issued</span></div>
+    <div><b>${nGuilds}</b><span>Discord servers</span></div>
+  </section>
+
+  <section class="section" id="features">
+    <div class="hm-kicker" style="margin-bottom:10px">THE STACK</div>
     <h2 class="hm-h2">Everything a script seller needs, nothing they don't.</h2>
     <p class="hm-sub">Upload once on the web, then sell and support from your Discord server.</p>
-    <div class="hm-grid">
-      <div><h3>Source stays on the server</h3><p>Buyers load your script through a protected loader. They never get the raw file.</p></div>
-      <div><h3>Keys and HWID lock</h3><p>Every key binds to the first device that uses it. Wrong device, expired key, or no key and the player is kicked.</p></div>
-      <div><h3>Discord control panel</h3><p>Post a panel with Redeem Key, Get Script, Get Role, Reset HWID and Stats buttons. Whitelist users or whole roles with a slash command.</p></div>
-      <div><h3>Execution webhooks</h3><p>Get a Discord message every time your script runs: who, which key, which device.</p></div>
-      <div><h3>Blacklists and free mode</h3><p>Block abusers in one command. Premium can also blacklist roles or open a script to everyone for a launch.</p></div>
-      <div><h3>Self-service HWID reset</h3><p>Buyers reset their own device with a cooldown, so you stop answering the same ticket. Every reset is logged, rate-limited and visible in your dashboard, so support stays quiet even at scale.</p></div>
+    <div class="v3-spec">
+      <div><i>01</i><div><h3>Source stays on the server</h3><p>Buyers load your script through a protected loader. They never get the raw file.</p></div></div>
+      <div><i>02</i><div><h3>Keys and HWID lock</h3><p>Every key binds to the first device that uses it. Wrong device, expired key, or no key and the player is kicked.</p></div></div>
+      <div><i>03</i><div><h3>Discord control panel</h3><p>Post a panel with Redeem Key, Get Script, Get Role, Reset HWID and Stats buttons. Whitelist users or whole roles with a slash command.</p></div></div>
+      <div><i>04</i><div><h3>Execution webhooks</h3><p>Get a Discord message every time your script runs: who, which key, which device.</p></div></div>
+      <div><i>05</i><div><h3>Blacklists and free mode</h3><p>Block abusers in one command. Premium can also blacklist roles or open a script to everyone for a launch.</p></div></div>
+      <div><i>06</i><div><h3>Self-service HWID reset</h3><p>Buyers reset their own device with a cooldown, so you stop answering the same ticket. Every reset is logged, rate-limited and visible in your dashboard.</p></div></div>
     </div>
   </section>
 
-  <section class="section hm-steps-sec">
+  <section class="section">
+    <div class="hm-kicker" style="margin-bottom:10px">HOW IT RUNS</div>
     <h2 class="hm-h2">From upload to first sale</h2>
-    <div class="hm-steps">
-      <div><i>1</i><h3>Upload your script</h3><p>Log in with Discord and paste or upload your .lua file. Free accounts can protect ${SCRIPT_LIMIT.free} scripts.</p></div>
-      <div><i>2</i><h3>Set up your server</h3><p>Invite the bot, run <span class="mono">/setuppanel</span>, then whitelist buyers or generate keys.</p></div>
-      <div><i>3</i><h3>Buyers run the loader</h3><p>They press Get Script on the panel, run the loader, and the key and device checks happen automatically.</p></div>
+    <div class="v3-steps" style="margin-top:26px">
+      <div><i>1</i><div><h3>Upload your script</h3><p>Log in with Discord and paste or upload your .lua file. Free accounts can protect ${SCRIPT_LIMIT.free} scripts.</p></div></div>
+      <div><i>2</i><div><h3>Set up your server</h3><p>Invite the bot, run <span class="mono">/setuppanel</span>, then whitelist buyers or generate keys.</p></div></div>
+      <div><i>3</i><div><h3>Buyers run the loader</h3><p>They press Get Script on the panel, run the loader, and the key and device checks happen automatically.</p></div></div>
     </div>
   </section>
 
-  <section class="hm-band">
+  <section class="v3-band">
     <div><h2>Need more room?</h2><p>Premium gives you ${SCRIPT_LIMIT.premium} scripts, ${10} panels, free mode and more. Redeem a key in seconds.</p></div>
     <a class="btn btn-gold" href="/redeem">Redeem a key</a>
   </section>
@@ -5617,82 +5661,88 @@ app.get("/dashboard", requireAuth, (req, res) => {
 
   const body = `
 <main class="wrap db">
-  <section class="db-hero">
+  <section class="v3-dbar">
     <div>
       <div class="db-kicker">Workspace · ${escapeHtml(planText)} plan</div>
       <h1>Command center</h1>
-      <p class="db-sub">Manage your protected scripts. Keys, whitelists and panels run from your Discord bot.</p>
     </div>
-    <div class="db-bot">
+    <div class="v3-dbar-r">
+      <span class="v3-chip">${scripts.length} / ${limit} slots</span>
+      <span class="v3-chip">${scripts.filter((s) => s.enabled).length} enabled</span>
+    </div>
+  </section>
+
+  <div class="v3-dgrid">
+    <div class="v3-dmain">
+      <section class="db-card">
+        <div class="db-card-head">
+          <h2>Upload a script</h2>
+          <span class="db-slots">${scripts.length} / ${limit} slots</span>
+        </div>
+        ${limitAlert}
+        <section class="form">
+          <input id="scriptName" placeholder="Script name">
+          <div class="file-row">
+            <label class="btn btn-ghost btn-sm" for="fileInput">Choose .lua / .txt file</label>
+            <input id="fileInput" type="file" accept=".lua,.txt,text/plain">
+            <span id="fileName">No file selected</span>
+          </div>
+          <textarea id="scriptSource" placeholder="Or paste your Lua source here"></textarea>
+          <label style="display:flex;align-items:center;gap:10px;margin:12px 0;cursor:pointer;user-select:none">
+            <input type="checkbox" id="scriptObf" checked style="width:18px;height:18px;accent-color:var(--gold)">
+            <span><b>Obfuscate on deliver</b> <span style="color:var(--mute);font-size:13px">(extra layer when buyer runs loader)</span></span>
+          </label>
+          <button class="btn btn-gold" id="upBtn" onclick="uploadScript()" ${reached ? "disabled" : ""}>${reached ? "Script limit reached" : "Protect and upload"}</button>
+        </section>
+      </section>
+
+      <section class="db-card">
+        <div class="db-card-head">
+          <h2>Your scripts</h2>
+          <span class="db-slots">${scripts.length} protected</span>
+        </div>
+        <section class="scripts">
+          ${cards || `<div class="empty" style="grid-column:1/-1">No scripts yet. Upload your first Lua script above.</div>`}
+        </section>
+      </section>
+    </div>
+
+    <aside class="v3-dside">
+      <div class="workspace-panel">
+        <div class="panel-kicker">ACCOUNT</div>
+        <div class="v3-kv"><span>Plan</span><b>${escapeHtml(planText)}</b></div>
+        <div class="v3-kv"><span>Slots</span><b>${scripts.length} / ${limit}</b></div>
+        <div class="v3-kv"><span>Enabled</span><b>${scripts.filter((s) => s.enabled).length}</b></div>
+        <div class="v3-kv"><span>Keys issued</span><b>${totalKeys}</b></div>
+        <div class="meter" style="margin-top:12px"><i style="width:${pct}%"></i></div>
+        ${premium ? "" : `<a class="btn btn-gold btn-sm" href="/redeem" style="width:100%;justify-content:center;margin-top:14px">Redeem Premium key</a>`}
+      </div>
+
       ${(() => {
         const sid = String(req.session.selectedBot || "1");
         const cat = getBotCatalog().find(b => b.id === sid) || getBotCatalog()[0];
         const count = getBotServerCount(sid);
-        return `<div class="db-bot-tag"><span class="db-bot-dot"></span>${escapeHtml(cat.tag)}</div>
+        return `<div class="workspace-panel">
+        <div class="panel-kicker">DISCORD BOT</div>
+        <div class="db-bot-tag"><span class="db-bot-dot"></span>${escapeHtml(cat.tag)}</div>
         <div class="db-bot-sub">${count} server${count === 1 ? "" : "s"} connected</div>
-        <div class="db-bot-act">
+        <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:14px">
           <a class="btn btn-ghost btn-sm" href="/select-bot">Change bot</a>
           <a class="btn btn-gold btn-sm" href="${cat.invite || BOT_INVITE}" target="_blank" rel="noopener">Invite bot</a>
-        </div>`;
+        </div>
+      </div>`;
       })()}
-    </div>
-  </section>
 
-  <div class="stats db-stats">
-    <div class="stat"><b>${escapeHtml(planText)}</b><span>Your plan</span>${premium ? "" : `<div style="margin-top:10px"><a class="btn btn-gold btn-sm" href="/redeem">Redeem Premium key</a></div>`}</div>
-    <div class="stat"><b>${scripts.length} / ${limit}</b><span>Script slots used</span><div class="meter"><i style="width:${pct}%"></i></div></div>
-    <div class="stat"><b>${scripts.filter((s) => s.enabled).length}</b><span>Enabled scripts</span></div>
-    <div class="stat"><b>${totalKeys}</b><span>Keys you generated</span></div>
+      <div class="workspace-panel">
+        <div class="panel-kicker">PROTECTION LAB</div>
+        <p class="panel-copy" style="font-size:13px">Analyze portability risks before shipping a loader. Balanced is the default; Fortress costs more to reverse, Compatibility targets older runtimes.</p>
+        <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:12px">
+          <a class="btn btn-gold btn-sm" href="/obf">Open lab</a>
+          <a class="btn btn-ghost btn-sm" href="/health" target="_blank" rel="noopener">Service health</a>
+        </div>
+      </div>
+    </aside>
   </div>
-
-  <section class="workspace-grid db-two">
-    <div class="workspace-panel">
-      <div class="panel-kicker">LAB / POSTURE</div>
-      <h2>Protection posture</h2>
-      <p class="panel-copy">New uploads use authenticated storage protection. Use the Protection Lab to analyze portability risks before shipping a loader.</p>
-      <div style="display:flex;gap:10px;flex-wrap:wrap;margin-top:16px">
-        <a class="btn btn-gold btn-sm" href="/obf">Open Protection Lab</a>
-        <a class="btn btn-ghost btn-sm" href="/health" target="_blank" rel="noopener">Check service health</a>
-      </div>
-    </div>
-    <div class="workspace-panel">
-      <div class="panel-kicker">LAB / SIGNALS</div>
-      <h2>Delivery guidance</h2>
-      <p class="panel-copy">Balanced is the default for most scripts. Choose Fortress for higher reverse-engineering cost, or Compatibility for older Luau/Lua 5.1 runtimes.</p>
-    </div>
-  </section>
-
-  <section class="db-card">
-    <div class="db-card-head">
-      <h2>Upload a script</h2>
-      <span class="db-slots">${scripts.length} / ${limit} slots</span>
-    </div>
-    ${limitAlert}
-    <section class="form">
-      <input id="scriptName" placeholder="Script name">
-      <div class="file-row">
-        <label class="btn btn-ghost btn-sm" for="fileInput">Choose .lua / .txt file</label>
-        <input id="fileInput" type="file" accept=".lua,.txt,text/plain">
-        <span id="fileName">No file selected</span>
-      </div>
-      <textarea id="scriptSource" placeholder="Or paste your Lua source here"></textarea>
-      <label style="display:flex;align-items:center;gap:10px;margin:12px 0;cursor:pointer;user-select:none">
-        <input type="checkbox" id="scriptObf" checked style="width:18px;height:18px;accent-color:var(--gold)">
-        <span><b>Obfuscate on deliver</b> <span style="color:var(--mute);font-size:13px">(extra layer when buyer runs loader)</span></span>
-      </label>
-      <button class="btn btn-gold" id="upBtn" onclick="uploadScript()" ${reached ? "disabled" : ""}>${reached ? "Script limit reached" : "Protect and upload"}</button>
-    </section>
-  </section>
-
-  <section class="db-card">
-    <div class="db-card-head">
-      <h2>Your scripts</h2>
-      <span class="db-slots">${scripts.length} protected</span>
-    </div>
-    <section class="scripts">
-      ${cards || `<div class="empty" style="grid-column:1/-1">No scripts yet. Upload your first Lua script above.</div>`}
-    </section>
-  </section>
 </main>
 
 <div class="modal-bg" id="editModal">
