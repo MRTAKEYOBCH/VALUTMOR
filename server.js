@@ -2140,14 +2140,14 @@ function requireInternalSecret(req, res, next) {
 
 // ==================== UI KIT ====================
 
-const FONTS = `<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin><link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&family=JetBrains+Mono:wght@400;500;600;700&family=Sora:wght@400;500;600;700;800&family=Outfit:wght@400;500;600;700&family=Space+Grotesk:wght@500;600;700&family=Unbounded:wght@500;600;700&display=swap" rel="stylesheet">`;
+const FONTS = `<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin><link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&family=JetBrains+Mono:wght@400;500;600;700&family=Sora:wght@400;500;600;700;800&family=Outfit:wght@400;500;600;700&family=Exo+2:wght@500;600;700;800&family=Unbounded:wght@500;600;700&display=swap" rel="stylesheet">`;
 
 const FAVICON = `<link rel="apple-touch-icon" sizes="192x192" href="/valutmor-icon-192.png">
 <link rel="icon" type="image/png" sizes="192x192" href="/valutmor-icon-192.png">
 <link rel="manifest" href="/site.webmanifest">`;
 
 const CSS = `
-@import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&family=JetBrains+Mono:wght@400;500;600;700&family=Sora:wght@400;500;600;700;800&family=Outfit:wght@400;500;600;700&family=Space+Grotesk:wght@500;600;700&family=Unbounded:wght@500;600;700&display=swap');
+@import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&family=JetBrains+Mono:wght@400;500;600;700&family=Sora:wght@400;500;600;700;800&family=Outfit:wght@400;500;600;700&family=Exo+2:wght@500;600;700;800&family=Unbounded:wght@500;600;700&display=swap');
 
 :root{
   --bg:#050b16;
@@ -3204,106 +3204,59 @@ input,textarea,select{background:rgba(167,139,250,.05)!important;border:1px soli
 .hero-stats b{font-family:var(--mono)!important;text-shadow:none!important}
 
 
-/* ===== VALUTMOR PAPER (final layer: light editorial) ===== */
+/* ===== VALUTMOR METALLIC BLUE (final layer) ===== */
 :root,html:not([data-theme]){
-  --bg:#f4f3ef!important;--bg2:#ecebe5!important;
-  --panel:#ffffff!important;--panel2:#faf9f5!important;
-  --line:rgba(19,19,24,.13)!important;--line2:rgba(19,19,24,.30)!important;
-  --gold:#2742f5!important;--amber:#1a2ec4!important;--chrome:#2742f5!important;
-  --ink:#131316!important;--mute:#565b66!important;--mute2:#84878f!important;
-  --violet:#2742f5!important;--violet2:#1a2ec4!important;--cyan:#0e7490!important;
-  --ok:#0c9d63!important;
-  --grad-gold:linear-gradient(135deg,#3d55ff 0%,#2742f5 55%,#1a2ec4 100%)!important;
-  --grad-violet:linear-gradient(135deg,#2742f5 0%,#1a2ec4 60%,#12309e 100%)!important;
-  --shadow-glow:0 18px 44px rgba(19,19,22,.10)!important;
-  --grad-mesh:radial-gradient(900px 520px at 90% -10%,rgba(39,66,245,.06),transparent 60%),radial-gradient(760px 520px at 0% 100%,rgba(19,19,22,.05),transparent 60%)!important;
+  --bg:#070b14!important;--bg2:#0a1020!important;
+  --panel:#0d1526!important;--panel2:#101a2e!important;
+  --line:rgba(148,186,255,.15)!important;--line2:rgba(148,186,255,.34)!important;
+  --gold:#9dc4ff!important;--amber:#6ea8ff!important;--chrome:#dcecff!important;
+  --ink:#e9f1ff!important;--mute:#93a3bf!important;--mute2:#6b7a97!important;
+  --violet:#3b7bff!important;--violet2:#8fc1ff!important;--cyan:#5ad1ff!important;
+  --grad-gold:linear-gradient(115deg,#e8f3ff 0%,#9cc6ff 18%,#3f7dff 48%,#1c4ed8 76%,#0e2a66 100%)!important;
+  --grad-violet:linear-gradient(135deg,#8fc1ff 0%,#3b7bff 55%,#123a8f 100%)!important;
+  --shadow-glow:0 0 60px rgba(59,123,255,.28)!important;
+  --grad-mesh:radial-gradient(1000px 560px at 78% -10%,rgba(63,125,255,.20),transparent 60%),radial-gradient(760px 520px at 4% 28%,rgba(90,209,255,.10),transparent 60%),radial-gradient(820px 480px at 50% 115%,rgba(28,78,216,.16),transparent 62%)!important;
 }
-body{font-family:'Inter','Space Grotesk',system-ui,sans-serif!important;color:var(--ink)!important;
-  background-color:var(--bg)!important;background-image:linear-gradient(rgba(19,19,24,.045) 1px,transparent 1px),linear-gradient(90deg,rgba(19,19,24,.045) 1px,transparent 1px),var(--grad-mesh)!important;background-size:auto,56px 56px,56px 56px,auto!important;
-  text-shadow:none!important}
-h1,h2,h3,h4,.hm-title,.hero h1,.db-hero h1,.brand,.section h2,.page-head h1,.plan h3,.price,.stat b,.box h3{font-family:'Space Grotesk','Inter',sans-serif!important;font-weight:700!important;letter-spacing:-.03em!important;text-shadow:none!important}
-::selection{background:#2742f5!important;color:#fff!important}
-a{color:var(--violet)}a:hover{color:var(--violet2)!important}
+body{font-family:'Inter','Outfit',system-ui,sans-serif!important;
+  background-image:linear-gradient(rgba(148,186,255,.05) 1px,transparent 1px),linear-gradient(90deg,rgba(148,186,255,.05) 1px,transparent 1px),var(--grad-mesh)!important}
+h1,h2,h3,h4,.hm-title,.hero h1,.db-hero h1,.brand{font-family:'Exo 2','Inter',sans-serif!important;font-weight:700!important;letter-spacing:-.4px!important}
 
-/* chrome: sidebar + topnav */
-.side{background:#fbfaf6!important;border-right:1px solid var(--line2)!important}
-.side-brand img{filter:none!important}
-.side-nav a{color:var(--mute)!important}
-.side-nav a:hover{color:var(--ink)!important;background:rgba(19,19,24,.05)!important}
-.side-nav a.on{color:var(--violet)!important;background:rgba(39,66,245,.07)!important;box-shadow:inset 2px 0 var(--violet)!important;text-shadow:none!important}
-.side-nav a.on::before{background:var(--violet)!important;box-shadow:none!important}
-.side-user{background:#fff!important;border:1px solid var(--line)!important}
-.nav-links{background:#fff!important}
-.nav-links a.on{color:var(--violet)!important;background:rgba(39,66,245,.06)!important;box-shadow:inset 0 -2px 0 var(--violet)!important}
-.nav-links a:hover{color:var(--ink)!important;background:rgba(19,19,24,.05)!important}
-.dots{color:var(--mute)!important}.dots:hover{background:rgba(19,19,24,.05)!important;border-color:var(--line2)!important;color:var(--ink)!important}
-.menu button:hover{background:rgba(19,19,24,.05)!important;color:var(--ink)!important}
+/* placement: centered hero, terminal below */
+.v3-hero{display:flex!important;flex-direction:column;align-items:center;text-align:center;padding:72px 0 28px;gap:30px}
+.v3-hero-l{display:flex!important;flex-direction:column;align-items:center;max-width:840px}
+.v3-hero-l .hm-cta{justify-content:center}
+.v3-hero-l .hm-lead{margin-bottom:0}
+.v3-hero-r{width:100%;max-width:880px}
+.v3-hero-r .term{text-align:left;width:100%;box-shadow:0 30px 80px rgba(3,8,20,.55),0 0 70px rgba(59,123,255,.18)}
+.v3-hero .hm-title{font-size:clamp(30px,3.6vw,50px)!important;line-height:1.1}
+.v3-strip{margin-top:6px}
 
-/* surfaces */
-.workspace-panel,.card,.plan,.stat,.sc,.box,.form,.steps>div,.rows>div,.hm-grid>div,.hm-steps>div,.db-card,.db-hero,.db-bot,.hm-band,.v3-band{background:#fff!important;background-image:none!important;border:1px solid var(--line)!important;border-radius:12px!important;box-shadow:0 1px 2px rgba(19,19,22,.05),0 10px 30px rgba(19,19,22,.05)!important}
-.card::before,.card::after{background:transparent!important}
-.hero:before{color:rgba(19,19,24,.10)}
-.hm-kicker,.db-kicker{background:rgba(39,66,245,.06)!important}
-.hm-stats{background:rgba(19,19,24,.03)!important;border:1px solid var(--line)!important}
-.hm-grid>div,.hm-steps>div{background:#fff!important}
-.hm-steps i{background:var(--grad-gold)!important;color:#fff!important;box-shadow:0 4px 12px rgba(39,66,245,.25)!important}
-.db-hero,.db-bot,.db-card{background:#fff!important}
-.db-bot-dot{box-shadow:0 0 0 3px rgba(39,66,245,.18)!important}
-.db-slots{color:var(--mute)!important}
-.hero-stats>div{background:#fff!important;border:1px solid var(--line)!important}
-.hero-stats b{font-family:'Space Grotesk',sans-serif!important}
-.v3-strip b{color:var(--ink)!important;text-shadow:none!important}
-.v3-chip{color:var(--violet)!important;border-color:var(--line2)!important;background:rgba(39,66,245,.06)!important}
-.v3-steps i{border-color:var(--line2)!important;color:var(--violet)!important;box-shadow:none!important;background:#fff!important}
-.v3-steps>div:before{background:var(--grad-gold)!important}
-.v3-steps>div:hover{border-color:var(--violet)!important}
-.v3-band{background:#fff!important}
+/* metallic sheen text */
+.hm-title em,.hero h1 em,.v3-strip b,.stat b,.hero-stats b{background:var(--grad-gold)!important;-webkit-background-clip:text!important;background-clip:text!important;color:transparent!important;text-shadow:none!important}
 
-/* buttons */
-.btn{border-radius:9px!important;letter-spacing:.2px!important}
-.btn-gold{background:var(--grad-gold)!important;color:#fff!important;box-shadow:0 4px 14px rgba(39,66,245,.28)!important;text-shadow:none!important}
-.btn-gold:hover{box-shadow:0 6px 20px rgba(39,66,245,.38)!important;filter:brightness(1.05)}
-.btn-ghost{color:var(--ink)!important}
-.btn-ghost:hover{border-color:var(--violet)!important;color:var(--violet)!important;box-shadow:none!important}
-.btn-discord{background:#5865f2!important;box-shadow:0 4px 14px rgba(88,101,242,.30)!important}
+/* brushed steel panels */
+.box,.plan,.hm-grid>div,.workspace-panel,.form,.invite-note{background:linear-gradient(180deg,rgba(148,186,255,.05),rgba(148,186,255,0) 46%),linear-gradient(180deg,#0d1526,#0b1120)!important;border:1px solid var(--line)!important;border-radius:16px!important;box-shadow:inset 0 1px 0 rgba(255,255,255,.06),0 18px 44px rgba(2,6,16,.5)!important}
+.v3-band{border-radius:18px!important;background:linear-gradient(100deg,rgba(63,125,255,.16),rgba(148,186,255,.04) 55%,rgba(20,42,102,.18))!important;border:1px solid var(--line2)!important}
+.term{background:#0a1120!important;border:1px solid var(--line2)!important;border-radius:14px!important}
+.term-body{color:#b9d4ff!important}
 
-/* forms */
-input,textarea,select{background:#fff!important;border:1px solid var(--line2)!important;color:var(--ink)!important}
-input:focus,textarea:focus,select:focus{border-color:var(--violet)!important;box-shadow:0 0 0 3px rgba(39,66,245,.15)!important}
-.alert.gold,.alert{border-color:rgba(19,19,24,.2)!important;background:#fbfaf6!important}
-.meter{background:rgba(39,66,245,.12)!important}
-.badge.free{background:rgba(39,66,245,.07)!important;color:var(--violet)!important;border-color:var(--line2)!important}
-.badge.prem{color:#fff!important;background:var(--grad-gold)!important}
-.sc-ic{box-shadow:none!important;background:rgba(39,66,245,.08)!important}
-.plan.prem{border-color:var(--violet)!important;background:#fff!important}
-.plan code,.code{background:#f6f5f0!important;border:1px solid var(--line)!important;color:#1a2ec4!important}
-.steps>div::before{background:var(--grad-gold)!important;color:#fff!important;box-shadow:0 3px 10px rgba(39,66,245,.2)!important}
-.cta-band{border-color:var(--line)!important;background:#fff!important}
-.cta-band::before{background:radial-gradient(circle,rgba(39,66,245,.07),transparent 70%)!important}
+/* metallic buttons */
+.btn{border-radius:12px!important;text-transform:none!important;letter-spacing:.2px!important;font-size:14px!important}
+.btn-gold{background:var(--grad-gold)!important;color:#06101f!important;text-shadow:none!important;box-shadow:inset 0 1px 0 rgba(255,255,255,.55),inset 0 -2px 4px rgba(4,20,60,.45),0 8px 24px rgba(59,123,255,.4)!important}
+.btn-gold:hover{box-shadow:inset 0 1px 0 rgba(255,255,255,.65),0 10px 32px rgba(59,123,255,.55)!important}
+.btn-ghost{border-color:var(--line2)!important;background:rgba(13,21,38,.6)!important}
+.btn-ghost:hover{border-color:#8fc1ff!important;color:#dcecff!important;box-shadow:0 0 24px rgba(59,123,255,.3)!important}
+.btn-discord{background:#2f5be0!important;box-shadow:inset 0 1px 0 rgba(255,255,255,.35),0 6px 20px rgba(47,91,224,.4)!important}
 
-/* terminal stays dark: deliberate contrast piece */
-.term,.hero .term{background:#101319!important;border:1px solid #101319!important;box-shadow:0 18px 44px rgba(19,19,22,.14)!important}
-.term::before{background:transparent!important}
-.term-bar{background:#171b23!important;border-bottom:1px solid rgba(255,255,255,.08)}
-.term-bar span{color:#8f9aab!important}
-.term-bar s{background:linear-gradient(135deg,#5b6474,#2c3340)!important}
-.term-body{color:#c8d2e0!important}
-.src-script{background:#101319!important;border-color:#101319!important}
+/* steel side nav */
+.side{background:linear-gradient(180deg,#0b1224,#080d18)!important;border-right:1px solid var(--line)!important}
+.side a.active{color:#dcecff!important;background:linear-gradient(90deg,rgba(63,125,255,.18),rgba(63,125,255,.02))!important;box-shadow:inset 2px 0 0 #8fc1ff!important}
+.side a:hover{color:#dcecff!important}
 
-/* bot picker page (later style block beats plain cascade, so force it) */
-.bot-row{background:#fff!important}
-.bot-row:hover{border-color:var(--violet)!important;background:#fff!important;box-shadow:0 10px 26px rgba(19,19,22,.08)!important}
-.bot-row.selected{border-color:var(--violet)!important;background:#fff!important;box-shadow:0 0 0 2px rgba(39,66,245,.35)!important}
-.bot-avatar{border-color:var(--line2)!important}
-.bot-select{background:rgba(39,66,245,.07)!important}
-.invite-note{border-color:var(--line)!important;background:#fbfaf6!important}
-.invite-note span{color:var(--violet)!important}
-.guide-dot.selected{background:var(--violet)!important;color:var(--violet)!important}
-
-/* misc */
+::selection{background:rgba(63,125,255,.45);color:#fff}
 ::-webkit-scrollbar-track{background:var(--bg)!important}
-::-webkit-scrollbar-thumb{background:rgba(19,19,24,.22)!important}
-.brand i{background:var(--grad-gold)!important;box-shadow:0 3px 10px rgba(39,66,245,.3)!important}
+::-webkit-scrollbar-thumb{background:rgba(148,186,255,.25)!important}
+.brand i{background:var(--grad-gold)!important;box-shadow:inset 0 1px 0 rgba(255,255,255,.6),0 3px 12px rgba(59,123,255,.45)!important}
 .brand{letter-spacing:-.4px!important}
 `;
 
@@ -3377,7 +3330,7 @@ function page({ req, title, active, body, script, bare, workspace = false }) {
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width,initial-scale=1.0">
 <title>${escapeHtml(title.replaceAll("THE LAB", "VALUTMOR"))}</title>
-<meta name="theme-color" content="#f4f3ef">
+<meta name="theme-color" content="#070b14">
 ${FAVICON}
 ${FONTS}
 <style>${CSS}</style>
@@ -5257,6 +5210,21 @@ app.get("/", (req, res) => {
     <div><b>${nGuilds}</b><span>Discord servers</span></div>
   </section>
 
+  <section class="v3-band">
+    <div><h2>Need more room?</h2><p>Premium gives you ${SCRIPT_LIMIT.premium} scripts, ${10} panels, free mode and more. Redeem a key in seconds.</p></div>
+    <a class="btn btn-gold" href="/redeem">Redeem a key</a>
+  </section>
+
+  <section class="section">
+    <div class="hm-kicker" style="margin-bottom:10px">HOW IT RUNS</div>
+    <h2 class="hm-h2">From upload to first sale</h2>
+    <div class="v3-steps" style="margin-top:26px">
+      <div><i>1</i><div><h3>Upload your script</h3><p>Log in with Discord and paste or upload your .lua file. Free accounts can protect ${SCRIPT_LIMIT.free} scripts.</p></div></div>
+      <div><i>2</i><div><h3>Set up your server</h3><p>Invite the bot, run <span class="mono">/setpanel</span>, then whitelist buyers or generate keys.</p></div></div>
+      <div><i>3</i><div><h3>Buyers run the loader</h3><p>They press Get Script on the panel, run the loader, and the key and device checks happen automatically.</p></div></div>
+    </div>
+  </section>
+
   <section class="section" id="features">
     <div class="hm-kicker" style="margin-bottom:10px">THE STACK</div>
     <h2 class="hm-h2">Everything a script seller needs, nothing they don't.</h2>
@@ -5271,15 +5239,6 @@ app.get("/", (req, res) => {
     </div>
   </section>
 
-  <section class="section">
-    <div class="hm-kicker" style="margin-bottom:10px">HOW IT RUNS</div>
-    <h2 class="hm-h2">From upload to first sale</h2>
-    <div class="v3-steps" style="margin-top:26px">
-      <div><i>1</i><div><h3>Upload your script</h3><p>Log in with Discord and paste or upload your .lua file. Free accounts can protect ${SCRIPT_LIMIT.free} scripts.</p></div></div>
-      <div><i>2</i><div><h3>Set up your server</h3><p>Invite the bot, run <span class="mono">/setpanel</span>, then whitelist buyers or generate keys.</p></div></div>
-      <div><i>3</i><div><h3>Buyers run the loader</h3><p>They press Get Script on the panel, run the loader, and the key and device checks happen automatically.</p></div></div>
-    </div>
-  </section>
 
   <section class="v3-band">
     <div><h2>Need more room?</h2><p>Premium gives you ${SCRIPT_LIMIT.premium} scripts, ${10} panels, free mode and more. Redeem a key in seconds.</p></div>
