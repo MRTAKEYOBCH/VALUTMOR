@@ -377,9 +377,9 @@ const MAINTENANCE_HTML = `<!doctype html>
 <html lang="en"><head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>VALUTMOR — Scheduled maintenance</title>
-<meta name="theme-color" content="#070b14">
+<meta name="theme-color" content="#08080c">
 <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Exo+2:wght@500;600;700;800&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=Archivo+Black&family=Space+Mono:wght@400;700&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
 <style>
 :root{color-scheme:dark}
 *{margin:0;padding:0;box-sizing:border-box}
@@ -2367,14 +2367,14 @@ function requireInternalSecret(req, res, next) {
 
 // ==================== UI KIT ====================
 
-const FONTS = `<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin><link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&family=JetBrains+Mono:wght@400;500;600;700&family=Sora:wght@400;500;600;700;800&family=Outfit:wght@400;500;600;700&family=Exo+2:wght@500;600;700;800&family=Unbounded:wght@500;600;700&display=swap" rel="stylesheet">`;
+const FONTS = `<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin><link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&family=JetBrains+Mono:wght@400;500;600;700&family=Sora:wght@400;500;600;700;800&family=Outfit:wght@400;500;600;700&family=Archivo+Black&family=Space+Mono:wght@400;700&family=Unbounded:wght@500;600;700&display=swap" rel="stylesheet">`;
 
 const FAVICON = `<link rel="apple-touch-icon" sizes="192x192" href="/valutmor-icon-192.png">
 <link rel="icon" type="image/png" sizes="192x192" href="/valutmor-icon-192.png">
 <link rel="manifest" href="/site.webmanifest">`;
 
 const CSS = `
-@import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&family=JetBrains+Mono:wght@400;500;600;700&family=Sora:wght@400;500;600;700;800&family=Outfit:wght@400;500;600;700&family=Exo+2:wght@500;600;700;800&family=Unbounded:wght@500;600;700&display=swap');
+@import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&family=JetBrains+Mono:wght@400;500;600;700&family=Sora:wght@400;500;600;700;800&family=Outfit:wght@400;500;600;700&family=Archivo+Black&family=Space+Mono:wght@400;700&family=Unbounded:wght@500;600;700&display=swap');
 
 :root{
   --bg:#050b16;
@@ -3431,68 +3431,128 @@ input,textarea,select{background:rgba(167,139,250,.05)!important;border:1px soli
 .hero-stats b{font-family:var(--mono)!important;text-shadow:none!important}
 
 
-/* ===== VALUTMOR METALLIC BLUE (final layer) ===== */
+/* ===== VALUTMOR V6 "BRUTAL CONSOLE" (final layer) ===== */
 :root,html:not([data-theme]){
-  --bg:#070b14!important;--bg2:#0a1020!important;
-  --panel:#0d1526!important;--panel2:#101a2e!important;
-  --line:rgba(148,186,255,.15)!important;--line2:rgba(148,186,255,.34)!important;
-  --gold:#9dc4ff!important;--amber:#6ea8ff!important;--chrome:#dcecff!important;
-  --ink:#e9f1ff!important;--mute:#93a3bf!important;--mute2:#6b7a97!important;
-  --violet:#3b7bff!important;--violet2:#8fc1ff!important;--cyan:#5ad1ff!important;
-  --grad-gold:linear-gradient(115deg,#e8f3ff 0%,#9cc6ff 18%,#3f7dff 48%,#1c4ed8 76%,#0e2a66 100%)!important;
-  --grad-violet:linear-gradient(135deg,#8fc1ff 0%,#3b7bff 55%,#123a8f 100%)!important;
-  --shadow-glow:0 0 60px rgba(59,123,255,.28)!important;
-  --grad-mesh:radial-gradient(1000px 560px at 78% -10%,rgba(63,125,255,.20),transparent 60%),radial-gradient(760px 520px at 4% 28%,rgba(90,209,255,.10),transparent 60%),radial-gradient(820px 480px at 50% 115%,rgba(28,78,216,.16),transparent 62%)!important;
+  --bg:#08080c;--panel:#0e0e14;--panel2:#10101a;--ink:#f2f4ff;--mute:#8b93b8;--mute2:#5d658a;
+  --line:rgba(255,255,255,.13);--line2:rgba(255,255,255,.2);
+  --gold:#22d3ee;--violet2:#22d3ee;
+  --grad-gold:linear-gradient(135deg,#2f6bff 0%,#22d3ee 100%);
+  --grad-violet:linear-gradient(135deg,#2f6bff,#22d3ee);
+  --grad-mesh:radial-gradient(900px 500px at 85% -10%,rgba(47,107,255,.16),transparent 60%),radial-gradient(700px 500px at 0% 100%,rgba(34,211,238,.10),transparent 60%);
+  --shadow-glow:none;
 }
-body{font-family:'Inter','Outfit',system-ui,sans-serif!important;
-  background-image:linear-gradient(rgba(148,186,255,.05) 1px,transparent 1px),linear-gradient(90deg,rgba(148,186,255,.05) 1px,transparent 1px),var(--grad-mesh)!important}
-h1,h2,h3,h4,.hm-title,.hero h1,.db-hero h1,.brand{font-family:'Exo 2','Inter',sans-serif!important;font-weight:700!important;letter-spacing:-.4px!important}
+body{background:var(--bg) var(--grad-mesh);background-attachment:fixed;color:var(--ink)}
+h1,h2,h3,h4,.hm-title,.hero h1,.db-hero h1,.brand{font-family:'Archivo Black','Inter',sans-serif!important;font-weight:400!important;letter-spacing:-.5px!important}
+::selection{background:#2f6bff;color:#fff}
+body{font-family:'Inter',sans-serif}
+.mono,.hm-kicker,.v3-chip,.ticker span,.side-nav a{font-family:'Space Mono',monospace!important}
+a{color:#22d3ee}
 
-/* placement: centered hero, terminal below */
-.v3-hero{display:flex!important;flex-direction:column;align-items:center;text-align:center;padding:72px 0 28px;gap:30px}
-.v3-hero-l{display:flex!important;flex-direction:column;align-items:center;max-width:840px}
-.v3-hero-l .hm-cta{justify-content:center}
-.v3-hero-l .hm-lead{margin-bottom:0}
-.v3-hero-r{width:100%;max-width:880px}
-.v3-hero-r .term{text-align:left;width:100%;box-shadow:0 30px 80px rgba(3,8,20,.55),0 0 70px rgba(59,123,255,.18)}
-.v3-hero .hm-title{font-size:clamp(30px,3.6vw,50px)!important;line-height:1.1}
-.v3-strip{margin-top:6px}
+/* --- cards: hard edges, offset shadows --- */
+.workspace-panel,.card,.plan,.stat,.sc,.box,.form,.steps>div,.rows>div,.hm-grid>div,.hm-steps>div,.db-card,.db-hero,.db-bot,.hm-band,.v3-band,.v3-strip,.term,.faq details,.meter{
+  border-radius:0!important;
+  border:2px solid rgba(255,255,255,.14)!important;
+  background:#0e0e14!important;
+  background-image:none!important;
+  box-shadow:6px 6px 0 rgba(47,107,255,.28)!important;
+}
+input,textarea,select{background:#0b0b12!important;border:2px solid rgba(255,255,255,.14)!important;border-radius:0!important;color:var(--ink)!important}
+input:focus,textarea:focus,select:focus{border-color:#2f6bff!important;box-shadow:4px 4px 0 rgba(34,211,238,.35)!important;outline:none!important}
 
-/* metallic sheen text */
-.hm-title em,.hero h1 em,.v3-strip b,.stat b,.hero-stats b{background:var(--grad-gold)!important;-webkit-background-clip:text!important;background-clip:text!important;color:transparent!important;text-shadow:none!important}
+/* --- buttons: blocks with hard shadows --- */
+.btn{border-radius:0!important;border:2px solid #08080c!important;font-weight:700;letter-spacing:.3px!important;transition:transform .12s,box-shadow .12s!important}
+.btn:hover{transform:translate(-2px,-2px)!important;box-shadow:6px 6px 0 rgba(34,211,238,.55)!important}
+.btn-gold{background:var(--grad-gold)!important;color:#fff!important;box-shadow:4px 4px 0 rgba(34,211,238,.9)!important}
+.btn-ghost{background:#0e0e14!important;border-color:rgba(255,255,255,.2)!important;color:var(--ink)!important;box-shadow:4px 4px 0 rgba(255,255,255,.12)!important}
+.btn-discord{background:#2f6bff!important;color:#fff!important;box-shadow:4px 4px 0 rgba(255,255,255,.25)!important}
 
-/* brushed steel panels */
-.box,.plan,.hm-grid>div,.workspace-panel,.form,.invite-note{background:linear-gradient(180deg,rgba(148,186,255,.05),rgba(148,186,255,0) 46%),linear-gradient(180deg,#0d1526,#0b1120)!important;border:1px solid var(--line)!important;border-radius:16px!important;box-shadow:inset 0 1px 0 rgba(255,255,255,.06),0 18px 44px rgba(2,6,16,.5)!important}
-.v3-band{border-radius:18px!important;background:linear-gradient(100deg,rgba(63,125,255,.16),rgba(148,186,255,.04) 55%,rgba(20,42,102,.18))!important;border:1px solid var(--line2)!important}
-.term{background:#0a1120!important;border:1px solid var(--line2)!important;border-radius:14px!important}
-.term-body{color:#b9d4ff!important}
+/* --- top bar navigation (desktop): sidebar is gone --- */
+@media(min-width:901px){
+  .side{position:fixed;top:0;left:0;right:0;bottom:auto;width:100%;height:64px;flex-direction:row;align-items:center;gap:16px;padding:0 20px;overflow:hidden;background:#0b0b12!important;border-right:0!important;border-bottom:2px solid rgba(255,255,255,.16)!important}
+  .side-brand{display:flex;align-items:center;padding:0;margin:0;border-bottom:0!important;flex:0 0 auto}
+  .side-brand img{height:34px!important;width:auto}
+  .side-nav{flex-direction:row!important;align-items:center;gap:6px;flex:1 1 auto;overflow-x:auto;scrollbar-width:none;padding-right:8px}
+  .side-nav::-webkit-scrollbar{display:none}
+  .side-nav a{display:flex;align-items:center;gap:7px;padding:7px 11px;border-radius:0!important;border:2px solid transparent;font-size:11px!important;font-weight:700!important;letter-spacing:1px!important;text-transform:uppercase;white-space:nowrap;color:var(--mute)!important;background:transparent!important;box-shadow:none!important}
+  .side-nav a svg{width:15px;height:15px}
+  .side-nav a:hover{color:#fff!important;border-color:rgba(255,255,255,.18)!important}
+  .side-nav a.on{color:#fff!important;background:#2f6bff!important;border-color:#08080c!important;box-shadow:3px 3px 0 rgba(34,211,238,.9)!important}
+  .side-sep{width:2px;height:22px;margin:0;background:rgba(255,255,255,.14)}
+  .side-user{flex-direction:row!important;align-items:center;gap:9px;padding:0;background:transparent!important;border:0!important;box-shadow:none!important;margin-left:auto;flex:0 0 auto}
+  .side-user .avatar{width:30px;height:30px}
+  .shell-main{margin-left:0!important;padding-top:64px}
+  .topbar{display:none!important}
+}
+/* homepage on wide screens gets even more room under the top bar */
+@media(min-width:1100px){
+  .hm{width:min(1220px,calc(100% - 40px))}
 
-/* metallic buttons */
-.btn{border-radius:12px!important;text-transform:none!important;letter-spacing:.2px!important;font-size:14px!important}
-.btn-gold{background:var(--grad-gold)!important;color:#06101f!important;text-shadow:none!important;box-shadow:inset 0 1px 0 rgba(255,255,255,.55),inset 0 -2px 4px rgba(4,20,60,.45),0 8px 24px rgba(59,123,255,.4)!important}
-.btn-gold:hover{box-shadow:inset 0 1px 0 rgba(255,255,255,.65),0 10px 32px rgba(59,123,255,.55)!important}
-.btn-ghost{border-color:var(--line2)!important;background:rgba(13,21,38,.6)!important}
-.btn-ghost:hover{border-color:#8fc1ff!important;color:#dcecff!important;box-shadow:0 0 24px rgba(59,123,255,.3)!important}
-.btn-discord{background:#2f5be0!important;box-shadow:inset 0 1px 0 rgba(255,255,255,.35),0 6px 20px rgba(47,91,224,.4)!important}
+  /* --- hero: asymmetric, left type, right terminal --- */
+  .v3-hero{display:grid!important;grid-template-columns:1.02fr .98fr!important;align-items:center;gap:44px;text-align:left!important;justify-items:start!important;padding-top:48px!important}
+  .v3-hero .hm-title{font-size:clamp(34px,4.2vw,58px)!important;line-height:1.04;letter-spacing:-1.5px!important;text-transform:uppercase}
+  .v3-hero-l{align-items:flex-start!important;display:block!important}
+  .v3-hero-l .hm-kicker{text-align:left;margin-top:16px;color:#22d3ee!important;letter-spacing:3px!important}
+  .v3-hero .term{width:100%;margin-top:0;max-width:none}
 
-/* steel side nav */
-.side{background:linear-gradient(180deg,#0b1224,#080d18)!important;border-right:1px solid var(--line)!important}
-.side a.active{color:#dcecff!important;background:linear-gradient(90deg,rgba(63,125,255,.18),rgba(63,125,255,.02))!important;box-shadow:inset 2px 0 0 #8fc1ff!important}
-.side a:hover{color:#dcecff!important}
+  /* --- bento feature grid --- */
+  .v3-spec{grid-template-columns:repeat(3,1fr)!important;gap:14px!important}
+  .v3-spec>div{padding:22px!important}
+  .v3-spec>div:nth-child(1){grid-column:span 2}
+  .v3-spec>div:nth-child(6){grid-column:span 3}
+  .v3-spec i{color:#22d3ee!important;font-style:normal}
 
-::selection{background:rgba(63,125,255,.45);color:#fff}
-::-webkit-scrollbar-track{background:var(--bg)!important}
-::-webkit-scrollbar-thumb{background:rgba(148,186,255,.25)!important}
-.brand i{background:var(--grad-gold)!important;box-shadow:inset 0 1px 0 rgba(255,255,255,.6),0 3px 12px rgba(59,123,255,.45)!important}
-.brand{letter-spacing:-.4px!important}
-.foot{background:linear-gradient(180deg,#080d18,#070b14)!important;border-top:1px solid var(--line)!important}
-.term-bar s{background:rgba(148,186,255,.55)!important}
-.term-bar span{color:#9dc4ff!important;letter-spacing:1.5px}
-.hm-kicker{color:#8fc1ff!important}
-.welcome-back b{color:#dcecff!important}
-.v3-chip{color:#9dc4ff!important;border-color:var(--line2)!important;background:rgba(63,125,255,.08)!important}
-.v3-steps i,.v3-spec i{color:#9dc4ff!important;box-shadow:0 0 14px rgba(59,123,255,.25)!important}
-.mono{color:#9dc4ff!important}
+  /* --- horizontal steps --- */
+  .v3-steps{max-width:none!important}
+  .v3-steps>div{display:block!important}
+  .v3-steps>div:before{display:none!important}
+  .v3-steps{display:grid!important;grid-template-columns:repeat(3,1fr)!important;gap:14px!important}
+  .v3-steps i{display:inline-flex;align-items:center;justify-content:center;width:34px;height:34px;font-style:normal;font-weight:800;font-size:15px;color:#08080c!important;background:#22d3ee!important;border:2px solid #08080c!important;box-shadow:3px 3px 0 rgba(47,107,255,.9)!important}
+
+  /* --- footer wordmark --- */
+  .foot{background:#0a0a10!important;border-top:2px solid rgba(255,255,255,.16)!important}
+  .foot-in{padding:26px 0 30px}
+  .foot-in:after{content:"VALUTMOR";display:block;margin-top:12px;font-family:'Archivo Black',sans-serif;font-size:clamp(46px,8.5vw,104px);line-height:.95;letter-spacing:1px;color:transparent;-webkit-text-stroke:2px rgba(47,107,255,.55)}
+}
+
+/* --- ticker marquee --- */
+.ticker{margin-top:26px;border:2px solid rgba(255,255,255,.16);background:#0b0b12;overflow:hidden;box-shadow:6px 6px 0 rgba(34,211,238,.3)}
+.ticker-track{display:flex;width:max-content;animation:vtick 26s linear infinite}
+.ticker-track span{display:block;padding:11px 0;font-family:'Space Mono',monospace!important;font-size:12px;letter-spacing:2px;text-transform:uppercase;color:#22d3ee;white-space:nowrap}
+@keyframes vtick{to{transform:translateX(-50%)}}
+
+/* --- sticker badge --- */
+.sticker{display:inline-block;transform:rotate(-2deg);margin-bottom:6px;padding:8px 14px;background:#22d3ee;color:#08080c;border:2px solid #08080c;box-shadow:4px 4px 0 #2f6bff;font-family:'Space Mono',monospace;font-size:12px;font-weight:700;letter-spacing:2px;text-transform:uppercase}
+
+/* --- stats strip + promo band, brutal --- */
+.v3-strip{padding:20px!important}
+.v3-strip b{color:#22d3ee!important;text-shadow:none!important;font-family:'Archivo Black',sans-serif}
+.v3-strip small{color:var(--mute)!important}
+.v3-chip{color:#22d3ee!important;border-color:rgba(255,255,255,.2)!important;background:#0b0b12!important;border-radius:0!important;border-width:2px}
+.v3-band{background:#2f6bff!important;color:#fff!important;box-shadow:8px 8px 0 rgba(34,211,238,.9)!important;border-color:#08080c!important;padding:28px!important}
+.v3-band h2,.v3-band h3{color:#fff!important}
+.v3-band p{color:rgba(255,255,255,.82)!important}
+.v3-band .btn-gold{background:#fff!important;color:#08080c!important;border-color:#08080c!important;box-shadow:4px 4px 0 rgba(255,255,255,.55)!important}
+
+/* --- terminal --- */
+.term{background:#07070b!important;box-shadow:6px 6px 0 rgba(34,211,238,.3)!important}
+.term-bar{background:#0b0b12!important;border-bottom:2px solid rgba(255,255,255,.14)!important}
+.term-bar s{background:#22d3ee!important;box-shadow:none!important}
+.term-bar span{color:#22d3ee!important}
+
+/* --- misc chrome --- */
+.side-user .badge.prem{background:#22d3ee!important;color:#08080c!important;border:2px solid #08080c!important;border-radius:0!important}
+.side-user .badge.free{border:2px solid rgba(255,255,255,.2)!important;border-radius:0!important;background:transparent!important}
+.menu button:hover{background:rgba(47,107,255,.12)!important;color:#fff!important}
+.dots{color:#22d3ee!important;border-radius:0!important}
+.dots:hover{background:rgba(47,107,255,.1)!important;border-color:rgba(255,255,255,.2)!important;color:#fff!important}
+.alert,.alert.gold{border-color:rgba(47,107,255,.5)!important;background:rgba(47,107,255,.08)!important;border-radius:0!important;border-width:2px!important}
+.sc-ic{border-radius:0!important;box-shadow:4px 4px 0 rgba(34,211,238,.4)!important;background:#2f6bff!important;color:#fff!important}
+.meter{background:rgba(47,107,255,.18)!important;border:2px solid rgba(255,255,255,.14)!important}
+.nav-links a.on,.side-nav a.on{color:#fff!important}
+::-webkit-scrollbar{width:12px;height:12px}
+::-webkit-scrollbar-track{background:#0b0b12}
+::-webkit-scrollbar-thumb{background:#2f6bff;border:2px solid #0b0b12}
+
 `;
 
 const SHARED_JS = `
@@ -3565,7 +3625,7 @@ function page({ req, title, active, body, script, bare, workspace = false }) {
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width,initial-scale=1.0">
 <title>${escapeHtml(title.replaceAll("THE LAB", "VALUTMOR"))}</title>
-<meta name="theme-color" content="#070b14">
+<meta name="theme-color" content="#08080c">
 ${FAVICON}
 ${FONTS}
 <style>${CSS}</style>
@@ -5411,8 +5471,10 @@ app.get("/", (req, res) => {
 
   const body = `
 <main class="wrap hm">
+  <div class="ticker" aria-hidden="true"><div class="ticker-track"><span>NEW ENGINES LIVE: OBSIDIAN VAULT &nbsp;•&nbsp; NEBULA SPLIT &nbsp;•&nbsp; VOID GLASS &nbsp;•&nbsp; VALUTMOR LUA PROTECTION &nbsp;•&nbsp; KEYS · HWID LOCK · DISCORD DELIVERY &nbsp;•&nbsp; </span><span>NEW ENGINES LIVE: OBSIDIAN VAULT &nbsp;•&nbsp; NEBULA SPLIT &nbsp;•&nbsp; VOID GLASS &nbsp;•&nbsp; VALUTMOR LUA PROTECTION &nbsp;•&nbsp; KEYS · HWID LOCK · DISCORD DELIVERY &nbsp;•&nbsp; </span></div></div>
   <section class="v3-hero">
     <div class="v3-hero-l">
+      <div class="sticker">NEW ENGINES LIVE</div>
       <div class="hm-kicker">VALUTMOR · Lua Protection Workspace</div>
       ${user ? `<div class="welcome-back">Welcome back, <b>${escapeHtml(user.username)}</b></div>` : ""}
       <h1 class="hm-title">Ship Lua scripts.<br><em>Keep the source yours.</em></h1>
@@ -5482,6 +5544,18 @@ app.get("/", (req, res) => {
 
 app.get("/updates", (req, res) => {
   const releases = [
+    {
+      version: "1.6.0",
+      label: "TOTAL UI REBUILD · @everyone",
+      items: [
+        "Every page rebuilt: the sidebar is gone on desktop — navigation is now a full-width top bar.",
+        "New brutal-console design: hard edges, thick borders, offset block shadows, electric blue and cyan on near-black.",
+        "Homepage: scrolling update ticker, rotated status stickers, bento feature grid and a horizontal 3-step flow.",
+        "Giant outlined VALUTMOR wordmark in the footer.",
+        "New type system: Archivo Black headlines, Space Mono labels.",
+        "The three new engines from 1.5.0 stay live: Obsidian Vault, Nebula Split, Void Glass.",
+      ],
+    },
     {
       version: "1.5.0",
       label: "HUGE UPDATE · @everyone",
