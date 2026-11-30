@@ -3258,6 +3258,13 @@ h1,h2,h3,h4,.hm-title,.hero h1,.db-hero h1,.brand{font-family:'Exo 2','Inter',sa
 ::-webkit-scrollbar-thumb{background:rgba(148,186,255,.25)!important}
 .brand i{background:var(--grad-gold)!important;box-shadow:inset 0 1px 0 rgba(255,255,255,.6),0 3px 12px rgba(59,123,255,.45)!important}
 .brand{letter-spacing:-.4px!important}
+.term-bar s{background:rgba(148,186,255,.55)!important}
+.term-bar span{color:#9dc4ff!important;letter-spacing:1.5px}
+.hm-kicker{color:#8fc1ff!important}
+.welcome-back b{color:#dcecff!important}
+.v3-chip{color:#9dc4ff!important;border-color:var(--line2)!important;background:rgba(63,125,255,.08)!important}
+.v3-steps i,.v3-spec i{color:#9dc4ff!important;box-shadow:0 0 14px rgba(59,123,255,.25)!important}
+.mono{color:#9dc4ff!important}
 `;
 
 const SHARED_JS = `
