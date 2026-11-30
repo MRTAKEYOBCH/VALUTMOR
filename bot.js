@@ -632,23 +632,6 @@ async function fetchScriptById(scriptId) {
 const scriptCache = new Map();
 const CACHE_TTL = 30000;
 
-/** All scripts on the platform (any owner), cached 30s so autocomplete stays fast. */
-async function getAllScriptsCached() {
-  const cached = scriptCache.get("scripts_all");
-  if (cached && (Date.now() - cached.timestamp) < CACHE_TTL) return cached.data;
-  try {
-    const res = await axios.get(`${CONFIG.apiBase}/api/scripts/internal`, {
-      headers: internalHeaders, timeout: 8000
-    });
-    const data = Array.isArray(res.data) ? res.data : [];
-    scriptCache.set("scripts_all", { data, timestamp: Date.now() });
-    return data;
-  } catch (err) {
-    console.error(`❌ getAllScriptsCached failed: ${describeAxiosError(err)}`);
-    return Array.isArray(cached?.data) ? cached.data : [];
-  }
-}
-
 async function getScriptsByOwner(ownerId, { bypassCache = false } = {}) {
   const cacheKey = `scripts_${ownerId}`;
   const cached = scriptCache.get(cacheKey);
@@ -1610,13 +1593,24 @@ async function handleInteraction(interaction) {
         try {
           const focused = (interaction.options.getFocused(true) || []).find(o => o.name === "script");
           if (!focused) return respondOpts([]);
+          const guildId = String(interaction.guildId || "");
+          const cfg = readConfig()[guildId] || {};
+          const ids = [...new Set([...Object.keys(cfg.panels || {}), cfg.panelScriptId ? String(cfg.panelScriptId) : null].filter(Boolean))];
           const q = String(focused.value || "").toLowerCase();
-          const all = await getAllScriptsCached();
-          const opts = all
-            .map(s => ({ name: String(s.name || "Script"), value: String(s.id) }))
-            .filter(o => !q || o.name.toLowerCase().includes(q) || o.value.toLowerCase().includes(q))
-            .slice(0, 25);
-          console.log(`[autocomplete] cookie guild=${interaction.guildId} all=${all.length} opts=${opts.length}`);
+          // Parallel fetches with no channel lookups: autocomplete must answer within ~3 seconds.
+          const infos = await Promise.all(ids.map(id => fetchScriptById(id).catch(() => null)));
+          const opts = [];
+          infos.forEach((info, i) => {
+            if (!info) return;
+            const name = String(info.name || `Script ${ids[i]}`);
+            if (q && !name.toLowerCase().includes(q)) return;
+            opts.push({ name: name.length > 100 ? name.slice(0, 97) + "..." : name, value: String(info.id || ids[i]) });
+          });
+          if (opts.length === 0 && ids.length > 0) {
+            // Scripts exist but names couldn't be fetched — still offer them so the picker is usable.
+            for (const id of ids) opts.push({ name: `Script ${id}`, value: id });
+          }
+          console.log(`[autocomplete] cookie guild=${guildId} panels=${ids.length} opts=${opts.length}`);
           return respondOpts(opts);
         } catch (err) {
           console.error("[autocomplete] cookie failed:", err?.message || err);
