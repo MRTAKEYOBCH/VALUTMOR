@@ -3606,6 +3606,11 @@ body.workspace-page{background-color:var(--bg)!important;background-image:var(--
   .workspace-dock .workspace-nav-link{border-radius:0!important;font-family:'Space Mono',monospace!important;text-transform:uppercase!important;letter-spacing:1px!important}
 }
 
+/* ===== v6.2 fixes: boxed features, solid heading ink ===== */
+.v3-spec>div{border:2px solid rgba(255,255,255,.14)!important;background:#0e0e14!important;background-image:none!important;box-shadow:5px 5px 0 rgba(47,107,255,.3)!important}
+h1,h2,h3,h4,.hm-title,.hm-h2,.v3-spec h3,.engine-card h3,.db-hero h1{color:var(--ink)!important;background:none!important;-webkit-background-clip:border-box!important;background-clip:border-box!important;text-shadow:none!important}
+.hm-title em,.hero h1 em,.hm-h2 em{color:transparent!important;-webkit-text-stroke:2.5px #22d3ee!important;background:none!important;-webkit-background-clip:border-box!important;background-clip:border-box!important;text-shadow:none!important}
+
 `;
 
 const SHARED_JS = `
@@ -5606,7 +5611,12 @@ ss="v3-strip">
   </section>
 
 
-/main>`;
+  <section class="v3-band">
+    <div><h2>Need more room?</h2><p>Premium gives you ${SCRIPT_LIMIT.premium} scripts, ${10} panels, free mode and more. Redeem a key in seconds.</p></div>
+    <a class="btn btn-gold" href="/redeem">Redeem a key</a>
+  </section>
+
+</main>`;
 
   res.send(page({ req, title: "THE LAB — Lua Protection System", active: "home", body }));
 });
@@ -5683,11 +5693,6 @@ app.get("/updates", (req, res) => {
           ${release.items.map(item => `<li>${escapeHtml(item)}</li>`).join("")}
         </ul>
       </article>`).join("")}
-  </section>
-
-    <section class="v3-band">
-    <div><h2>Need more room?</h2><p>Premium gives you ${SCRIPT_LIMIT.premium} scripts, ${10} panels, free mode and more. Redeem a key in seconds.</p></div>
-    <a class="btn btn-gold" href="/redeem">Redeem a key</a>
   </section>
 
 </main>`;
