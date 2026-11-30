@@ -1589,22 +1589,33 @@ async function handleInteraction(interaction) {
     }
     if (interaction.isAutocomplete()) {
       if (interaction.commandName === "cookie") {
-        const focused = (interaction.options.getFocused(true) || []).find(o => o.name === "script");
-        if (focused && interaction.guild) {
-          const entries = await getPanelScriptsForGuild(interaction.guild).catch(() => []);
+        const respondOpts = async (opts) => { try { await interaction.respond(opts.slice(0, 25)); } catch {} };
+        try {
+          const focused = (interaction.options.getFocused(true) || []).find(o => o.name === "script");
+          if (!focused) return respondOpts([]);
+          const guildId = String(interaction.guildId || "");
+          const cfg = readConfig()[guildId] || {};
+          const ids = [...new Set([...Object.keys(cfg.panels || {}), cfg.panelScriptId ? String(cfg.panelScriptId) : null].filter(Boolean))];
           const q = String(focused.value || "").toLowerCase();
-          const opts = entries
-            .filter(e => !q || String(e.script.name || "").toLowerCase().includes(q))
-            .slice(0, 25)
-            .map(e => ({
-              name: String(e.script.name || "Script").length > 100 ? String(e.script.name).slice(0, 97) + "..." : String(e.script.name || "Script"),
-              value: String(e.script.id)
-            }));
-          await interaction.respond(opts).catch(() => {});
-        } else {
-          await interaction.respond([]).catch(() => {});
+          // Parallel fetches with no channel lookups: autocomplete must answer within ~3 seconds.
+          const infos = await Promise.all(ids.map(id => fetchScriptById(id).catch(() => null)));
+          const opts = [];
+          infos.forEach((info, i) => {
+            if (!info) return;
+            const name = String(info.name || `Script ${ids[i]}`);
+            if (q && !name.toLowerCase().includes(q)) return;
+            opts.push({ name: name.length > 100 ? name.slice(0, 97) + "..." : name, value: String(info.id || ids[i]) });
+          });
+          if (opts.length === 0 && ids.length > 0) {
+            // Scripts exist but names couldn't be fetched — still offer them so the picker is usable.
+            for (const id of ids) opts.push({ name: `Script ${id}`, value: id });
+          }
+          console.log(`[autocomplete] cookie guild=${guildId} panels=${ids.length} opts=${opts.length}`);
+          return respondOpts(opts);
+        } catch (err) {
+          console.error("[autocomplete] cookie failed:", err?.message || err);
+          return respondOpts([]);
         }
-        return;
       }
     }
     if (interaction.isButton() || interaction.isStringSelectMenu() || interaction.isModalSubmit()) {
@@ -3832,12 +3843,14 @@ ${sharedLoader}
         const days = Math.max(0, Math.min(3650, interaction.options.getInteger("days") ?? 0));
         await interaction.deferReply().catch(() => {});
         try {
-          const guildScripts = await getPanelScriptsForGuild(interaction.guild);
-          const entry = guildScripts.find(e => String(e.script.id) === String(scriptId));
-          if (!entry) {
+          const panelInfo = findPanelForScript(scriptId, interaction.guildId);
+          if (!panelInfo || !panelInfo.channelId || String(panelInfo.guildId) !== String(interaction.guildId)) {
             return interaction.editReply({ content: "❌ That script has no panel set up in this server. /cookie only works for scripts with panels here — run /setpanel first." }).catch(() => {});
           }
-          const script = entry.script;
+          const script = await fetchScriptById(scriptId);
+          if (!script) {
+            return interaction.editReply({ content: "❌ That script no longer exists on the website." }).catch(() => {});
+          }
           const durationLabel = days === 0 ? "Lifetime" : `${days} day(s)`;
           for (let n = 5; n >= 1; n--) {
             await interaction.editReply({ content: `🍪 Cookie drops in **${n}**...` }).catch(() => {});
