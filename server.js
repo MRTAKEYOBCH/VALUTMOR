@@ -3438,7 +3438,7 @@ input,textarea,select{background:rgba(167,139,250,.05)!important;border:1px soli
   --gold:#cfcfcf;--violet2:#cfcfcf;
   --grad-gold:linear-gradient(135deg,#f5f5f5 0%,#cfcfcf 100%);
   --grad-violet:linear-gradient(135deg,#f5f5f5,#cfcfcf);
-  --grad-mesh:radial-gradient(900px 500px at 85% -10%,rgba(255,255,255,.16),transparent 60%),radial-gradient(700px 500px at 0% 100%,rgba(255,255,255,.10),transparent 60%);
+  --grad-mesh:radial-gradient(900px 500px at 85% -10%,rgba(255,255,255,.05),transparent 60%),radial-gradient(700px 500px at 0% 100%,rgba(255,255,255,.03),transparent 60%);
   --shadow-glow:none;
 }
 body{background:var(--bg) var(--grad-mesh);background-attachment:fixed;color:var(--ink)}
@@ -5544,7 +5544,7 @@ app.get("/", (req, res) => {
     </div>
 
   </section>
-ss="v3-strip">
+<section class="v3-strip">
     <div><b>${nScripts}</b><span>scripts protected</span></div>
     <div><b>${nUsers}</b><span>developers</span></div>
     <div><b>${nKeys}</b><span>keys issued</span></div>
