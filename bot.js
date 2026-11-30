@@ -92,6 +92,17 @@ const BLACKLIST_FILE = path.join(DATA_DIR, "blacklist.json");
 const PREMIUM_FILE = path.join(DATA_DIR, "premium.json");
 const HWID_COOLDOWN_FILE = path.join(DATA_DIR, "hwid_cooldowns.json");
 const COOKIES_FILE = path.join(DATA_DIR, "cookies.json");
+const BOT_STATE_FILE = path.join(DATA_DIR, "bot_state.json");
+function readBotState() {
+  try {
+    const parsed = JSON.parse(fs.readFileSync(BOT_STATE_FILE, "utf8"));
+    return parsed && typeof parsed === "object" ? parsed : {};
+  } catch { return {}; }
+}
+function isBotTurnedOff() { return readBotState().turnedOff === true; }
+function writeBotState(state) {
+  try { fs.writeFileSync(BOT_STATE_FILE, JSON.stringify(state, null, 2)); return true; } catch { return false; }
+}
 
 if (!fs.existsSync(DATA_DIR)) fs.mkdirSync(DATA_DIR, { recursive: true });
 
@@ -1374,6 +1385,14 @@ const commands = [
     .setDescription("Enable timed keyless access and get a shared loader (Premium/Ultra)")
     .setDMPermission(false),
   new SlashCommandBuilder()
+    .setName("turnbotoff")
+    .setDescription("Owner only: turn the bot off everywhere until /turnboton")
+    .setDMPermission(false),
+  new SlashCommandBuilder()
+    .setName("turnboton")
+    .setDescription("Owner only: turn the bot back on")
+    .setDMPermission(false),
+  new SlashCommandBuilder()
     .setName("compensate")
     .setDescription("Adjust an existing user's key for one of your scripts")
     .addUserOption(o => o.setName("user").setDescription("User to compensate").setRequired(true))
@@ -1441,6 +1460,9 @@ function attachClientHandlers(client, botConfig) {
     console.log(`💎 Premium: ${PREMIUM_INFO.priceIDR} / ${PREMIUM_INFO.priceUSD}`);
     console.log(`📢 Discord: ${PREMIUM_INFO.discord}`);
     console.log(`🔐 Owner IDs: ${[...OWNER_IDS].join(", ")}`);
+    if (isBotTurnedOff()) {
+      try { client.user.setPresence({ activities: [], status: "invisible" }); console.log("⏻ Bot state: OFF (from previous /turnbotoff)"); } catch {}
+    }
     await updateGuildsList(client, botConfig);
     setInterval(() => updateGuildsList(client, botConfig), 60 * 1000);
   });
@@ -1568,6 +1590,19 @@ async function publishKeyDrop(interaction, { channel, keys, label, fileName, mes
 // Shared interaction handler (akan di-attach ke setiap bot)
 async function handleInteraction(interaction) {
   try {
+    // Owner kill switch: when the bot is turned off, ignore everything except /turnboton (and a repeat /turnbotoff by an owner).
+    if (isBotTurnedOff()) {
+      const ownerTurnOn = interaction.isChatInputCommand?.() && interaction.commandName === "turnboton" && isOwnerId(interaction.user?.id);
+      const ownerTurnOff = interaction.isChatInputCommand?.() && interaction.commandName === "turnbotoff" && isOwnerId(interaction.user?.id);
+      if (ownerTurnOn) {
+        // fall through so the normal handler can turn it back on
+      } else if (ownerTurnOff) {
+        await interaction.reply({ content: "The bot is already turned off. Use /turnboton to bring it back.", ephemeral: true }).catch(() => {});
+        return;
+      } else {
+        return; // silently ignore everything else while off
+      }
+    }
     // Server disabled for this bot: block everyone, owners included, so the block is real.
     // The only exception is an owner running /enableserver, so the bot can always be turned back on.
     const ownerReenabling = interaction.isChatInputCommand?.() && interaction.commandName === "enableserver" && isOwnerId(interaction.user?.id);
@@ -3758,6 +3793,34 @@ ${sharedLoader}
           console.error("keydrop setup failed:", describeAxiosError(err));
           return interaction.editReply({ content: "❌ Failed to prepare the key drop." }).catch(() => {});
         }
+      }
+
+      if (commandName === "turnbotoff") {
+        if (!isOwnerId(interaction.user.id)) {
+          return interaction.reply({ content: "❌ Owner only.", ephemeral: true }).catch(() => {});
+        }
+        if (isBotTurnedOff()) {
+          return interaction.reply({ content: "The bot is already turned off.", ephemeral: true }).catch(() => {});
+        }
+        if (!writeBotState({ turnedOff: true, by: interaction.user.id, at: new Date().toISOString() })) {
+          return interaction.reply({ content: "❌ Could not save the bot state. Try again.", ephemeral: true }).catch(() => {});
+        }
+        try { await interaction.client.user.setPresence({ activities: [], status: "invisible" }); } catch {}
+        console.log(`⏻ Bot turned OFF by ${interaction.user.id}`);
+        return interaction.reply({ content: "🔴 Bot turned off. I ignore everything until an owner runs /turnboton.", ephemeral: true }).catch(() => {});
+      }
+
+      if (commandName === "turnboton") {
+        if (!isOwnerId(interaction.user.id)) {
+          return interaction.reply({ content: "❌ Owner only.", ephemeral: true }).catch(() => {});
+        }
+        if (!isBotTurnedOff()) {
+          return interaction.reply({ content: "The bot is already on.", ephemeral: true }).catch(() => {});
+        }
+        writeBotState({ turnedOff: false, by: interaction.user.id, at: new Date().toISOString() });
+        try { await interaction.client.user.setPresence({ activities: [], status: "online" }); } catch {}
+        console.log(`⏻ Bot turned ON by ${interaction.user.id}`);
+        return interaction.reply({ content: "🟢 Bot is back on.", ephemeral: true }).catch(() => {});
       }
 
       if (commandName === "massgenkey") {
