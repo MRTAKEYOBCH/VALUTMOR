@@ -3553,6 +3553,59 @@ input:focus,textarea:focus,select:focus{border-color:#2f6bff!important;box-shado
 ::-webkit-scrollbar-track{background:#0b0b12}
 ::-webkit-scrollbar-thumb{background:#2f6bff;border:2px solid #0b0b12}
 
+/* ===== v6.1 STRUCTURAL REBUILD ===== */
+/* hero: giant stacked type, terminal moved to its own console band */
+@media(min-width:1100px){
+  .v3-hero{display:block!important;padding-top:44px!important}
+  .v3-hero .hm-title{font-size:clamp(46px,6.4vw,92px)!important;line-height:.98!important;letter-spacing:-2.5px!important}
+  .v3-hero .hm-title em{color:transparent!important;-webkit-text-stroke:2.5px #22d3ee!important;background:none!important;-webkit-background-clip:initial!important;background-clip:initial!important}
+  .v3-hero .hm-lead{max-width:620px;font-size:17px!important}
+  .v3-hero .hm-cta{margin-top:24px}
+}
+/* engines row */
+.engines-sec{margin-top:40px}
+.engines-row{display:grid;grid-template-columns:repeat(3,1fr);gap:14px;margin-top:26px}
+.engine-card{padding:24px;border:2px solid rgba(255,255,255,.14)!important;border-radius:0!important;background:#0e0e14!important;background-image:none!important;box-shadow:6px 6px 0 rgba(47,107,255,.3)!important;transition:transform .12s,box-shadow .12s}
+.engine-card:hover{transform:translate(-3px,-3px);box-shadow:9px 9px 0 rgba(34,211,238,.5)!important}
+.engine-tag{display:inline-block;padding:4px 10px;background:#22d3ee;color:#08080c;border:2px solid #08080c;box-shadow:3px 3px 0 rgba(47,107,255,.9);font-family:'Space Mono',monospace;font-size:10px;font-weight:700;letter-spacing:2px}
+.engine-card h3{font-family:'Archivo Black',sans-serif;text-transform:uppercase;font-size:20px;margin:16px 0 8px}
+.engine-card p{color:var(--mute);font-size:14px;line-height:1.6}
+/* console band: terminal left, vertical stats rail right */
+.console-sec{margin-top:14px}
+.console-grid{display:grid;grid-template-columns:2.2fr 1fr;gap:14px;align-items:stretch}
+.console-grid .term{width:100%;margin:0!important;max-width:none!important}
+.console-stats{display:flex;flex-direction:column;gap:14px}
+.console-stats>div{flex:1;padding:18px;border:2px solid rgba(255,255,255,.14)!important;border-radius:0!important;background:#0e0e14!important;box-shadow:5px 5px 0 rgba(34,211,238,.3)!important;display:flex;flex-direction:column;justify-content:center}
+.console-stats b{font-family:'Archivo Black',sans-serif;font-size:32px;color:#22d3ee;display:block;line-height:1.1}
+.console-stats span{color:var(--mute)!important;font-family:'Space Mono',monospace;font-size:10px;letter-spacing:2px;text-transform:uppercase}
+/* feature list is now boxed bento cards */
+.v3-spec>div{display:block!important;padding:22px!important;border-bottom:0!important}
+.v3-spec i{display:inline-block!important;min-width:0!important;padding:4px 10px!important;background:#2f6bff!important;color:#fff!important;border:2px solid #08080c!important;box-shadow:3px 3px 0 rgba(34,211,238,.9)!important;font-size:10px!important}
+/* bottom redeem band */
+.section .v3-band{margin-top:0}
+.v3-band{align-items:center!important}
+/* workspace pages: violet gone, tabs become a blocky strip */
+body.workspace-page{background-color:var(--bg)!important;background-image:var(--grad-mesh)!important;background-attachment:fixed}
+@media(min-width:901px){
+  .workspace-shell{display:block!important;width:min(1220px,calc(100% - 40px))!important;margin-top:18px!important}
+  .workspace-sidebar{position:static!important;display:flex!important;flex-direction:row!important;align-items:center!important;gap:10px!important;min-height:0!important;padding:10px 14px!important;border:2px solid rgba(255,255,255,.16)!important;border-radius:0!important;background:#0b0b12!important;background-image:none!important;box-shadow:6px 6px 0 rgba(47,107,255,.3)!important;backdrop-filter:none!important;overflow-x:auto}
+  .workspace-side-title{padding:0 12px 0 0!important;margin-right:4px;border-right:2px solid rgba(255,255,255,.16)!important;color:#22d3ee!important;white-space:nowrap}
+  .workspace-side-foot{display:none!important}
+  .workspace-sidebar nav{display:flex!important;flex-direction:row!important;gap:8px}
+  .workspace-nav-link{min-height:0!important;margin:0!important;padding:9px 14px!important;border-radius:0!important;border:2px solid rgba(255,255,255,.16)!important;color:var(--mute)!important;font-family:'Space Mono',monospace!important;font-size:11px!important;font-weight:700!important;letter-spacing:1px!important;text-transform:uppercase!important;background:transparent!important;box-shadow:none!important;transform:none!important;white-space:nowrap}
+  .workspace-nav-link svg{width:15px;height:15px}
+  .workspace-nav-link:hover{color:#fff!important;border-color:#22d3ee!important;background:transparent!important}
+  .workspace-nav-link.is-active{color:#fff!important;background:#2f6bff!important;border-color:#08080c!important;box-shadow:3px 3px 0 rgba(34,211,238,.9)!important}
+}
+@media(max-width:900px){
+  .engines-row{grid-template-columns:1fr}
+  .console-grid{grid-template-columns:1fr}
+  .console-stats{flex-direction:row;flex-wrap:wrap}
+  .console-stats>div{flex:1 1 42%}
+  .workspace-dock{border-radius:0!important;border:2px solid rgba(255,255,255,.2)!important;background:#0b0b12!important;background-image:none!important;box-shadow:6px 6px 0 rgba(47,107,255,.4)!important}
+  .workspace-dock .workspace-nav-link{border-radius:0!important;font-family:'Space Mono',monospace!important;text-transform:uppercase!important;letter-spacing:1px!important}
+}
+
 `;
 
 const SHARED_JS = `
@@ -5484,7 +5537,27 @@ app.get("/", (req, res) => {
         <a class="btn btn-discord" href="${BOT_INVITE}" target="_blank" rel="noopener">Invite bot</a>
       </div>
     </div>
-    <div class="v3-hero-r">
+
+  </section>
+ss="v3-strip">
+    <div><b>${nScripts}</b><span>scripts protected</span></div>
+    <div><b>${nUsers}</b><span>developers</span></div>
+    <div><b>${nKeys}</b><span>keys issued</span></div>
+    <div><b>${nGuilds}</b><span>Discord servers</span></div>
+  </section>
+
+  <section class="section engines-sec">
+    <div class="hm-kicker">THE ENGINES</div>
+    <h2 class="hm-h2">Three new ways to seal a script.</h2>
+    <div class="engines-row">
+      <div class="engine-card"><span class="engine-tag">V1.5.0 ENGINE</span><h3>Obsidian Vault</h3><p>Dual-layer seal: a fixed-key XOR table locked under a rolling additive cipher, chunked into base64 pieces. Small builds, fast startup.</p></div>
+      <div class="engine-card"><span class="engine-tag">V1.5.0 ENGINE</span><h3>Nebula Split</h3><p>Your script is cut into random-size shards, every shard sealed with its own cipher, then shuffled. No two builds come out the same.</p></div>
+      <div class="engine-card"><span class="engine-tag">V1.5.0 ENGINE</span><h3>Void Glass</h3><p>A numeric byte vault with randomized decoy cells between real bytes and shuffled slots. A raw dump reads as pure noise.</p></div>
+    </div>
+  </section>
+
+  <section class="console-sec">
+    <div class="console-grid">
       <div class="term" aria-label="Example loader session">
         <div class="term-bar"><s></s><s></s><s></s><span>LAB / DELIVERY TRACE</span></div>
         <div class="term-body">
@@ -5497,20 +5570,16 @@ app.get("/", (req, res) => {
           <span class="ln"><span class="ok">✓</span> source delivered, webhook sent</span>
         </div>
       </div>
+      <div class="console-stats">
+        <div><b>${nScripts}</b><span>scripts protected</span></div>
+        <div><b>${nUsers}</b><span>developers</span></div>
+        <div><b>${nKeys}</b><span>keys issued</span></div>
+        <div><b>${nGuilds}</b><span>Discord servers</span></div>
+      </div>
     </div>
   </section>
 
-  <section class="v3-strip">
-    <div><b>${nScripts}</b><span>scripts protected</span></div>
-    <div><b>${nUsers}</b><span>developers</span></div>
-    <div><b>${nKeys}</b><span>keys issued</span></div>
-    <div><b>${nGuilds}</b><span>Discord servers</span></div>
-  </section>
 
-  <section class="v3-band">
-    <div><h2>Need more room?</h2><p>Premium gives you ${SCRIPT_LIMIT.premium} scripts, ${10} panels, free mode and more. Redeem a key in seconds.</p></div>
-    <a class="btn btn-gold" href="/redeem">Redeem a key</a>
-  </section>
 
   <section class="section">
     <div class="hm-kicker" style="margin-bottom:10px">HOW IT RUNS</div>
@@ -5615,6 +5684,12 @@ app.get("/updates", (req, res) => {
         </ul>
       </article>`).join("")}
   </section>
+
+    <section class="v3-band">
+    <div><h2>Need more room?</h2><p>Premium gives you ${SCRIPT_LIMIT.premium} scripts, ${10} panels, free mode and more. Redeem a key in seconds.</p></div>
+    <a class="btn btn-gold" href="/redeem">Redeem a key</a>
+  </section>
+
 </main>`;
   res.send(page({ req, title: "VALUTMOR Updates", active: "updates", body }));
 });
