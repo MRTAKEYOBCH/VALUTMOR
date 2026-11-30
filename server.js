@@ -370,7 +370,7 @@ app.use(async (req, res, next) => {
 // Owners browse the real site normally and are never shown a maintenance notice.
 // Env override: MAINTENANCE_MODE=off disables it at boot. Owners can also toggle
 // it at runtime via POST /api/admin/maintenance {"enabled": true|false}.
-const maintenanceAtBoot = (process.env.MAINTENANCE_MODE || "on").toLowerCase() !== "off";
+const maintenanceAtBoot = (process.env.MAINTENANCE_MODE || "off").toLowerCase() !== "off";
 let maintenanceActive = maintenanceAtBoot;
 const MAINTENANCE_ALLOWED_PREFIXES = ["/api", "/auth", "/login", "/logout", "/health", "/webhook"];
 const MAINTENANCE_HTML = `<!doctype html>
