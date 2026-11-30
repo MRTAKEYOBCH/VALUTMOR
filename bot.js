@@ -725,8 +725,6 @@ const cooldownTempData = new Map();
 const resetHwidUserTempData = new Map();
 const compensateTempData = new Map();
 const cookieClaimLocks = new Set();
-const cookieGrabDone = new Set(); // messageIds of /cookie drops already claimed
-
 const getScriptClaimLocks = new Set();
 let lastCookieDropStyle = -1;
 const COOKIE_DROP_STYLES = [
@@ -1327,11 +1325,6 @@ const commands = [
     .addChannelOption(o => o.setName("channel").setDescription("Channel where each key will be posted").addChannelTypes(ChannelType.GuildText, ChannelType.GuildAnnouncement).setRequired(true))
     .addIntegerOption(o => o.setName("days").setDescription("Validity in days (0 = lifetime; default 0)").setMinValue(0).setMaxValue(3650).setRequired(false)),
   new SlashCommandBuilder()
-    .setName("cookie")
-    .setDescription("Cookie drop: 5-second countdown, first to click the cookie gets whitelisted")
-    .addStringOption(o => o.setName("script").setDescription("Script to give access to (only scripts with panels in this server)").setRequired(true).setAutocomplete(true))
-    .addIntegerOption(o => o.setName("days").setDescription("Duration in days (0 = lifetime; default 0)").setMinValue(0).setMaxValue(3650).setRequired(false)),
-  new SlashCommandBuilder()
     .setName("setbuyerrole")
     .setDescription("Set the buyer role for your script")
     .addRoleOption(o => o.setName("role").setDescription("Role given to users with a key").setRequired(true)),
@@ -1587,26 +1580,6 @@ async function handleInteraction(interaction) {
       }
       return;
     }
-    if (interaction.isAutocomplete()) {
-      if (interaction.commandName === "cookie") {
-        const focused = (interaction.options.getFocused(true) || []).find(o => o.name === "script");
-        if (focused && interaction.guild) {
-          const entries = await getPanelScriptsForGuild(interaction.guild).catch(() => []);
-          const q = String(focused.value || "").toLowerCase();
-          const opts = entries
-            .filter(e => !q || String(e.script.name || "").toLowerCase().includes(q))
-            .slice(0, 25)
-            .map(e => ({
-              name: String(e.script.name || "Script").length > 100 ? String(e.script.name).slice(0, 97) + "..." : String(e.script.name || "Script"),
-              value: String(e.script.id)
-            }));
-          await interaction.respond(opts).catch(() => {});
-        } else {
-          await interaction.respond([]).catch(() => {});
-        }
-        return;
-      }
-    }
     if (interaction.isButton() || interaction.isStringSelectMenu() || interaction.isModalSubmit()) {
       console.log(`[interaction] ${interaction.constructor.name} id=${interaction.customId} user=${interaction.user?.id} guild=${interaction.guildId} app=${interaction.applicationId}`);
     }
@@ -1617,8 +1590,7 @@ async function handleInteraction(interaction) {
         cid0.startsWith("get_script:") ||
         cid0.startsWith("get_role:") ||
         cid0.startsWith("reset_hwid:") ||
-        cid0.startsWith("get_stats:") ||
-        cid0.startsWith("cookie_grab:")
+        cid0.startsWith("get_stats:")
       ) {
         if (!interaction.deferred && !interaction.replied) {
           await interaction.deferReply({ ephemeral: true }).catch(() => {});
@@ -1773,41 +1745,6 @@ async function handleInteraction(interaction) {
           cookieClaimLocks.delete(failedDropId);
           console.error("cookie_claim failed:", err);
           return interaction.editReply({ content: "❌ Failed to claim this cookie." }).catch(() => {});
-        }
-      }
-
-      if (customId.startsWith("cookie_grab:")) {
-        if (!interaction.deferred && !interaction.replied) {
-          await interaction.deferReply({ ephemeral: true }).catch(() => {});
-        }
-        try {
-          const parts = customId.split(":");
-          const grabScriptId = parts[1];
-          const grabDays = Math.max(0, Math.min(3650, Number(parts[2]) || 0));
-          const dropMsgId = String(interaction.message?.id || "");
-          if (!interaction.guild || !grabScriptId || !dropMsgId) {
-            return interaction.editReply({ content: "❌ This cookie button is not valid." }).catch(() => {});
-          }
-          if (cookieGrabDone.has(dropMsgId)) {
-            return interaction.editReply({ content: "⏳ Too late — someone already grabbed this cookie." }).catch(() => {});
-          }
-          cookieGrabDone.add(dropMsgId);
-          const result = await grantCookieWhitelist(interaction, { targetId: interaction.user.id, scriptId: grabScriptId, days: grabDays });
-          if (typeof result === "string" && result.startsWith("❌")) {
-            cookieGrabDone.delete(dropMsgId);
-            return interaction.editReply({ content: result }).catch(() => {});
-          }
-          let winnerScriptName = "the script";
-          try { winnerScriptName = (await fetchScriptById(grabScriptId))?.name || winnerScriptName; } catch {}
-          await interaction.message.edit({
-            content: `🍪 **Cookie claimed!** <@${interaction.user.id}> was the first to grab the cookie for **${winnerScriptName}**. Better luck next drop!`,
-            components: []
-          }).catch(() => {});
-          return interaction.editReply({ content: result }).catch(() => {});
-        } catch (err) {
-          cookieGrabDone.delete(String(interaction.message?.id || ""));
-          console.error("cookie_grab failed:", err);
-          return interaction.editReply({ content: "❌ Failed to grab this cookie." }).catch(() => {});
         }
       }
 
@@ -3820,38 +3757,6 @@ ${sharedLoader}
         } catch (err) {
           console.error("keydrop setup failed:", describeAxiosError(err));
           return interaction.editReply({ content: "❌ Failed to prepare the key drop." }).catch(() => {});
-        }
-      }
-
-      if (commandName === "cookie") {
-        if (!interaction.guild) return interaction.reply({ content: "❌ Use this command in a server.", ephemeral: true }).catch(() => {});
-        if (!canWhitelist(interaction.member, interaction.guildId)) {
-          return interaction.reply({ content: "❌ You need the configured whitelist role or Administrator permission.", ephemeral: true }).catch(() => {});
-        }
-        const scriptId = interaction.options.getString("script", true);
-        const days = Math.max(0, Math.min(3650, interaction.options.getInteger("days") ?? 0));
-        await interaction.deferReply().catch(() => {});
-        try {
-          const guildScripts = await getPanelScriptsForGuild(interaction.guild);
-          const entry = guildScripts.find(e => String(e.script.id) === String(scriptId));
-          if (!entry) {
-            return interaction.editReply({ content: "❌ That script has no panel set up in this server. /cookie only works for scripts with panels here — run /setpanel first." }).catch(() => {});
-          }
-          const script = entry.script;
-          const durationLabel = days === 0 ? "Lifetime" : `${days} day(s)`;
-          for (let n = 5; n >= 1; n--) {
-            await interaction.editReply({ content: `🍪 Cookie drops in **${n}**...` }).catch(() => {});
-            await new Promise(r => setTimeout(r, 1000));
-          }
-          return interaction.editReply({
-            content: `🍪 **THE COOKIE HAS DROPPED!**\nFirst to click the button gets access to **${script.name}** (${durationLabel}).`,
-            components: [new ActionRowBuilder().addComponents(
-              new ButtonBuilder().setCustomId(`cookie_grab:${script.id}:${days}`).setLabel("Grab the cookie").setStyle(ButtonStyle.Primary)
-            )]
-          }).catch(() => {});
-        } catch (err) {
-          console.error("cookie command failed:", err);
-          return interaction.editReply({ content: "❌ Failed to start the cookie drop." }).catch(() => {});
         }
       }
 
