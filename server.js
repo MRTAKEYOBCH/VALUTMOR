@@ -365,6 +365,68 @@ app.use(async (req, res, next) => {
   next();
 });
 
+// ==================== MAINTENANCE MODE ====================
+// When active, everyone except owners/admins sees the maintenance page.
+// Owners browse the real site normally and are never shown a maintenance notice.
+// Env override: MAINTENANCE_MODE=off disables it at boot. Owners can also toggle
+// it at runtime via POST /api/admin/maintenance {"enabled": true|false}.
+const maintenanceAtBoot = (process.env.MAINTENANCE_MODE || "on").toLowerCase() !== "off";
+let maintenanceActive = maintenanceAtBoot;
+const MAINTENANCE_ALLOWED_PREFIXES = ["/api", "/auth", "/login", "/logout", "/health", "/webhook"];
+const MAINTENANCE_HTML = `<!doctype html>
+<html lang="en"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>VALUTMOR — Scheduled maintenance</title>
+<meta name="theme-color" content="#070b14">
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Exo+2:wght@500;600;700;800&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:dark}
+*{margin:0;padding:0;box-sizing:border-box}
+body{min-height:100vh;display:grid;place-items:center;background:#070b14;color:#e9f1ff;
+font-family:'Inter',system-ui,sans-serif;text-align:center;padding:24px;
+background-image:radial-gradient(1000px 560px at 78% -10%,rgba(63,125,255,.20),transparent 60%),radial-gradient(760px 520px at 4% 28%,rgba(90,209,255,.10),transparent 60%),
+linear-gradient(rgba(148,186,255,.05) 1px,transparent 1px),linear-gradient(90deg,rgba(148,186,255,.05) 1px,transparent 1px)}
+.card{max-width:560px;padding:56px 40px;border-radius:20px;border:1px solid rgba(148,186,255,.2);
+background:linear-gradient(180deg,rgba(148,186,255,.05),rgba(148,186,255,0) 46%),linear-gradient(180deg,#0d1526,#0b1120);
+box-shadow:inset 0 1px 0 rgba(255,255,255,.06),0 30px 80px rgba(2,6,16,.6)}
+.kick{font-family:'Exo 2',sans-serif;font-size:11px;letter-spacing:3px;color:#8fc1ff;text-transform:uppercase;margin-bottom:18px}
+h1{font-family:'Exo 2',sans-serif;font-size:clamp(28px,5vw,42px);font-weight:800;letter-spacing:-.5px;line-height:1.1;
+background:linear-gradient(115deg,#e8f3ff,#9cc6ff 25%,#3f7dff 60%,#1c4ed8);-webkit-background-clip:text;background-clip:text;color:transparent}
+p{color:#93a3bf;font-size:15px;line-height:1.65;margin-top:16px}
+.bar{height:4px;border-radius:99px;background:rgba(148,186,255,.12);margin:34px auto 0;max-width:300px;overflow:hidden;position:relative}
+.bar i{position:absolute;inset:0;width:40%;border-radius:99px;background:linear-gradient(90deg,#9cc6ff,#3f7dff,#1c4ed8);animation:sweep 1.6s ease-in-out infinite}
+@keyframes sweep{0%{left:-40%}100%{left:100%}}
+a.chip{display:inline-block;margin-top:30px;padding:11px 18px;border-radius:12px;text-decoration:none;font-weight:600;font-size:14px;color:#06101f;
+background:linear-gradient(115deg,#e8f3ff,#9cc6ff 25%,#3f7dff 60%,#1c4ed8);box-shadow:inset 0 1px 0 rgba(255,255,255,.55),0 8px 24px rgba(59,123,255,.4)}
+.meta{margin-top:26px;font-size:11px;letter-spacing:2px;text-transform:uppercase;color:#6b7a97;font-family:'Exo 2',sans-serif}
+</style></head><body>
+<div class="card">
+<div class="kick">VALUTMOR</div>
+<h1>Scheduled maintenance</h1>
+<p>The lab is getting a major upgrade right now. Everything will be back shortly, stronger than it left. Whitelisting, keys and script delivery keep running in the background.</p>
+<div class="bar"><i></i></div>
+<a class="chip" href="https://discord.gg/4U9PNg2B8C" target="_blank" rel="noopener">Get updates on Discord</a>
+<div class="meta">We'll be back soon</div>
+</div>
+</body></html>`;
+
+app.use((req, res, next) => {
+  if (!maintenanceActive) return next();
+  if (req.session && req.session.user && isAdminId(req.session.user.id)) return next();
+  const p = req.path;
+  if (MAINTENANCE_ALLOWED_PREFIXES.some((pre) => p === pre || p.startsWith(pre + "/"))) return next();
+  if (req.method !== "GET" && req.method !== "HEAD") return next();
+  return res.status(503).type("html").send(MAINTENANCE_HTML);
+});
+
+app.post("/api/admin/maintenance", requireAuth, (req, res) => {
+  if (!req.session.user || !isAdminId(req.session.user.id)) return res.status(403).json({ error: "Forbidden" });
+  const enabled = req.body && req.body.enabled;
+  maintenanceActive = enabled === true || enabled === "true" || enabled === "on";
+  res.json({ success: true, maintenance: maintenanceActive });
+});
+
 function readJSON(file, fallback) {
   const key = STORE_KEYS[file];
   if (databaseReady && key && Object.prototype.hasOwnProperty.call(memoryStore, key)) {
@@ -1244,6 +1306,21 @@ const OBF_MODES = {
     name: "Segment Shuffle",
     desc: "Independent per-chunk arithmetic mapping with randomized block order; portable Lua 5.1, larger wrapper.",
   },
+  obsidian: {
+    id: "obsidian",
+    name: "Obsidian Vault \u00b7 NEW",
+    desc: "Dual-layer seal: fixed-key XOR table under a rolling additive cipher, chunked base64 shell. Portable Lua 5.1, fast startup.",
+  },
+  nebula: {
+    id: "nebula",
+    name: "Nebula Split \u00b7 NEW",
+    desc: "Splits the script into random-size shards, each sealed with its own cipher (additive or multiplicative) in shuffled order. No two builds alike.",
+  },
+  voidglass: {
+    id: "voidglass",
+    name: "Void Glass \u00b7 NEW",
+    desc: "Numeric byte vault with randomized decoy cells interleaved between real bytes and shuffled slots; the loader walks the index map. Portable Lua 5.1, larger output.",
+  },
   luraph: {
     id: "luraph",
     name: "Luraph \u00b7 Premium",
@@ -1544,6 +1621,153 @@ if ${fnName} then pcall(${fnName}) end
   `;
 }
 
+function obfInverseMod256(m) {
+  for (let j = 1; j < 256; j++) if ((m * j) % 256 === 1) return j;
+  return 1;
+}
+
+/** Obsidian Vault: fixed-key XOR lookup table under a rolling additive cipher, chunked base64 shell. */
+function obfuscateLuaObsidian(plainSource) {
+  const source = String(plainSource || "");
+  if (!source.trim()) return source;
+  const plain = Buffer.from(source, "utf8");
+  const xk = crypto.randomInt(0, 256);
+  const ak = crypto.randomInt(0, 256);
+  const as = crypto.randomInt(1, 256);
+  const layerA = Buffer.alloc(plain.length);
+  for (let i = 0; i < plain.length; i++) layerA[i] = (plain[i] ^ xk) & 255;
+  const layerB = Buffer.alloc(plain.length);
+  for (let i = 0; i < plain.length; i++) layerB[i] = (layerA[i] + ak + ((i * as) % 256)) & 255;
+  const payload = layerB.toString("base64");
+  const pieceSize = 2800;
+  const parts = [];
+  for (let i = 0; i < payload.length; i += pieceSize) parts.push(payload.slice(i, i + pieceSize));
+  const partsLua = parts.map((part, index) => `[${index + 1}]=[=[${part}]=]`).join(",");
+  const xtab = [];
+  for (let b = 0; b < 256; b++) xtab.push(b ^ xk);
+  const [tabName, partsName, decodeName, rawName, outName, idxName, addName, byteName, loadName, fnName, akName, asName] =
+    Array.from({ length: 12 }, randomObfLuaIdentifier);
+
+  return `-- Generated by VALUTMOR https://discord.gg/4U9PNg2B8C
+-- Mode: Obsidian Vault (portable Lua 5.1)
+local ${tabName}={${xtab.join(",")}}
+local ${partsName}={${partsLua}}
+local ${akName}=${ak}
+local ${asName}=${as}
+${makeLuaBase64Decoder(decodeName)}
+local ${rawName}=${decodeName}(table.concat(${partsName}))
+local ${outName}={}
+for ${idxName}=1,#${rawName} do
+  local ${byteName}=string.byte(${rawName},${idxName})
+  local ${addName}=(${byteName}-${akName}-(((${idxName}-1)*${asName})%256))%256
+  ${outName}[${idxName}]=string.char(${tabName}[${addName}+1])
+end
+local ${loadName}=loadstring or load
+local ${fnName}=${loadName}("-- HAHA GOT U 😂😂\\n"..table.concat(${outName}))
+if ${fnName} then pcall(${fnName}) end
+`;
+}
+
+/** Nebula Split: random-size shards, each sealed with its own cipher (additive or multiplicative), shuffled order. */
+function obfuscateLuaNebula(plainSource) {
+  const source = String(plainSource || "");
+  if (!source.trim()) return source;
+  const plain = Buffer.from(source, "utf8");
+  const segs = [];
+  let offset = 0, position = 1;
+  while (offset < plain.length) {
+    const size = Math.min(plain.length - offset, crypto.randomInt(600, 4600));
+    const piece = plain.subarray(offset, offset + size);
+    offset += size;
+    if (crypto.randomInt(0, 2) === 0) {
+      const k = crypto.randomInt(0, 256), s = crypto.randomInt(1, 256);
+      const data = Buffer.alloc(size);
+      for (let i = 0; i < size; i++) data[i] = (piece[i] + k + ((i * s) % 256)) & 255;
+      segs.push({ position: position++, mode: 1, a: k, b: s, m: 0, data: data.toString("base64") });
+    } else {
+      let m = crypto.randomInt(1, 256);
+      if (m % 2 === 0) m += 1;
+      if (m > 255) m = 255;
+      const inv = obfInverseMod256(m);
+      const k = crypto.randomInt(0, 256), s = crypto.randomInt(1, 256);
+      const data = Buffer.alloc(size);
+      for (let i = 0; i < size; i++) data[i] = (piece[i] * m + k + ((i * s) % 256)) & 255;
+      segs.push({ position: position++, mode: 2, a: k, b: s, m: inv, data: data.toString("base64") });
+    }
+  }
+  for (let i = segs.length - 1; i > 0; i--) {
+    const j = crypto.randomInt(i + 1);
+    [segs[i], segs[j]] = [segs[j], segs[i]];
+  }
+  const segsLua = segs.map((s) => `{${s.position},${s.mode},${s.a},${s.b},${s.m},[=[${s.data}]=]}`).join(",");
+  const [segsName, decodeName, outName, idxName, entryName, rawName, plainName, byteName, loadName, fnName] =
+    Array.from({ length: 10 }, randomObfLuaIdentifier);
+
+  return `-- Generated by VALUTMOR https://discord.gg/4U9PNg2B8C
+-- Mode: Nebula Split (portable Lua 5.1)
+local ${segsName}={${segsLua}}
+${makeLuaBase64Decoder(decodeName)}
+local ${outName}={}
+for ${idxName}=1,#${segsName} do
+  local ${entryName}=${segsName}[${idxName}]
+  local ${rawName}=${decodeName}(${entryName}[6])
+  local ${plainName}={}
+  if ${entryName}[2]==1 then
+    for ${byteName}=1,#${rawName} do
+      ${plainName}[${byteName}]=string.char((string.byte(${rawName},${byteName})-${entryName}[3]-(((${byteName}-1)*${entryName}[4])%256))%256)
+    end
+  else
+    for ${byteName}=1,#${rawName} do
+      ${plainName}[${byteName}]=string.char((string.byte(${rawName},${byteName})-${entryName}[3]-(((${byteName}-1)*${entryName}[4])%256))*${entryName}[5]%256)
+    end
+  end
+  ${outName}[${entryName}[1]]=table.concat(${plainName})
+end
+local ${loadName}=loadstring or load
+local ${fnName}=${loadName}("-- HAHA GOT U 😂😂\\n"..table.concat(${outName}))
+if ${fnName} then pcall(${fnName}) end
+`;
+}
+
+/** Void Glass: numeric byte vault, rolling cipher, randomized decoy cells and shuffled slots. */
+function obfuscateLuaVoidglass(plainSource) {
+  const source = String(plainSource || "");
+  if (!source.trim()) return source;
+  const plain = Buffer.from(source, "utf8");
+  const k = crypto.randomInt(0, 256);
+  const s = crypto.randomInt(1, 256);
+  const cells = [];
+  for (let i = 0; i < plain.length; i++) {
+    const enc = (plain[i] + k + ((i * s) % 256)) & 255;
+    const decoys = crypto.randomInt(0, 3);
+    for (let d = 0; d < decoys; d++) cells.push({ v: crypto.randomInt(0, 256), real: -1 });
+    cells.push({ v: enc, real: i });
+  }
+  for (let i = cells.length - 1; i > 0; i--) {
+    const j = crypto.randomInt(i + 1);
+    [cells[i], cells[j]] = [cells[j], cells[i]];
+  }
+  const map = new Array(plain.length);
+  for (let i = 0; i < cells.length; i++) if (cells[i].real >= 0) map[cells[i].real] = i + 1;
+  const [cellsName, mapName, outName, idxName, slotName, byteName, loadName, fnName] =
+    Array.from({ length: 8 }, randomObfLuaIdentifier);
+
+  return `-- Generated by VALUTMOR https://discord.gg/4U9PNg2B8C
+-- Mode: Void Glass (portable Lua 5.1)
+local ${cellsName}={${cells.map((c) => c.v).join(",")}}
+local ${mapName}={${map.join(",")}}
+local ${outName}={}
+for ${idxName}=1,#${mapName} do
+  local ${slotName}=${mapName}[${idxName}]
+  local ${byteName}=(${cellsName}[${slotName}]-${k}-(((${idxName}-1)*${s})%256))%256
+  ${outName}[${idxName}]=string.char(${byteName})
+end
+local ${loadName}=loadstring or load
+local ${fnName}=${loadName}("-- HAHA GOT U 😂😂\\n"..table.concat(${outName}))
+if ${fnName} then pcall(${fnName}) end
+`;
+}
+
 function obfuscateLuaLubmour(plainSource, settings = {}) {
   const source = String(plainSource || "");
   if (!source.trim()) return source;
@@ -1576,6 +1800,9 @@ function obfuscateByMode(source, mode, settings = {}) {
   if (m === "luau51" || m === "luau" || m === "lua51" || m === "5.1") return obfuscateLuaLuau51(source);
   if (m === "arithmetic") return obfuscateLuaArithmeticStream(source);
   if (m === "segmented") return obfuscateLuaSegmentShuffle(source);
+  if (m === "obsidian") return obfuscateLuaObsidian(source);
+  if (m === "nebula") return obfuscateLuaNebula(source);
+  if (m === "voidglass") return obfuscateLuaVoidglass(source);
   if (m === "strong") {
     // Fortress wraps the generated VM once more for smaller standalone payloads.
     // Large scripts stay on the proven single-pass path to avoid runaway output size.
@@ -5255,6 +5482,18 @@ app.get("/", (req, res) => {
 
 app.get("/updates", (req, res) => {
   const releases = [
+    {
+      version: "1.5.0",
+      label: "HUGE UPDATE · @everyone",
+      items: [
+        "Three new obfuscation engines are live in the Obfuscator dropdown: Obsidian Vault, Nebula Split and Void Glass.",
+        "Obsidian Vault: dual-layer seal (fixed-key XOR table under a rolling additive cipher) with a small fast-startup shell.",
+        "Nebula Split: your script is cut into random-size shards, every shard sealed with its own cipher, then shuffled. No two builds come out the same.",
+        "Void Glass: a numeric byte vault with randomized decoy cells interleaved between real bytes and shuffled slots. A raw dump reads as pure noise without the index map.",
+        "All three engines are portable Lua 5.1 and run on every executor that supports loadstring/load.",
+        "Maintenance framework deployed so we can ship upgrades without you noticing the downtime.",
+      ],
+    },
     {
       version: "1.4.3",
       label: "LATEST UPDATE · @everyone",
