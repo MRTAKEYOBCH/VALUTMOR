@@ -2140,14 +2140,14 @@ function requireInternalSecret(req, res, next) {
 
 // ==================== UI KIT ====================
 
-const FONTS = `<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin><link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&family=JetBrains+Mono:wght@400;500;600;700&family=Sora:wght@400;500;600;700;800&family=Outfit:wght@400;500;600;700&family=Unbounded:wght@500;600;700&display=swap" rel="stylesheet">`;
+const FONTS = `<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin><link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&family=JetBrains+Mono:wght@400;500;600;700&family=Sora:wght@400;500;600;700;800&family=Outfit:wght@400;500;600;700&family=Space+Grotesk:wght@500;600;700&family=Unbounded:wght@500;600;700&display=swap" rel="stylesheet">`;
 
 const FAVICON = `<link rel="apple-touch-icon" sizes="192x192" href="/valutmor-icon-192.png">
 <link rel="icon" type="image/png" sizes="192x192" href="/valutmor-icon-192.png">
 <link rel="manifest" href="/site.webmanifest">`;
 
 const CSS = `
-@import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&family=JetBrains+Mono:wght@400;500;600;700&family=Sora:wght@400;500;600;700;800&family=Outfit:wght@400;500;600;700&family=Unbounded:wght@500;600;700&display=swap');
+@import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&family=JetBrains+Mono:wght@400;500;600;700&family=Sora:wght@400;500;600;700;800&family=Outfit:wght@400;500;600;700&family=Space+Grotesk:wght@500;600;700&family=Unbounded:wght@500;600;700&display=swap');
 
 :root{
   --bg:#050b16;
@@ -3203,6 +3203,108 @@ input,textarea,select{background:rgba(167,139,250,.05)!important;border:1px soli
 .guide-dot.selected{background:#a78bfa!important;color:#0b0614!important}
 .hero-stats b{font-family:var(--mono)!important;text-shadow:none!important}
 
+
+/* ===== VALUTMOR PAPER (final layer: light editorial) ===== */
+:root,html:not([data-theme]){
+  --bg:#f4f3ef!important;--bg2:#ecebe5!important;
+  --panel:#ffffff!important;--panel2:#faf9f5!important;
+  --line:rgba(19,19,24,.13)!important;--line2:rgba(19,19,24,.30)!important;
+  --gold:#2742f5!important;--amber:#1a2ec4!important;--chrome:#2742f5!important;
+  --ink:#131316!important;--mute:#565b66!important;--mute2:#84878f!important;
+  --violet:#2742f5!important;--violet2:#1a2ec4!important;--cyan:#0e7490!important;
+  --ok:#0c9d63!important;
+  --grad-gold:linear-gradient(135deg,#3d55ff 0%,#2742f5 55%,#1a2ec4 100%)!important;
+  --grad-violet:linear-gradient(135deg,#2742f5 0%,#1a2ec4 60%,#12309e 100%)!important;
+  --shadow-glow:0 18px 44px rgba(19,19,22,.10)!important;
+  --grad-mesh:radial-gradient(900px 520px at 90% -10%,rgba(39,66,245,.06),transparent 60%),radial-gradient(760px 520px at 0% 100%,rgba(19,19,22,.05),transparent 60%)!important;
+}
+body{font-family:'Inter','Space Grotesk',system-ui,sans-serif!important;color:var(--ink)!important;
+  background-color:var(--bg)!important;background-image:linear-gradient(rgba(19,19,24,.045) 1px,transparent 1px),linear-gradient(90deg,rgba(19,19,24,.045) 1px,transparent 1px),var(--grad-mesh)!important;background-size:auto,56px 56px,56px 56px,auto!important;
+  text-shadow:none!important}
+h1,h2,h3,h4,.hm-title,.hero h1,.db-hero h1,.brand,.section h2,.page-head h1,.plan h3,.price,.stat b,.box h3{font-family:'Space Grotesk','Inter',sans-serif!important;font-weight:700!important;letter-spacing:-.03em!important;text-shadow:none!important}
+::selection{background:#2742f5!important;color:#fff!important}
+a{color:var(--violet)}a:hover{color:var(--violet2)!important}
+
+/* chrome: sidebar + topnav */
+.side{background:#fbfaf6!important;border-right:1px solid var(--line2)!important}
+.side-brand img{filter:none!important}
+.side-nav a{color:var(--mute)!important}
+.side-nav a:hover{color:var(--ink)!important;background:rgba(19,19,24,.05)!important}
+.side-nav a.on{color:var(--violet)!important;background:rgba(39,66,245,.07)!important;box-shadow:inset 2px 0 var(--violet)!important;text-shadow:none!important}
+.side-nav a.on::before{background:var(--violet)!important;box-shadow:none!important}
+.side-user{background:#fff!important;border:1px solid var(--line)!important}
+.nav-links{background:#fff!important}
+.nav-links a.on{color:var(--violet)!important;background:rgba(39,66,245,.06)!important;box-shadow:inset 0 -2px 0 var(--violet)!important}
+.nav-links a:hover{color:var(--ink)!important;background:rgba(19,19,24,.05)!important}
+.dots{color:var(--mute)!important}.dots:hover{background:rgba(19,19,24,.05)!important;border-color:var(--line2)!important;color:var(--ink)!important}
+.menu button:hover{background:rgba(19,19,24,.05)!important;color:var(--ink)!important}
+
+/* surfaces */
+.workspace-panel,.card,.plan,.stat,.sc,.box,.form,.steps>div,.rows>div,.hm-grid>div,.hm-steps>div,.db-card,.db-hero,.db-bot,.hm-band,.v3-band{background:#fff!important;background-image:none!important;border:1px solid var(--line)!important;border-radius:12px!important;box-shadow:0 1px 2px rgba(19,19,22,.05),0 10px 30px rgba(19,19,22,.05)!important}
+.card::before,.card::after{background:transparent!important}
+.hero:before{color:rgba(19,19,24,.10)}
+.hm-kicker,.db-kicker{background:rgba(39,66,245,.06)!important}
+.hm-stats{background:rgba(19,19,24,.03)!important;border:1px solid var(--line)!important}
+.hm-grid>div,.hm-steps>div{background:#fff!important}
+.hm-steps i{background:var(--grad-gold)!important;color:#fff!important;box-shadow:0 4px 12px rgba(39,66,245,.25)!important}
+.db-hero,.db-bot,.db-card{background:#fff!important}
+.db-bot-dot{box-shadow:0 0 0 3px rgba(39,66,245,.18)!important}
+.db-slots{color:var(--mute)!important}
+.hero-stats>div{background:#fff!important;border:1px solid var(--line)!important}
+.hero-stats b{font-family:'Space Grotesk',sans-serif!important}
+.v3-strip b{color:var(--ink)!important;text-shadow:none!important}
+.v3-chip{color:var(--violet)!important;border-color:var(--line2)!important;background:rgba(39,66,245,.06)!important}
+.v3-steps i{border-color:var(--line2)!important;color:var(--violet)!important;box-shadow:none!important;background:#fff!important}
+.v3-steps>div:before{background:var(--grad-gold)!important}
+.v3-steps>div:hover{border-color:var(--violet)!important}
+.v3-band{background:#fff!important}
+
+/* buttons */
+.btn{border-radius:9px!important;letter-spacing:.2px!important}
+.btn-gold{background:var(--grad-gold)!important;color:#fff!important;box-shadow:0 4px 14px rgba(39,66,245,.28)!important;text-shadow:none!important}
+.btn-gold:hover{box-shadow:0 6px 20px rgba(39,66,245,.38)!important;filter:brightness(1.05)}
+.btn-ghost{color:var(--ink)!important}
+.btn-ghost:hover{border-color:var(--violet)!important;color:var(--violet)!important;box-shadow:none!important}
+.btn-discord{background:#5865f2!important;box-shadow:0 4px 14px rgba(88,101,242,.30)!important}
+
+/* forms */
+input,textarea,select{background:#fff!important;border:1px solid var(--line2)!important;color:var(--ink)!important}
+input:focus,textarea:focus,select:focus{border-color:var(--violet)!important;box-shadow:0 0 0 3px rgba(39,66,245,.15)!important}
+.alert.gold,.alert{border-color:rgba(19,19,24,.2)!important;background:#fbfaf6!important}
+.meter{background:rgba(39,66,245,.12)!important}
+.badge.free{background:rgba(39,66,245,.07)!important;color:var(--violet)!important;border-color:var(--line2)!important}
+.badge.prem{color:#fff!important;background:var(--grad-gold)!important}
+.sc-ic{box-shadow:none!important;background:rgba(39,66,245,.08)!important}
+.plan.prem{border-color:var(--violet)!important;background:#fff!important}
+.plan code,.code{background:#f6f5f0!important;border:1px solid var(--line)!important;color:#1a2ec4!important}
+.steps>div::before{background:var(--grad-gold)!important;color:#fff!important;box-shadow:0 3px 10px rgba(39,66,245,.2)!important}
+.cta-band{border-color:var(--line)!important;background:#fff!important}
+.cta-band::before{background:radial-gradient(circle,rgba(39,66,245,.07),transparent 70%)!important}
+
+/* terminal stays dark: deliberate contrast piece */
+.term,.hero .term{background:#101319!important;border:1px solid #101319!important;box-shadow:0 18px 44px rgba(19,19,22,.14)!important}
+.term::before{background:transparent!important}
+.term-bar{background:#171b23!important;border-bottom:1px solid rgba(255,255,255,.08)}
+.term-bar span{color:#8f9aab!important}
+.term-bar s{background:linear-gradient(135deg,#5b6474,#2c3340)!important}
+.term-body{color:#c8d2e0!important}
+.src-script{background:#101319!important;border-color:#101319!important}
+
+/* bot picker page (later style block beats plain cascade, so force it) */
+.bot-row{background:#fff!important}
+.bot-row:hover{border-color:var(--violet)!important;background:#fff!important;box-shadow:0 10px 26px rgba(19,19,22,.08)!important}
+.bot-row.selected{border-color:var(--violet)!important;background:#fff!important;box-shadow:0 0 0 2px rgba(39,66,245,.35)!important}
+.bot-avatar{border-color:var(--line2)!important}
+.bot-select{background:rgba(39,66,245,.07)!important}
+.invite-note{border-color:var(--line)!important;background:#fbfaf6!important}
+.invite-note span{color:var(--violet)!important}
+.guide-dot.selected{background:var(--violet)!important;color:var(--violet)!important}
+
+/* misc */
+::-webkit-scrollbar-track{background:var(--bg)!important}
+::-webkit-scrollbar-thumb{background:rgba(19,19,24,.22)!important}
+.brand i{background:var(--grad-gold)!important;box-shadow:0 3px 10px rgba(39,66,245,.3)!important}
+.brand{letter-spacing:-.4px!important}
 `;
 
 const SHARED_JS = `
@@ -3275,7 +3377,7 @@ function page({ req, title, active, body, script, bare, workspace = false }) {
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width,initial-scale=1.0">
 <title>${escapeHtml(title.replaceAll("THE LAB", "VALUTMOR"))}</title>
-<meta name="theme-color" content="#08040f">
+<meta name="theme-color" content="#f4f3ef">
 ${FAVICON}
 ${FONTS}
 <style>${CSS}</style>
