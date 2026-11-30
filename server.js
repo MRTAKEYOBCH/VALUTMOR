@@ -3258,6 +3258,7 @@ h1,h2,h3,h4,.hm-title,.hero h1,.db-hero h1,.brand{font-family:'Exo 2','Inter',sa
 ::-webkit-scrollbar-thumb{background:rgba(148,186,255,.25)!important}
 .brand i{background:var(--grad-gold)!important;box-shadow:inset 0 1px 0 rgba(255,255,255,.6),0 3px 12px rgba(59,123,255,.45)!important}
 .brand{letter-spacing:-.4px!important}
+.foot{background:linear-gradient(180deg,#080d18,#070b14)!important;border-top:1px solid var(--line)!important}
 .term-bar s{background:rgba(148,186,255,.55)!important}
 .term-bar span{color:#9dc4ff!important;letter-spacing:1.5px}
 .hm-kicker{color:#8fc1ff!important}
@@ -5247,11 +5248,7 @@ app.get("/", (req, res) => {
   </section>
 
 
-  <section class="v3-band">
-    <div><h2>Need more room?</h2><p>Premium gives you ${SCRIPT_LIMIT.premium} scripts, ${10} panels, free mode and more. Redeem a key in seconds.</p></div>
-    <a class="btn btn-gold" href="/redeem">Redeem a key</a>
-  </section>
-</main>`;
+/main>`;
 
   res.send(page({ req, title: "THE LAB — Lua Protection System", active: "home", body }));
 });
