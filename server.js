@@ -3981,6 +3981,20 @@ app.get("/api/scripts/internal/:id", requireInternalSecret, (req, res) => {
   });
 });
 
+app.get("/api/scripts/internal/:id/source", requireInternalSecret, async (req, res) => {
+  const db = readDB();
+  const script = db.find((s) => s.id === req.params.id);
+  if (!script) return res.status(404).json({ error: "Script not found" });
+  try {
+    const source = await readScriptSourceFresh(script);
+    if (source == null) return res.status(404).json({ error: "Source file missing" });
+    res.json({ id: script.id, name: script.name, source });
+  } catch (err) {
+    console.error("internal source read failed:", err);
+    return res.status(500).json({ error: "Failed to read source" });
+  }
+});
+
 app.get("/api/scripts/:id/source", requireAuth, (req, res) => {
   const db = readDB();
   const script = db.find((s) => s.id === req.params.id);

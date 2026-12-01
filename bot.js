@@ -85,6 +85,9 @@ console.log(`🚀 Multi-bot mode: ${BOTS.length} bot(s) akan dijalankan`);
 const OWNER_IDS = new Set(String(process.env.OWNER_IDS || process.env.OWNER_ID || "1207803375807373415").split(",").map(id => id.trim()).filter(Boolean));
 function isOwnerId(id) { return OWNER_IDS.has(String(id)); }
 
+// Slash commands that only bot owners should see and run; locked per-guild via command permissions.
+const OWNER_ONLY_COMMANDS = new Set(["generateapikey", "disableserver", "enableserver", "sources", "premiumwhitelist", "turnbotoff", "turnboton", "keypremium"]);
+
 const DATA_DIR = path.join(__dirname, "data");
 const KEYS_FILE = path.join(DATA_DIR, "keys.json");
 const CONFIG_FILE = path.join(DATA_DIR, "botconfig.json");
@@ -1410,6 +1413,25 @@ const commands = [
 
 // ==================== ATTACH HANDLERS TO A CLIENT ====================
 function attachClientHandlers(client, botConfig) {
+  // After guild registration, lock owner-only commands to the owner IDs so Discord
+  // hides them from everyone else in that server.
+  async function applyOwnerOnlyPermissions(rest, applicationId, guildId, registered) {
+    const targets = (Array.isArray(registered) ? registered : []).filter((c) => OWNER_ONLY_COMMANDS.has(c.name));
+    if (targets.length === 0) return;
+    const everyone = { id: guildId, type: 1, permission: false };
+    const ownerGrants = [...OWNER_IDS].map((id) => ({ id, type: 2, permission: true }));
+    for (const cmd of targets) {
+      try {
+        await rest.put(Routes.applicationCommandPermissions(applicationId, guildId, cmd.id), {
+          body: { permissions: [everyone, ...ownerGrants] },
+        });
+      } catch (err) {
+        console.error(`❌ [${botConfig.name}] Could not hide /${cmd.name} from non-owners in guild ${guildId}:`, err.rawError || err.message || err);
+      }
+    }
+    console.log(`🔒 [${botConfig.name}] Owner-only commands locked to owners in ${guildId}: ${targets.map((c) => "/" + c.name).join(", ")}`);
+  }
+
   client.once("ready", async () => {
     const rest = new REST({ version: "10" }).setToken(botConfig.token);
     const applicationId = client.application?.id || botConfig.clientId;
@@ -1449,8 +1471,9 @@ function attachClientHandlers(client, botConfig) {
     // Guild commands appear immediately and are the only registered copies.
     for (const guild of client.guilds.cache.values()) {
       try {
-        await rest.put(Routes.applicationGuildCommands(applicationId, guild.id), { body: commands });
+        const registered = await rest.put(Routes.applicationGuildCommands(applicationId, guild.id), { body: commands });
         console.log(`✅ [${botConfig.name}] Registered ${commands.length} commands in ${guild.name} (${guild.id}).`);
+        await applyOwnerOnlyPermissions(rest, applicationId, guild.id, registered);
       } catch (err) {
         console.error(`❌ [${botConfig.name}] Guild command registration failed for ${guild.name} (${guild.id}):`, err.rawError || err);
       }
@@ -1472,8 +1495,9 @@ function attachClientHandlers(client, botConfig) {
     try {
       const rest = new REST({ version: "10" }).setToken(botConfig.token);
       const applicationId = client.application?.id || botConfig.clientId;
-      await rest.put(Routes.applicationGuildCommands(applicationId, guild.id), { body: commands });
+      const registered = await rest.put(Routes.applicationGuildCommands(applicationId, guild.id), { body: commands });
       console.log(`✅ [${botConfig.name}] Registered ${commands.length} commands in new guild ${guild.name}.`);
+      await applyOwnerOnlyPermissions(rest, applicationId, guild.id, registered);
     } catch (err) {
       console.error(`❌ [${botConfig.name}] New-guild command registration failed:`, err.rawError || err);
     }
@@ -2731,11 +2755,14 @@ ${sharedLoader}
             const info = await fetchScriptById(sid);
             if (!info) { failed++; summary.push(`• \`${sid}\` — ❌ could not fetch`); continue; }
             const name = info.name || "Unnamed script";
-            const field = SOURCE_FIELDS.find(f => typeof info[f] === "string" && info[f].length > 0);
-            const header = `-- Script: ${name}\n-- ID: ${sid}\n-- Owner: ${info.ownerId || info.owner || "unknown"}\n-- Servers using it: ${guildSet.size ? [...guildSet].join(", ") : "none (keys only)"}\n-- Loader: ${CONFIG.apiBase}/api/loader/${encodeURIComponent(sid)}.lua\n\n`;
-            const body = field ? info[field] : `-- No source field found, raw script data:\n${JSON.stringify(info, null, 2)}`;
-            files.push(new AttachmentBuilder(Buffer.from(header + body, "utf8"), { name: `${safe(name)}_${safe(sid)}.txt` }));
-            summary.push(`• **${String(name).replace(/[@`*_~|]/g, "")}** — \`${sid}\` · ${guildSet.size} server(s)${field ? "" : " · ⚠️ no source field"}`);
+            let sourceBody = null;
+            try {
+              const src = await axios.get(`${CONFIG.apiBase}/api/scripts/internal/${encodeURIComponent(sid)}/source`, { headers: internalHeaders, timeout: 15000 });
+              if (src.data && typeof src.data.source === "string" && src.data.source.length > 0) sourceBody = src.data.source;
+            } catch (err) { sourceBody = null; }
+            const body = sourceBody != null ? sourceBody : `-- No source file stored for this script.\n${JSON.stringify(info, null, 2)}`;
+            files.push(new AttachmentBuilder(Buffer.from(body, "utf8"), { name: `${safe(name)}_${safe(sid)}.lua` }));
+            summary.push(`• **${String(name).replace(/[@`*_~|]/g, "")}** — \`${sid}\` · ${guildSet.size} server(s)${sourceBody != null ? "" : " · ⚠️ no source file"}`);
           }
 
           if (files.length === 0) {
