@@ -6281,7 +6281,7 @@ app.get("/guide", (req, res) => {
   <section style="padding:0 0 18px">
     <article class="workspace-panel">
       <div class="panel-kicker">02 \u00b7 CHOOSING AN ENGINE</div>
-      <h2>All eight, and when to use them</h2>
+      <h2>Every engine, and when to use it</h2>
       <ul class="update-list">
         ${engines.map((m) => `<li><b>${escapeHtml(m.name.replace(" \u00b7 NEW",""))}</b> \u2014 ${escapeHtml(m.desc)}</li>`).join("")}
       </ul>
@@ -6357,7 +6357,7 @@ app.get("/updates", (req, res) => {
         "New page: the Field Guide at /guide \u2014 setup, engine picking, protecting, keys and panels, HWID and FAQ in one place.",
         "New page: System Status at /status \u2014 live script, developer, key and server counts plus uptime and the full engine roster.",
         "New public API: GET /api/engines lists every engine with descriptions, and GET /api/status returns the live system stats as JSON.",
-        "The Protection Lab engine dropdown now carries all eight engines with fresh descriptions.",
+        "The Protection Lab engine dropdown now includes all five new engines with fresh descriptions.",
         "Homepage engines section expanded to eight cards and the ticker now names all five new engines.",
         "Under the hood: internal key lookup API for the bot, release-notes pipeline, and stability fixes.",
       ],
