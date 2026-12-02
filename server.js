@@ -3760,6 +3760,13 @@ main.hm .v3-hero .sticker{margin:0 auto 18px!important}
 /* ===== v7.2 hero width fix ===== */
 main.hm .v3-hero{display:block!important;grid-template-columns:none!important}
 main.hm .v3-hero .v3-hero-l{width:100%!important;max-width:100%!important;margin:0!important}
+
+
+/* ===== v7.3 subpage hero titles: visible + consistent with v7 ===== */
+.page-head h1,.hero h1,.db-hero h1,.login-hero h1{color:#f4f4f5!important;-webkit-text-fill-color:#f4f4f5!important;background:none!important;background-image:none!important;text-shadow:none!important;filter:none!important;opacity:1!important;visibility:visible!important}
+.page-head h1 em,.hero h1 em,.db-hero h1 em,.login-hero h1 em,.hm-h2 em{-webkit-text-stroke:0!important;font-style:normal!important;letter-spacing:-.02em!important;background:linear-gradient(180deg,#ffffff 8%,#6f6f76 92%)!important;-webkit-background-clip:text!important;background-clip:text!important;color:transparent!important;-webkit-text-fill-color:transparent!important;text-shadow:none!important;filter:none!important}
+.page-head,.hero{padding-top:70px!important}
+.page-head p,.hero p.lead{color:#a1a1aa!important}
 `;
 
 const SHARED_JS = `
