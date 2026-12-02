@@ -3755,6 +3755,11 @@ main.hm .v3-hero .v3-hero-l p{max-width:560px!important;margin:16px auto 0!impor
 main.hm .v3-hero .hm-cta{display:flex!important;justify-content:center!important;gap:14px!important;margin-top:26px!important}
 main.hm .v3-hero .sticker{margin:0 auto 18px!important}
 .term-body{color:#b9b9bf!important}
+
+
+/* ===== v7.2 hero width fix ===== */
+main.hm .v3-hero{display:block!important;grid-template-columns:none!important}
+main.hm .v3-hero .v3-hero-l{width:100%!important;max-width:100%!important;margin:0!important}
 `;
 
 const SHARED_JS = `
