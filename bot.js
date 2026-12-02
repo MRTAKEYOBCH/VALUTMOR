@@ -1254,7 +1254,7 @@ const extras = createExtras({
   generateKey, parseDuration, formatDuration, describeAxiosError
 });
 
-const ADDITIONAL_UTILITY_COMMANDS = new Set(["myscripts", "mypanels", "websitefaq", "mykeys", "engines"]);
+const ADDITIONAL_UTILITY_COMMANDS = new Set(["myscripts", "mypanels", "websitefaq"]);
 
 async function handleAdditionalUtilityCommand(interaction, commandName) {
   if (!ADDITIONAL_UTILITY_COMMANDS.has(commandName)) return false;
@@ -1272,32 +1272,6 @@ async function handleAdditionalUtilityCommand(interaction, commandName) {
       const info = await checkPanelLimit(interaction.user.id);
       const limitLabel = Number(info.max) >= 999999 ? "Unlimited" : String(info.max);
       return interaction.editReply({ content: `**Your website panel usage**\nPlan: **${info.plan || "free"}**\nPanels: **${info.count}/${limitLabel}**\nRemaining: **${Number(info.max) >= 999999 ? "Unlimited" : info.remaining}**` }).catch(() => {}), true;
-    }
-
-    if (commandName === "mykeys") {
-      const res = await axios.get(`${CONFIG.apiBase}/api/keys/internal`, { headers: internalHeaders, timeout: 8000 });
-      const all = Array.isArray(res.data) ? res.data : [];
-      const mine = all.filter((entry) => String(entry.userId || "") === String(interaction.user.id) && typeof entry.key === "string");
-      if (mine.length === 0) return interaction.editReply({ content: `No license keys found on your website account. Redeem or receive one, then run /mykeys again.` }).catch(() => {}), true;
-      const mask = (key) => { const s = String(key); return s.length > 14 ? `${s.slice(0, 8)}\u2022\u2022\u2022\u2022\u2022\u2022${s.slice(-4)}` : `${s.slice(0, 4)}\u2022\u2022\u2022\u2022`; };
-      const lines = mine.slice(0, 25).map((entry) => {
-        const script = entry.scriptId ? ` \u2014 script \`${String(entry.scriptId).slice(0, 40)}\`` : "";
-        const state = entry.status ? ` (${String(entry.status)})` : "";
-        return `\u2022 \`${mask(entry.key)}\`${script}${state}`;
-      });
-      return interaction.editReply({ content: `**Your license keys** (masked for safety; full keys are in your website profile)\n${lines.join("\n")}${mine.length > 25 ? `\n\u2026and ${mine.length - 25} more.` : ""}`.slice(0, 1950) }).catch(() => {}), true;
-    }
-
-    if (commandName === "engines") {
-      const lines = [
-        "\u2022 **Iron Shroud** \u2014 per-block XOR keys under a multiplicative-rolling cipher, random decoy padding between blocks (v1.7.0)",
-        "\u2022 **Phantom Chain** \u2014 chained cipher stream: every byte locks to the one before it, chunks shipped shuffled (v1.7.0)",
-        "\u2022 **Obsidian Vault** \u2014 fixed-key XOR table locked under a rolling additive cipher",
-        "\u2022 **Nebula Split** \u2014 random-size shards, each sealed with its own cipher, shuffled",
-        "\u2022 **Void Glass** \u2014 numeric byte vault with decoy cells and shuffled slots",
-        "\u2022 **LUBMOUR OBF, Strong, Light, Luau 5.1, Arithmetic Stream, Segment Shuffle** \u2014 the classic lineup",
-      ];
-      return interaction.editReply({ content: `**VALUTMOR protection engines**\n${lines.join("\n")}\nPick one in the Protection Lab: ${CONFIG.apiBase}/obf`.slice(0, 1950) }).catch(() => {}), true;
     }
 
     if (commandName === "websitefaq") {
@@ -1352,8 +1326,6 @@ const commands = [
   new SlashCommandBuilder().setName("myscripts").setDescription("Privately list scripts you uploaded to the website"),
   new SlashCommandBuilder().setName("mypanels").setDescription("Check your website panel usage and remaining limit"),
   new SlashCommandBuilder().setName("websitefaq").setDescription("Show common website and whitelist setup answers"),
-  new SlashCommandBuilder().setName("mykeys").setDescription("Privately list license keys assigned to your website account"),
-  new SlashCommandBuilder().setName("engines").setDescription("List every VALUTMOR protection engine"),
   new SlashCommandBuilder()
     .setName("massgenkey")
     .setDescription("Generate multiple keys and download them as a TXT file")
