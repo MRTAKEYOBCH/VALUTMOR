@@ -3743,6 +3743,18 @@ input:focus,textarea:focus,select:focus{border-color:rgba(255,255,255,.35)!impor
   .shell-main{padding-top:86px!important}
   .v3-hero .hm-title{font-size:clamp(30px,9vw,46px)!important}
 }
+
+
+/* ===== v7.1 hero centering fixes (specificity over v6) ===== */
+main.hm .v3-hero{display:block!important;text-align:center!important;padding-top:52px!important}
+main.hm .v3-hero .v3-hero-l{display:flex!important;flex-direction:column!important;align-items:center!important;justify-content:center!important;text-align:center!important}
+main.hm .v3-hero .hm-title{font-size:clamp(38px,5vw,74px)!important;line-height:1.02!important;letter-spacing:-.03em!important;font-weight:700!important}
+main.hm .v3-hero .hm-title em{color:transparent!important;-webkit-text-stroke:0!important;text-shadow:none!important;filter:none!important;font-style:normal;background:linear-gradient(180deg,#ffffff 8%,#6f6f76 92%)!important;-webkit-background-clip:text!important;background-clip:text!important;-webkit-text-fill-color:transparent!important;display:inline}
+main.hm .v3-hero .hm-kicker{color:#8f8f96!important;letter-spacing:4px!important;font-size:11px!important;margin-top:18px!important}
+main.hm .v3-hero .v3-hero-l p{max-width:560px!important;margin:16px auto 0!important;text-align:center!important;color:#a1a1aa!important}
+main.hm .v3-hero .hm-cta{display:flex!important;justify-content:center!important;gap:14px!important;margin-top:26px!important}
+main.hm .v3-hero .sticker{margin:0 auto 18px!important}
+.term-body{color:#b9b9bf!important}
 `;
 
 const SHARED_JS = `
