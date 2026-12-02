@@ -4239,8 +4239,6 @@ ${noSide ? "" : `<aside class="side" id="navLinks">
     ${link("/obf", "Protection lab", "obf")}
     ${user ? link("/free", "Free", "free") : ""}
     ${link("/updates", "VALUTMOR Updates", "updates")}
-    ${link("/guide", "Field guide", "guide")}
-    ${link("/status", "System status", "status")}
     ${isAdminUser ? `<div class="side-sep"></div>${link("/admin/sources", "Player Source", "sources")}${link("/admin/servers", "Bot Servers", "servers")}${link("/admin/payments", "Payments", "payments")}${link("/admin/dashboard", "Admin", "admin")}` : ""}
     <div class="side-sep"></div>
     <a href="${DISCORD_INVITE}" target="_blank" rel="noopener">Discord</a>
@@ -4252,7 +4250,7 @@ ${noSide ? "" : `<div class="topbar"><a href="/"><img src="/valutmor-logo.png" a
 ${workspace ? `<div class="workspace-shell"><div class="workspace-main">${body}</div></div>` : body}
 ${bare ? "" : `<footer class="foot"><div class="wrap foot-in">
   <span>VALUTMOR — Lua whitelisting</span>
-  <nav><a href="/updates">VALUTMOR Updates</a><a href="/guide">Guide</a><a href="/status">Status</a><a href="/redeem">Redeem</a><a href="${BOT_INVITE}" target="_blank" rel="noopener">Invite bot</a><a href="${DISCORD_INVITE}" target="_blank" rel="noopener">Support</a></nav>
+  <nav><a href="/updates">VALUTMOR Updates</a><a href="/redeem">Redeem</a><a href="${BOT_INVITE}" target="_blank" rel="noopener">Invite bot</a><a href="${DISCORD_INVITE}" target="_blank" rel="noopener">Support</a></nav>
 </div></footer>`}
 </div>
 </div>
@@ -6209,138 +6207,6 @@ app.get("/api/status", (req, res) => {
   }
 });
 
-app.get("/status", (req, res) => {
-  const db = readDB();
-  const nScripts = db.length;
-  const nUsers = new Set(db.map((s) => s.ownerId)).size;
-  const nKeys = readKeys().length;
-  const nGuilds = readJSON(GUILDS_FILE, []).length;
-  const upSec = Math.floor(process.uptime());
-  const upH = Math.floor(upSec / 3600);
-  const upM = Math.floor((upSec % 3600) / 60);
-  const engines = Object.values(OBF_MODES);
-  const body = `
-<main class="wrap">
-  <section class="page-head">
-    <div class="badge free" style="margin-bottom:14px">SYSTEM STATUS \u00b7 LIVE</div>
-    <h1>All systems <em>operational</em></h1>
-    <p>Web, Protection Lab, key redemption and the loaders are up. Stats are read live from the database every time you open this page.</p>
-  </section>
-  <section class="v3-strip" style="margin:26px 0">
-    <div><b>${nScripts}</b><span>scripts protected</span></div>
-    <div><b>${nUsers}</b><span>developers</span></div>
-    <div><b>${nKeys}</b><span>keys issued</span></div>
-    <div><b>${nGuilds}</b><span>Discord servers</span></div>
-  </section>
-  <section style="padding:0 0 30px">
-    <article class="workspace-panel">
-      <div class="panel-kicker">PLATFORM</div>
-      <h2>Version 1.7.0</h2>
-      <ul class="update-list">
-        <li>Uptime since last deploy: ${upH}h ${upM}m.</li>
-        <li>${engines.length} protection engines online, all round-trip verified.</li>
-        <li>Live JSON mirror: <a href="/api/status">/api/status</a>.</li>
-        <li>Engine list as JSON: <a href="/api/engines">/api/engines</a>.</li>
-      </ul>
-    </article>
-  </section>
-  <section style="padding:0 0 72px">
-    <article class="workspace-panel">
-      <div class="panel-kicker">THE ENGINES</div>
-      <h2>Every engine, live</h2>
-      <ul class="update-list">
-        ${engines.map((m) => `<li><b>${escapeHtml(m.name.replace(" \u00b7 NEW",""))}</b> \u2014 ${escapeHtml(m.desc)}</li>`).join("")}
-      </ul>
-    </article>
-  </section>
-</main>`;
-  res.send(page({ req, title: "VALUTMOR System Status", active: "status", body }));
-});
-
-app.get("/guide", (req, res) => {
-  const engines = Object.values(OBF_MODES);
-  const body = `
-<main class="wrap">
-  <section class="page-head">
-    <div class="badge free" style="margin-bottom:14px">FIELD GUIDE \u00b7 V1.7.0</div>
-    <h1>The VALUTMOR <em>field guide</em></h1>
-    <p>Everything you need to seal a script, ship it, and manage keys \u2014 one page, no hunting.</p>
-  </section>
-  <section style="padding:22px 0 18px">
-    <article class="workspace-panel">
-      <div class="panel-kicker">01 \u00b7 SETUP</div>
-      <h2>Getting started</h2>
-      <ul class="update-list">
-        <li>Create an account and open the Workspace \u2014 that is your control room.</li>
-        <li>Invite the Discord bot with the button in the sidebar. It handles whitelisting, keys and panels in your server.</li>
-        <li>Whitelisting is the core: a script only runs for Discord users you approved, bound to their HWID.</li>
-        <li>Free tier gets core engines; Premium and Ultra unlock the full engine set, more panels and more keys.</li>
-      </ul>
-    </article>
-  </section>
-  <section style="padding:0 0 18px">
-    <article class="workspace-panel">
-      <div class="panel-kicker">02 \u00b7 CHOOSING AN ENGINE</div>
-      <h2>Every engine, and when to use it</h2>
-      <ul class="update-list">
-        ${engines.map((m) => `<li><b>${escapeHtml(m.name.replace(" \u00b7 NEW",""))}</b> \u2014 ${escapeHtml(m.desc)}</li>`).join("")}
-      </ul>
-      <ul class="update-list" style="margin-top:14px">
-        <li><b>Quick scripts</b>: Obsidian Vault or Light \u2014 small builds, fast startup.</li>
-        <li><b>Daily drivers</b>: Nebula Split, Void Glass or Iron Shroud \u2014 strong without heavy load time.</li>
-        <li><b>Fortress tier</b>: Phantom Chain, Onyx Lattice, Helix Cipher or Quasar Drift \u2014 layered ciphers and shuffled chunks when leaks are the enemy.</li>
-      </ul>
-    </article>
-  </section>
-  <section style="padding:0 0 18px">
-    <article class="workspace-panel">
-      <div class="panel-kicker">03 \u00b7 PROTECTING</div>
-      <h2>Sealing a script</h2>
-      <ul class="update-list">
-        <li>Open the Protection Lab from the sidebar and drop your Lua source in.</li>
-        <li>Pick an engine \u2014 the dropdown shows all eight with descriptions, so you can match threat level to load time.</li>
-        <li>Hit protect. Your sealed build comes back as a portable Lua 5.1 chunk that runs on any executor with loadstring or load.</li>
-        <li>Every build ships with randomized keys \u2014 no two outputs are the same, even from the same source.</li>
-      </ul>
-    </article>
-  </section>
-  <section style="padding:0 0 18px">
-    <article class="workspace-panel">
-      <div class="panel-kicker">04 \u00b7 KEYS &amp; PANELS</div>
-      <h2>Distribution</h2>
-      <ul class="update-list">
-        <li>Generate license keys for your script, then deliver them however you sell: Discord, DMs, your own store.</li>
-        <li>Set up a panel in your Discord server and the bot handles whitelist requests against your key list.</li>
-        <li>Users redeem keys on this site or through the bot; approvals land in your workspace instantly.</li>
-      </ul>
-    </article>
-  </section>
-  <section style="padding:0 0 18px">
-    <article class="workspace-panel">
-      <div class="panel-kicker">05 \u00b7 HWID</div>
-      <h2>Hardware locks</h2>
-      <ul class="update-list">
-        <li>Every whitelist is bound to the user's HWID, so a leaked key alone gets nobody in.</li>
-        <li>Users can reset their own HWID once every 24 hours from the bot; you can always reset it for them from the workspace.</li>
-      </ul>
-    </article>
-  </section>
-  <section style="padding:0 0 72px">
-    <article class="workspace-panel">
-      <div class="panel-kicker">06 \u00b7 FAQ</div>
-      <h2>Quick answers</h2>
-      <ul class="update-list">
-        <li><b>Which executors work?</b> Anything that supports loadstring or load \u2014 the engines are portable Lua 5.1.</li>
-        <li><b>Can I re-protect an already sealed script?</b> Feed us plain source. Sealed output fed back in just gets bigger for no gain.</li>
-        <li><b>Do builds expire?</b> No. A sealed chunk keeps working; the whitelist is what controls access.</li>
-        <li><b>Where do I get help?</b> The Discord server \u2014 link in the sidebar \u2014 or the bot's FAQ command.</li>
-      </ul>
-    </article>
-  </section>
-</main>`;
-  res.send(page({ req, title: "VALUTMOR Field Guide", active: "guide", body }));
-});
-
 app.get("/updates", (req, res) => {
   const releases = [
     {
@@ -6354,8 +6220,6 @@ app.get("/updates", (req, res) => {
         "Helix Cipher: each 32-byte block is wound on a hidden stride, then sealed with a rolling XOR keystream and additive drift.",
         "Quasar Drift: four alternating affine ciphers drift across the script while random decoy streams pad both ends.",
         "All five are portable Lua 5.1, run on every executor that supports loadstring/load, and passed 30/30 round-trip tests before release.",
-        "New page: the Field Guide at /guide \u2014 setup, engine picking, protecting, keys and panels, HWID and FAQ in one place.",
-        "New page: System Status at /status \u2014 live script, developer, key and server counts plus uptime and the full engine roster.",
         "New public API: GET /api/engines lists every engine with descriptions, and GET /api/status returns the live system stats as JSON.",
         "The Protection Lab engine dropdown now includes all five new engines with fresh descriptions.",
         "Homepage engines section expanded to eight cards and the ticker now names all five new engines.",
