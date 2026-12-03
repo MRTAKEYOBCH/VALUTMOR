@@ -8178,7 +8178,7 @@ function sanitizeGuiSpec(raw) {
     elements: [],
   };
   const seen = new Set();
-  const list = Array.isArray(raw.elements) ? raw.elements.slice(0, 120) : [];
+  const list = Array.isArray(raw.elements) ? raw.elements.slice(0, 90) : [];
   for (const el of list) {
     if (!el || typeof el !== "object") continue;
     const type = GUI_TYPES.includes(el.type) ? el.type : "Frame";
@@ -8224,7 +8224,7 @@ const GUI_VISION_PROMPT = [
   "- bg: background color hex like #1a1a1a, or null for fully transparent. color: text color hex.",
   "- radius: visible corner rounding in px. fontSize: text height in px. transparency: 0 opaque to 1 invisible. stroke: true if the element has a visible outline. image: one-line description for ImageLabel, else null.",
   "- Measure carefully: match positions, sizes, layering and colors as closely as you can, including stacked background frames and thin border frames.",
-  "- At most 80 elements including the root container.",
+  "- At most 60 elements including the root container.",
 ].join("\n");
 
 app.options("/api/gui/analyze", (req, res) => {
@@ -8282,12 +8282,15 @@ app.post("/api/gui/analyze", async (req, res) => {
       }
     } catch (aiErr) {
       const status = aiErr.response ? aiErr.response.status : 0;
-      const detail = aiErr.response ? JSON.stringify(aiErr.response.data).slice(0, 300) : aiErr.message;
+      const detail = aiErr.response ? JSON.stringify(aiErr.response.data).slice(0, 200) : aiErr.message;
       console.error("GUI analyze upstream error:", status, detail);
-      if (status === 401 || status === 403 || status === 400) {
-        return res.status(502).json({ ok: false, error: "key_rejected", message: "The AI key was rejected by the provider. Check the key in Railway variables." });
+      if (status === 401 || status === 403) {
+        return res.status(502).json({ ok: false, error: "key_rejected", message: "The AI key was rejected by the provider (" + status + "). Check the key in Railway variables." });
       }
-      return res.status(502).json({ ok: false, error: "analyze_failed", message: "Image analysis failed, try again." });
+      if (status === 429) {
+        return res.status(502).json({ ok: false, error: "rate_limited", message: "The AI provider is rate limiting the key right now. Wait a minute and try again." });
+      }
+      return res.status(502).json({ ok: false, error: "analyze_failed", message: "Image analysis failed (" + (status || "network") + "). " + detail.slice(0, 140) });
     }
 
     const cand = ai.data && ai.data.candidates && ai.data.candidates[0];
