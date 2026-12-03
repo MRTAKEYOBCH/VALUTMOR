@@ -8251,7 +8251,7 @@ app.post("/api/gui/analyze", async (req, res) => {
       return res.status(503).json({
         ok: false,
         error: "missing_key",
-        message: "The server needs a GROQ_API_KEY (or GEMINI_API_KEY) environment variable in Railway to analyze images.",
+        message: "No AI key is set. Add a free GEMINI_API_KEY in Railway (get one at aistudio.google.com) to analyze images.",
       });
     }
     const ip = String((req.headers["x-forwarded-for"] || "").split(",")[0].trim() || req.ip || "unknown");
@@ -8269,7 +8269,7 @@ app.post("/api/gui/analyze", async (req, res) => {
     if (b64.length > 9 * 1024 * 1024) return res.status(413).json({ ok: false, error: "too_large", message: "Image too large after compression." });
 
     let ai;
-    const useGroq = !!GROQ_API_KEY;
+    const useGroq = !GEMINI_API_KEY && !!GROQ_API_KEY;
     try {
       if (useGroq) {
         const groqCall = (modelId) => axios.post(
@@ -8299,8 +8299,15 @@ app.post("/api/gui/analyze", async (req, res) => {
               }
             } catch (e) {}
             guiLastPick = pick;
-            if (pick && pick !== GROQ_MODEL) ai = await groqCall(pick);
-            else throw modelErr;
+            if (pick && pick !== GROQ_MODEL) {
+              ai = await groqCall(pick);
+            } else {
+              return res.status(502).json({
+                ok: false,
+                error: "no_vision_model",
+                message: "Groq no longer offers an image model on this key, so add a free GEMINI_API_KEY in Railway (get one at aistudio.google.com) and the analyzer will use it automatically.",
+              });
+            }
           } else throw modelErr;
         }
       } else {
