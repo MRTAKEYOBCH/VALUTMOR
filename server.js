@@ -8147,12 +8147,13 @@ app.get("/health", (req, res) => {
 // ==================== GUI RECREATOR (image -> editable spec) ====================
 app.get("/api/gui/models", (req, res) => {
   guiCors(res);
-  if (!GROQ_API_KEY && !GEMINI_API_KEY) return res.status(503).json({ ok: false, error: "missing_key" });
-  if (!GROQ_API_KEY) return res.json({ ok: true, provider: "gemini", model: GEMINI_MODEL });
+  const configured = { gemini: !!GEMINI_API_KEY, openrouter: !!OPENROUTER_API_KEY, groq: !!GROQ_API_KEY };
+  if (!GROQ_API_KEY && !GEMINI_API_KEY && !OPENROUTER_API_KEY) return res.status(503).json({ ok: false, error: "missing_key" });
+  if (!GROQ_API_KEY) return res.json({ ok: true, configured, provider: GEMINI_API_KEY ? "gemini" : "openrouter", model: GEMINI_API_KEY ? GEMINI_MODEL : OPENROUTER_MODEL });
   axios.get("https://api.groq.com/openai/v1/models", { headers: { Authorization: "Bearer " + GROQ_API_KEY }, timeout: 20000 })
     .then((r) => {
       const ids = (r.data && r.data.data ? r.data.data : []).map((x) => (x && x.id) || "").filter(Boolean);
-      res.json({ ok: true, provider: "groq", model: GROQ_MODEL, models: ids });
+      res.json({ ok: true, configured, provider: "groq", model: GROQ_MODEL, models: ids });
     })
     .catch((e) => res.status(502).json({ ok: false, error: "models_failed", message: e.response ? JSON.stringify(e.response.data).slice(0, 300) : e.message }));
 });
@@ -8160,6 +8161,8 @@ const GEMINI_API_KEY = process.env.GEMINI_API_KEY || "";
 const GEMINI_MODEL = process.env.GEMINI_MODEL || "gemini-2.0-flash";
 const GROQ_API_KEY = process.env.GROQ_API_KEY || "";
 const GROQ_MODEL = process.env.GROQ_MODEL || "llama-4-scout-17b-16e-instruct";
+const OPENROUTER_API_KEY = process.env.OPENROUTER_API_KEY || "";
+const OPENROUTER_MODEL = process.env.OPENROUTER_MODEL || "nvidia/nemotron-3.5-super-vl:free";
 const GUI_RATE_LIMIT = 12; // analyses per minute per IP
 const guiRateMap = new Map();
 const GUI_TYPES = ["Frame", "TextLabel", "TextButton", "TextBox", "ImageLabel"];
@@ -8247,11 +8250,11 @@ app.options("/api/gui/analyze", (req, res) => {
 app.post("/api/gui/analyze", async (req, res) => {
   guiCors(res);
   try {
-    if (!GEMINI_API_KEY && !GROQ_API_KEY) {
+    if (!GEMINI_API_KEY && !GROQ_API_KEY && !OPENROUTER_API_KEY) {
       return res.status(503).json({
         ok: false,
         error: "missing_key",
-        message: "No AI key is set. Add a free GEMINI_API_KEY in Railway (get one at aistudio.google.com) to analyze images.",
+        message: "No AI key is set. Add GEMINI_API_KEY (aistudio.google.com, may ask for ID verification) or OPENROUTER_API_KEY (openrouter.ai, email signup only) in Railway to analyze images.",
       });
     }
     const ip = String((req.headers["x-forwarded-for"] || "").split(",")[0].trim() || req.ip || "unknown");
@@ -8268,61 +8271,94 @@ app.post("/api/gui/analyze", async (req, res) => {
     const b64 = m[2];
     if (b64.length > 9 * 1024 * 1024) return res.status(413).json({ ok: false, error: "too_large", message: "Image too large after compression." });
 
-    let ai;
-    const useGroq = !GEMINI_API_KEY && !!GROQ_API_KEY;
-    try {
-      if (useGroq) {
-        const groqCall = (modelId) => axios.post(
-          "https://api.groq.com/openai/v1/chat/completions",
-          {
-            model: modelId,
-            messages: [{ role: "user", content: [{ type: "text", text: GUI_VISION_PROMPT }, { type: "image_url", image_url: { url: dataUrl } }] }],
-            temperature: 0.2,
-            max_tokens: 8192,
-          },
-          { headers: { Authorization: "Bearer " + GROQ_API_KEY, "Content-Type": "application/json" }, timeout: 90000 }
-        );
-        try {
-          ai = await groqCall(GROQ_MODEL);
-        } catch (modelErr) {
-          const ms = modelErr.response ? modelErr.response.status : 0;
-          const mtxt = modelErr.response ? JSON.stringify(modelErr.response.data) : "";
-          if ((ms === 404 || ms === 400) && /model|exist|access|decommission/i.test(mtxt)) {
-            let pick = "";
-            try {
-              const list = await axios.get("https://api.groq.com/openai/v1/models", { headers: { Authorization: "Bearer " + GROQ_API_KEY }, timeout: 20000 });
-              const ids = (list.data && list.data.data ? list.data.data : []).map((x) => (x && x.id) || "").filter(Boolean);
-              const prefs = [/^llama-4-scout/i, /^meta-llama\/llama-4-scout/i, /scout/i, /maverick/i, /vision/i];
-              for (const re of prefs) {
-                const hit = ids.find((id) => re.test(id) && !/guard|whisper|tts|embed|compound/i.test(id));
-                if (hit) { pick = hit; break; }
+    let ai = null, usedProvider = "", lastErr = null;
+    const providers = [];
+    if (GEMINI_API_KEY) providers.push("gemini");
+    if (OPENROUTER_API_KEY) providers.push("openrouter");
+    if (GROQ_API_KEY) providers.push("groq");
+    for (let pi = 0; pi < providers.length && !ai; pi++) {
+      const provider = providers[pi];
+      try {
+        if (provider === "gemini") {
+          ai = await axios.post(
+            "https://generativelanguage.googleapis.com/v1beta/models/" + encodeURIComponent(GEMINI_MODEL) + ":generateContent",
+            {
+              contents: [{ role: "user", parts: [{ text: GUI_VISION_PROMPT }, { inline_data: { mime_type: mime, data: b64 } }] }],
+              generationConfig: { temperature: 0.2, responseMimeType: "application/json", maxOutputTokens: 8192 },
+            },
+            { headers: { "x-goog-api-key": GEMINI_API_KEY, "Content-Type": "application/json" }, timeout: 90000 }
+          );
+          usedProvider = "gemini";
+        } else if (provider === "openrouter") {
+          const orCall = (modelId) => axios.post(
+            "https://openrouter.ai/api/v1/chat/completions",
+            {
+              model: modelId,
+              messages: [{ role: "user", content: [{ type: "text", text: GUI_VISION_PROMPT }, { type: "image_url", image_url: { url: dataUrl } }] }],
+              temperature: 0.2,
+              max_tokens: 8192,
+            },
+            { headers: { Authorization: "Bearer " + OPENROUTER_API_KEY, "Content-Type": "application/json", "X-Title": "VALUTMOR GUI Recreator" }, timeout: 90000 }
+          );
+          try {
+            ai = await orCall(OPENROUTER_MODEL);
+            usedProvider = "openrouter";
+          } catch (orErr) {
+            const os2 = orErr.response ? orErr.response.status : 0;
+            const otxt = orErr.response ? JSON.stringify(orErr.response.data) : "";
+            if ((os2 === 404 || os2 === 400) && /model|exist|access/i.test(otxt)) {
+              const alt = /nemotron/i.test(OPENROUTER_MODEL) ? "google/gemma-4-26b-a4b-it:free" : "nvidia/nemotron-3.5-super-vl:free";
+              ai = await orCall(alt);
+              usedProvider = "openrouter";
+            } else throw orErr;
+          }
+        } else if (provider === "groq") {
+          const groqCall = (modelId) => axios.post(
+            "https://api.groq.com/openai/v1/chat/completions",
+            {
+              model: modelId,
+              messages: [{ role: "user", content: [{ type: "text", text: GUI_VISION_PROMPT }, { type: "image_url", image_url: { url: dataUrl } }] }],
+              temperature: 0.2,
+              max_tokens: 8192,
+            },
+            { headers: { Authorization: "Bearer " + GROQ_API_KEY, "Content-Type": "application/json" }, timeout: 90000 }
+          );
+          try {
+            ai = await groqCall(GROQ_MODEL);
+            usedProvider = "groq";
+          } catch (modelErr) {
+            const ms = modelErr.response ? modelErr.response.status : 0;
+            const mtxt = modelErr.response ? JSON.stringify(modelErr.response.data) : "";
+            if ((ms === 404 || ms === 400) && /model|exist|access|decommission/i.test(mtxt)) {
+              let pick = "";
+              try {
+                const list = await axios.get("https://api.groq.com/openai/v1/models", { headers: { Authorization: "Bearer " + GROQ_API_KEY }, timeout: 20000 });
+                const ids = (list.data && list.data.data ? list.data.data : []).map((x) => (x && x.id) || "").filter(Boolean);
+                const prefs = [/^llama-4-scout/i, /^meta-llama\/llama-4-scout/i, /scout/i, /maverick/i, /vision/i];
+                for (const re of prefs) {
+                  const hit = ids.find((id) => re.test(id) && !/guard|whisper|tts|embed|compound/i.test(id));
+                  if (hit) { pick = hit; break; }
+                }
+              } catch (e) {}
+              guiLastPick = pick;
+              if (pick && pick !== GROQ_MODEL) {
+                ai = await groqCall(pick);
+                usedProvider = "groq";
+              } else {
+                lastErr = modelErr;
+                console.error("GUI analyze: Groq has no vision model, trying next provider");
               }
-            } catch (e) {}
-            guiLastPick = pick;
-            if (pick && pick !== GROQ_MODEL) {
-              ai = await groqCall(pick);
-            } else {
-              return res.status(502).json({
-                ok: false,
-                error: "no_vision_model",
-                message: "Groq no longer offers an image model on this key, so add a free GEMINI_API_KEY in Railway (get one at aistudio.google.com) and the analyzer will use it automatically.",
-              });
-            }
-          } else throw modelErr;
+            } else throw modelErr;
+          }
         }
-      } else {
-        ai = await axios.post(
-          "https://generativelanguage.googleapis.com/v1beta/models/" + encodeURIComponent(GEMINI_MODEL) + ":generateContent",
-        {
-          contents: [{ role: "user", parts: [{ text: GUI_VISION_PROMPT }, { inline_data: { mime_type: mime, data: b64 } }] }],
-          generationConfig: { temperature: 0.2, responseMimeType: "application/json", maxOutputTokens: 8192 },
-        },
-        { headers: { "x-goog-api-key": GEMINI_API_KEY, "Content-Type": "application/json" }, timeout: 90000 }
-      );
+      } catch (providerErr) {
+        lastErr = providerErr;
       }
-    } catch (aiErr) {
-      const status = aiErr.response ? aiErr.response.status : 0;
-      const detail = aiErr.response ? JSON.stringify(aiErr.response.data).slice(0, 200) : aiErr.message;
+    }
+    if (!ai) {
+      const aiErr = lastErr;
+      const status = aiErr && aiErr.response ? aiErr.response.status : 0;
+      const detail = aiErr && aiErr.response ? JSON.stringify(aiErr.response.data).slice(0, 200) : (aiErr ? aiErr.message : "no provider configured");
       console.error("GUI analyze upstream error:", status, detail);
       if (status === 401 || status === 403) {
         return res.status(502).json({ ok: false, error: "key_rejected", message: "The AI key was rejected by the provider (" + status + "). Check the key in Railway variables." });
@@ -8330,13 +8366,14 @@ app.post("/api/gui/analyze", async (req, res) => {
       if (status === 429) {
         return res.status(502).json({ ok: false, error: "rate_limited", message: "The AI provider is rate limiting the key right now. Wait a minute and try again." });
       }
-      return res.status(502).json({ ok: false, error: "analyze_failed", message: "Image analysis failed (" + (status || "network") + "). " + detail.slice(0, 140) + (useGroq && guiLastPick ? " [fallback model: " + guiLastPick + "]" : "") });
+      return res.status(502).json({ ok: false, error: "analyze_failed", message: "Image analysis failed (" + (status || "network") + "). " + detail.slice(0, 140) + (guiLastPick ? " [fallback model: " + guiLastPick + "]" : "") });
     }
 
     const cand = ai.data && ai.data.candidates && ai.data.candidates[0];
-    const text = useGroq
-      ? (ai.data && ai.data.choices && ai.data.choices[0] && ai.data.choices[0].message ? ai.data.choices[0].message.content || "" : "")
-      : (cand && cand.content && cand.content.parts ? cand.content.parts.map((p) => p.text || "").join("") : "");
+    const text = usedProvider === "gemini"
+      ? (cand && cand.content && cand.content.parts ? cand.content.parts.map((p) => p.text || "").join("") : "")
+      : (ai.data && ai.data.choices && ai.data.choices[0] && ai.data.choices[0].message ? ai.data.choices[0].message.content || "" : "");
+
     let raw = null;
     try {
       raw = JSON.parse(text);
