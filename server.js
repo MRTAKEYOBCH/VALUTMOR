@@ -49,6 +49,19 @@ const OWNER_DISCORD_ID = "1207803375807373415";
 const ADMIN_USER_IDS = new Set([OWNER_DISCORD_ID, ...String(process.env.ADMIN_USER_IDS || process.env.ADMIN_USER_ID || "").split(",").map(id => id.trim()).filter(Boolean)]);
 function isAdminId(id) { return ADMIN_USER_IDS.has(String(id)); }
 const DISCORD_INVITE = "https://discord.gg/4U9PNg2B8C";
+// Support-server gate: logins must be in the VALUTMOR Discord server (override with env).
+const REQUIRED_GUILD_ID = process.env.REQUIRED_GUILD_ID || "1571554524605194400";
+const REQUIRED_GUILD_INVITE = process.env.REQUIRED_GUILD_INVITE || DISCORD_INVITE;
+const SERVER_GATE_BODY = `
+  <div style="max-width:640px;margin:0 auto;padding:80px 24px;text-align:center">
+    <div style="font-family:'JetBrains Mono',monospace;font-size:11px;letter-spacing:.32em;text-transform:uppercase;color:#8a8a8a">Membership required</div>
+    <h1 style="font-size:clamp(34px,5vw,52px);font-weight:800;letter-spacing:-.02em;margin:14px 0 16px">Join the server first</h1>
+    <p style="color:#9a9a9a;font-size:16px;margin-bottom:30px">You need to be in the VALUTMOR Discord server before you can use the site and the bot. Join with the button below, then come back and log in again.</p>
+    <div style="display:flex;gap:12px;justify-content:center;flex-wrap:wrap">
+      <a href="${REQUIRED_GUILD_INVITE}" target="_blank" rel="noopener" style="background:#fff;color:#000;border-radius:999px;padding:12px 24px;font-weight:600;text-decoration:none;display:inline-flex;align-items:center">Join the Discord</a>
+      <a href="/auth/discord" style="border:1px solid rgba(255,255,255,.18);border-radius:999px;padding:12px 24px;font-weight:600;text-decoration:none;display:inline-flex;align-items:center">I joined, check again</a>
+    </div>
+  </div>`;
 const DEFAULT_BOT_PERMS = "277293878288";
 function botInviteUrl(clientId) {
   if (!clientId) return "#";
@@ -4319,9 +4332,17 @@ app.get("/auth/discord/callback", async (req, res) => {
       req.session.manageGuilds = (Array.isArray(guildsRes.data) ? guildsRes.data : [])
         .filter((g) => g && (g.owner || (BigInt(g.permissions || 0) & 0x28n) !== 0n))
         .map((g) => ({ id: String(g.id), name: String(g.name || "").slice(0, 100) }));
+      req.session.joinedGuildIds = (Array.isArray(guildsRes.data) ? guildsRes.data : []).map((g) => String(g && g.id ? g.id : "")).filter(Boolean);
     } catch (e) {
       console.warn("Could not load user guilds:", e?.response?.status || e.message);
       req.session.manageGuilds = null;
+      req.session.joinedGuildIds = null;
+    }
+    // Support-server gate: logins must be in the VALUTMOR Discord server to use the site and the bot.
+    const joinedGuildIds = Array.isArray(req.session.joinedGuildIds) ? req.session.joinedGuildIds : null;
+    if (REQUIRED_GUILD_ID && (!joinedGuildIds || !joinedGuildIds.includes(REQUIRED_GUILD_ID))) {
+      req.session.user = null;
+      return res.status(403).send(page({ req, title: "Join the server", active: "", body: SERVER_GATE_BODY }));
     }
     // Restore bot choice from PostgreSQL (survives redeploy / new session)
     if (persistentUser.selectedBot) {

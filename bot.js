@@ -85,6 +85,18 @@ console.log(`🚀 Multi-bot mode: ${BOTS.length} bot(s) akan dijalankan`);
 const OWNER_IDS = new Set(String(process.env.OWNER_IDS || process.env.OWNER_ID || "1207803375807373415").split(",").map(id => id.trim()).filter(Boolean));
 function isOwnerId(id) { return OWNER_IDS.has(String(id)); }
 
+// Support-server gate: slash-command users must be in the VALUTMOR Discord server (override with env).
+const SUPPORT_GUILD_ID = process.env.REQUIRED_GUILD_ID || "1571554524605194400";
+const SUPPORT_INVITE = process.env.REQUIRED_GUILD_INVITE || "https://discord.gg/4U9PNg2B8C";
+async function isInSupportServer(client, userId) {
+  if (!SUPPORT_GUILD_ID || !userId) return true;
+  const guild = client && client.guilds && client.guilds.cache ? client.guilds.cache.get(SUPPORT_GUILD_ID) : null;
+  if (!guild) return true; // bot not in the support server: gate can't be checked, don't lock everyone out
+  if (guild.members.cache.get(userId)) return true;
+  const member = await guild.members.fetch(userId).catch(() => null);
+  return Boolean(member);
+}
+
 // Slash commands that only bot owners should see and run; locked per-guild via command permissions.
 const OWNER_ONLY_COMMANDS = new Set(["generateapikey", "disableserver", "enableserver", "sources", "premiumwhitelist", "turnbotoff", "turnboton", "keypremium"]);
 
@@ -1614,6 +1626,17 @@ async function publishKeyDrop(interaction, { channel, keys, label, fileName, mes
 // Shared interaction handler (akan di-attach ke setiap bot)
 async function handleInteraction(interaction) {
   try {
+    // Support-server gate: command users must be in the VALUTMOR Discord server.
+    if (interaction.isChatInputCommand?.() && SUPPORT_GUILD_ID && !isOwnerId(interaction.user && interaction.user.id)) {
+      const inServer = await isInSupportServer(interaction.client, interaction.user && interaction.user.id);
+      if (!inServer) {
+        const gateEmbed = new EmbedBuilder().setColor(0xED4245).setDescription(`You need to be in the VALUTMOR server to use this bot.\nJoin: ${SUPPORT_INVITE}\nAlready joined? Run the command again.`);
+        if (interaction.isRepliable?.() && !interaction.replied && !interaction.deferred) {
+          await interaction.reply({ embeds: [gateEmbed], ephemeral: true }).catch(() => {});
+        }
+        return;
+      }
+    }
     // Owner kill switch: when the bot is turned off, ignore everything except /turnboton (and a repeat /turnbotoff by an owner).
     if (isBotTurnedOff()) {
       const ownerTurnOn = interaction.isChatInputCommand?.() && interaction.commandName === "turnboton" && isOwnerId(interaction.user?.id);
