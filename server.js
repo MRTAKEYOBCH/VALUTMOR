@@ -144,6 +144,9 @@ fs.mkdirSync(SCRIPTS_DIR, { recursive: true });
 app.use(express.json({ limit: "30mb" }));
 app.use(express.urlencoded({ extended: true, limit: "30mb" }));
 
+// v7.5: pages must never come back from a stale browser cache
+app.use((req, res, next) => { if (req.method === "GET" && !req.path.startsWith("/api/")) res.set("Cache-Control", "no-store"); next(); });
+
 // ==================== REQUEST HARDENING ====================
 const requestBuckets = new Map();
 const REQUEST_WINDOW_MS = 60 * 1000;
@@ -4169,6 +4172,14 @@ main.hm .v3-hero .v3-hero-l{width:100%!important;max-width:100%!important;margin
 .page-head h1 em,.hero h1 em,.db-hero h1 em,.login-hero h1 em,.hm-h2 em{-webkit-text-stroke:0!important;font-style:normal!important;letter-spacing:-.02em!important;background:linear-gradient(180deg,#ffffff 8%,#6f6f76 92%)!important;-webkit-background-clip:text!important;background-clip:text!important;color:transparent!important;-webkit-text-fill-color:transparent!important;text-shadow:none!important;filter:none!important}
 .page-head,.hero{padding-top:70px!important}
 .page-head p,.hero p.lead{color:#a1a1aa!important}
+
+/* ===== v7.5 top nav fix: every tab visible, Logout always in reach ===== */
+@media(min-width:901px){
+  .side{height:auto!important;min-height:58px!important;align-items:center!important}
+  .side-nav{flex-wrap:wrap!important;overflow-x:visible!important;height:auto!important;padding:2px 0!important}
+  .side-user{flex:0 0 auto!important;margin-left:auto!important}
+}
+@media(min-width:901px) and (max-width:1150px){.shell-main{padding-top:170px!important}}
 `;
 
 const SHARED_JS = `
