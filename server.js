@@ -8145,6 +8145,17 @@ app.get("/health", (req, res) => {
 });
 
 // ==================== GUI RECREATOR (image -> editable spec) ====================
+app.get("/api/gui/models", (req, res) => {
+  guiCors(res);
+  if (!GROQ_API_KEY && !GEMINI_API_KEY) return res.status(503).json({ ok: false, error: "missing_key" });
+  if (!GROQ_API_KEY) return res.json({ ok: true, provider: "gemini", model: GEMINI_MODEL });
+  axios.get("https://api.groq.com/openai/v1/models", { headers: { Authorization: "Bearer " + GROQ_API_KEY }, timeout: 20000 })
+    .then((r) => {
+      const ids = (r.data && r.data.data ? r.data.data : []).map((x) => (x && x.id) || "").filter(Boolean);
+      res.json({ ok: true, provider: "groq", model: GROQ_MODEL, models: ids });
+    })
+    .catch((e) => res.status(502).json({ ok: false, error: "models_failed", message: e.response ? JSON.stringify(e.response.data).slice(0, 300) : e.message }));
+});
 const GEMINI_API_KEY = process.env.GEMINI_API_KEY || "";
 const GEMINI_MODEL = process.env.GEMINI_MODEL || "gemini-2.0-flash";
 const GROQ_API_KEY = process.env.GROQ_API_KEY || "";
@@ -8152,6 +8163,7 @@ const GROQ_MODEL = process.env.GROQ_MODEL || "llama-4-scout-17b-16e-instruct";
 const GUI_RATE_LIMIT = 12; // analyses per minute per IP
 const guiRateMap = new Map();
 const GUI_TYPES = ["Frame", "TextLabel", "TextButton", "TextBox", "ImageLabel"];
+let guiLastPick = "";
 
 function guiCors(res) {
   res.set({
@@ -8286,6 +8298,7 @@ app.post("/api/gui/analyze", async (req, res) => {
                 if (hit) { pick = hit; break; }
               }
             } catch (e) {}
+            guiLastPick = pick;
             if (pick && pick !== GROQ_MODEL) ai = await groqCall(pick);
             else throw modelErr;
           } else throw modelErr;
@@ -8310,7 +8323,7 @@ app.post("/api/gui/analyze", async (req, res) => {
       if (status === 429) {
         return res.status(502).json({ ok: false, error: "rate_limited", message: "The AI provider is rate limiting the key right now. Wait a minute and try again." });
       }
-      return res.status(502).json({ ok: false, error: "analyze_failed", message: "Image analysis failed (" + (status || "network") + "). " + detail.slice(0, 140) });
+      return res.status(502).json({ ok: false, error: "analyze_failed", message: "Image analysis failed (" + (status || "network") + "). " + detail.slice(0, 140) + (useGroq && guiLastPick ? " [fallback model: " + guiLastPick + "]" : "") });
     }
 
     const cand = ai.data && ai.data.candidates && ai.data.candidates[0];
