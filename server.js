@@ -590,8 +590,8 @@ function obfLimitFor(userId) {
 }
 function planLabel(userId) {
   const plan = getUserPlan(userId);
-  if (plan === "ultra") return "Ultra Premium";
-  if (plan === "premium") return "Premium";
+  if (plan === "ultra") return "Ultra Buyer";
+  if (plan === "premium") return "Buyer";
   return "Free";
 }
 function getObfUsed(userId) {
@@ -4225,7 +4225,7 @@ function page({ req, title, active, body, script, bare, workspace = false }) {
   };
   const link = (href, label, key) => `<a href="${href}"${active === key ? ' class="on"' : ""}>${SIDE_ICONS[href] || ""}<span>${label}</span></a>`;
   const right = user
-    ? `<span class="badge ${prem ? "prem" : "free"}">${prem ? "Premium" : "Free"}</span>
+    ? `<span class="badge ${prem ? "prem" : "free"}">${prem ? "Buyer" : "Free"}</span>
        <img class="avatar" src="${escapeHtml(user.avatar)}" alt="">
        <span class="uname" style="font-size:13px;font-weight:600">${escapeHtml(user.username)}</span>
        <a class="btn btn-ghost btn-sm" href="/logout">Logout</a>`
@@ -6415,11 +6415,11 @@ app.get("/profile", requireAuth, async (req, res) => {
   const sharesByHash = new Map(shareRows.map((row) => [String(row.key_hash), row]));
   const roleTags = [
     isAdminId(userId) ? `<span class="profile-role staff">Staff / Admin</span>` : "",
-    currentPlan !== "free" ? `<span class="profile-role plan">${escapeHtml(currentPlan === "ultra" ? "Ultra" : "Premium")}</span>` : `<span class="profile-role">Free</span>`,
+    currentPlan !== "free" ? `<span class="profile-role plan">${escapeHtml(currentPlan === "ultra" ? "Ultra Buyer" : "Buyer")}</span>` : `<span class="profile-role">Free</span>`,
     `<span class="profile-role">Discord verified</span>`,
   ].filter(Boolean).join("");
   const planText = planEntry
-    ? `${currentPlan === "ultra" ? "Ultra" : "Premium"}${planEntry.expiry ? ` · until ${fmtDate(planEntry.expiry)}` : " · lifetime"}`
+    ? `${currentPlan === "ultra" ? "Ultra Buyer" : "Buyer"}${planEntry.expiry ? ` · until ${fmtDate(planEntry.expiry)}` : " · lifetime"}`
     : "Free plan";
 
   const premiumKeyCards = premiumKeys.map((entry) => {
@@ -6571,7 +6571,7 @@ app.get("/obf", requireAuth, (req, res) => {
   <div class="stats" style="margin-bottom:24px">
     <div class="stat"><b>${used}/${limitLabel}</b><span>OBF used</span></div>
     <div class="stat"><b>${leftLabel}</b><span>Remaining</span></div>
-    <div class="stat"><b>${ultra ? "Ultra" : premium ? "Premium" : "Free"}</b><span>Free ${OBF_LIMIT.free} · Premium ${OBF_LIMIT.premium} · Ultra ∞</span></div>
+    <div class="stat"><b>${ultra ? "Ultra Buyer" : premium ? "Buyer" : "Free"}</b><span>Free ${OBF_LIMIT.free} · Premium ${OBF_LIMIT.premium} · Ultra ∞</span></div>
   </div>
 
   ${!ultra && left <= 0 ? `<div class="alert" style="margin-bottom:16px;padding:14px 16px;border:1px solid rgba(255,107,94,.4);border-radius:12px;background:rgba(255,107,94,.08)">

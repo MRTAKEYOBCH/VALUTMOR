@@ -1101,7 +1101,7 @@ const createExtras = function createExtras(ctx) {
           .setColor(plan === "ultra" ? 0xA855F7 : 0xFFD700)
           .setDescription(data.keys.map(k => "`" + k + "`").join("\n"))
           .addFields(
-            { name: "📦 API Plan", value: plan === "ultra" ? "Ultra Premium (unlimited)" : "Premium", inline: true },
+            { name: "📦 API Plan", value: plan === "ultra" ? "Ultra Buyer (unlimited)" : "Buyer", inline: true },
             { name: "⏱️ Duration", value: parsed.label, inline: true },
             { name: "🔑 Amount", value: String(data.keys.length), inline: true },
             { name: "🌐 Redeem at", value: `${CONFIG.apiBase}/redeem`, inline: false }
@@ -2970,7 +2970,7 @@ ${sharedLoader}
               console.error(`⚠️ Failed to sync premium to server: ${describeAxiosError(err)}`);
             }
 
-            const planLabel = plan === "ultra" ? "Ultra Premium" : "Premium";
+            const planLabel = plan === "ultra" ? "Ultra Buyer" : "Buyer";
             const embed = new EmbedBuilder()
               .setTitle(`${plan === "ultra" ? "⚡" : "👑"} ${planLabel} Granted`)
               .setDescription(`<@${targetUser.id}> has been granted **VALUTMOR ${planLabel}**!`)
@@ -3078,7 +3078,7 @@ ${sharedLoader}
               .addFields(
                 { name: "👤 User", value: `<@${targetUser.id}>`, inline: true },
                 { name: "🆔 ID", value: targetUser.id, inline: true },
-                { name: "💎 Plan", value: entry.plan === "ultra" ? "Ultra Premium" : "Premium", inline: true },
+                { name: "💎 Plan", value: entry.plan === "ultra" ? "Ultra Buyer" : "Buyer", inline: true },
                 { name: "📊 Status", value: isExpired ? "❌ Expired" : "✅ Active", inline: true },
                 { name: "📅 Since", value: entry.since ? new Date(entry.since).toLocaleString() : "Unknown", inline: false },
                 { name: "⏱️ Expiry", value: entry.expiry ? new Date(entry.expiry).toLocaleString() : "♾️ Lifetime", inline: false }
@@ -3802,7 +3802,7 @@ ${sharedLoader}
 
           if (type !== "script") {
             const plan = type === "ultra" ? "ultra" : "premium";
-            const planLabel = plan === "ultra" ? "Ultra Premium" : "Premium";
+            const planLabel = plan === "ultra" ? "Ultra Buyer" : "Buyer";
             const durationMs = days === 0 ? null : days * 86400000;
             const response = await axios.post(`${CONFIG.apiBase}/api/premiumkey/create`, {
               durationMs,
