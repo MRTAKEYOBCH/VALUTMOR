@@ -8147,6 +8147,8 @@ app.get("/health", (req, res) => {
 // ==================== GUI RECREATOR (image -> editable spec) ====================
 const GEMINI_API_KEY = process.env.GEMINI_API_KEY || "";
 const GEMINI_MODEL = process.env.GEMINI_MODEL || "gemini-2.0-flash";
+const GROQ_API_KEY = process.env.GROQ_API_KEY || "";
+const GROQ_MODEL = process.env.GROQ_MODEL || "meta-llama/llama-4-scout-17b-16e-instruct";
 const GUI_RATE_LIMIT = 12; // analyses per minute per IP
 const guiRateMap = new Map();
 const GUI_TYPES = ["Frame", "TextLabel", "TextButton", "TextBox", "ImageLabel"];
@@ -8233,11 +8235,11 @@ app.options("/api/gui/analyze", (req, res) => {
 app.post("/api/gui/analyze", async (req, res) => {
   guiCors(res);
   try {
-    if (!GEMINI_API_KEY) {
+    if (!GEMINI_API_KEY && !GROQ_API_KEY) {
       return res.status(503).json({
         ok: false,
         error: "missing_key",
-        message: "The server needs a GEMINI_API_KEY environment variable (Railway variables) to analyze images.",
+        message: "The server needs a GROQ_API_KEY (or GEMINI_API_KEY) environment variable in Railway to analyze images.",
       });
     }
     const ip = String((req.headers["x-forwarded-for"] || "").split(",")[0].trim() || req.ip || "unknown");
@@ -8255,27 +8257,43 @@ app.post("/api/gui/analyze", async (req, res) => {
     if (b64.length > 9 * 1024 * 1024) return res.status(413).json({ ok: false, error: "too_large", message: "Image too large after compression." });
 
     let ai;
+    const useGroq = !!GROQ_API_KEY;
     try {
-      ai = await axios.post(
-        "https://generativelanguage.googleapis.com/v1beta/models/" + encodeURIComponent(GEMINI_MODEL) + ":generateContent",
+      if (useGroq) {
+        ai = await axios.post(
+          "https://api.groq.com/openai/v1/chat/completions",
+          {
+            model: GROQ_MODEL,
+            messages: [{ role: "user", content: [{ type: "text", text: GUI_VISION_PROMPT }, { type: "image_url", image_url: { url: dataUrl } }] }],
+            temperature: 0.2,
+            max_tokens: 8192,
+          },
+          { headers: { Authorization: "Bearer " + GROQ_API_KEY, "Content-Type": "application/json" }, timeout: 90000 }
+        );
+      } else {
+        ai = await axios.post(
+          "https://generativelanguage.googleapis.com/v1beta/models/" + encodeURIComponent(GEMINI_MODEL) + ":generateContent",
         {
           contents: [{ role: "user", parts: [{ text: GUI_VISION_PROMPT }, { inline_data: { mime_type: mime, data: b64 } }] }],
           generationConfig: { temperature: 0.2, responseMimeType: "application/json", maxOutputTokens: 8192 },
         },
         { headers: { "x-goog-api-key": GEMINI_API_KEY, "Content-Type": "application/json" }, timeout: 90000 }
       );
+      }
     } catch (aiErr) {
       const status = aiErr.response ? aiErr.response.status : 0;
       const detail = aiErr.response ? JSON.stringify(aiErr.response.data).slice(0, 300) : aiErr.message;
       console.error("GUI analyze upstream error:", status, detail);
       if (status === 401 || status === 403 || status === 400) {
-        return res.status(502).json({ ok: false, error: "key_rejected", message: "The GEMINI_API_KEY was rejected by Google. Check the key in Railway variables." });
+        return res.status(502).json({ ok: false, error: "key_rejected", message: "The AI key was rejected by the provider. Check the key in Railway variables." });
       }
       return res.status(502).json({ ok: false, error: "analyze_failed", message: "Image analysis failed, try again." });
     }
 
     const cand = ai.data && ai.data.candidates && ai.data.candidates[0];
-    const text = cand && cand.content && cand.content.parts ? cand.content.parts.map((p) => p.text || "").join("") : "";
+    const text = useGroq
+      ? (ai.data && ai.data.choices && ai.data.choices[0] && ai.data.choices[0].message ? ai.data.choices[0].message.content || "" : "")
+      : (cand && cand.content && cand.content.parts ? cand.content.parts.map((p) => p.text || "").join("") : "");
     let raw = null;
     try {
       raw = JSON.parse(text);
