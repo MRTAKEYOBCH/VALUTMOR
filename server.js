@@ -3962,6 +3962,7 @@ input:focus,textarea:focus,select:focus{border-color:#f5f5f5!important;box-shado
 /* engines row */
 .engines-sec{margin-top:40px}
 .engines-row{display:grid;grid-template-columns:repeat(3,1fr);gap:14px;margin-top:26px}
+@media(min-width:901px){.engines-row>.engine-card:nth-child(8){grid-column:span 2}}
 .engine-card{padding:24px;border:2px solid rgba(255,255,255,.14)!important;border-radius:0!important;background:#0a0a0a!important;background-image:none!important;box-shadow:6px 6px 0 rgba(255,255,255,.3)!important;transition:transform .12s,box-shadow .12s}
 .engine-card:hover{transform:translate(-3px,-3px);box-shadow:9px 9px 0 rgba(255,255,255,.5)!important}
 .engine-tag{display:inline-block;padding:4px 10px;background:#cfcfcf;color:#000000;border:2px solid #000000;box-shadow:3px 3px 0 rgba(255,255,255,.4);font-family:'Space Mono',monospace;font-size:10px;font-weight:700;letter-spacing:2px}
@@ -4161,6 +4162,10 @@ main.hm .v3-hero .v3-hero-l{width:100%!important;max-width:100%!important;margin
 
 /* ===== v7.3 subpage hero titles: visible + consistent with v7 ===== */
 .page-head h1,.hero h1,.db-hero h1,.login-hero h1{color:#f4f4f5!important;-webkit-text-fill-color:#f4f4f5!important;background:none!important;background-image:none!important;text-shadow:none!important;filter:none!important;opacity:1!important;visibility:visible!important}
+
+/* v7.4: login card pure black, no stray colored glow */
+.wrap.center .card::after,.wrap.center .card::before{display:none!important}
+.wrap.center .card{background:linear-gradient(180deg,rgba(255,255,255,.045),rgba(255,255,255,.015) 46%),#0a0a0a!important;border-color:rgba(255,255,255,.09)!important;box-shadow:0 24px 60px rgba(0,0,0,.55)!important}
 .page-head h1 em,.hero h1 em,.db-hero h1 em,.login-hero h1 em,.hm-h2 em{-webkit-text-stroke:0!important;font-style:normal!important;letter-spacing:-.02em!important;background:linear-gradient(180deg,#ffffff 8%,#6f6f76 92%)!important;-webkit-background-clip:text!important;background-clip:text!important;color:transparent!important;-webkit-text-fill-color:transparent!important;text-shadow:none!important;filter:none!important}
 .page-head,.hero{padding-top:70px!important}
 .page-head p,.hero p.lead{color:#a1a1aa!important}
@@ -6232,7 +6237,7 @@ app.get("/updates", (req, res) => {
   const releases = [
     {
       version: "1.7.0",
-      label: "HUGE UPDATE \u00b7 @everyone",
+      label: "LATEST UPDATE \u00b7 @everyone",
       items: [
         "Five new obfuscation engines are live in the Protection Lab: Iron Shroud, Phantom Chain, Onyx Lattice, Helix Cipher and Quasar Drift.",
         "Iron Shroud: every 64-byte block carries its own XOR key under a multiplicative-rolling additive cipher, padded with random decoy bytes. A raw dump shows blocks full of junk.",
@@ -6273,7 +6278,7 @@ app.get("/updates", (req, res) => {
     },
     {
       version: "1.4.3",
-      label: "LATEST UPDATE · @everyone",
+      label: "PREVIOUS UPDATE · @everyone",
       items: [
         "Fresh workspace design: aurora backdrop, cleaner cards, sharper sidebar.",
         "Mobile tabs are now a floating pill dock that scrolls sideways, with custom icons.",
@@ -6285,7 +6290,7 @@ app.get("/updates", (req, res) => {
     },
     {
       version: "1.3.3",
-      label: "PREVIOUS UPDATE · @everyone",
+      label: "OLDER UPDATE · @everyone",
       items: [
         "New engine: XKingmor — our strongest VM yet, with opcode numbers mixed per build and layered byte keys. Premium and Ultra only; Free sees it locked and cannot use it, even through the API.",
         "V11/V12 FPS drop fixed — heavy scripts went from about 12 seconds to about 1.2 seconds.",
