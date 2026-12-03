@@ -8148,7 +8148,7 @@ app.get("/health", (req, res) => {
 const GEMINI_API_KEY = process.env.GEMINI_API_KEY || "";
 const GEMINI_MODEL = process.env.GEMINI_MODEL || "gemini-2.0-flash";
 const GROQ_API_KEY = process.env.GROQ_API_KEY || "";
-const GROQ_MODEL = process.env.GROQ_MODEL || "meta-llama/llama-4-scout-17b-16e-instruct";
+const GROQ_MODEL = process.env.GROQ_MODEL || "llama-4-scout-17b-16e-instruct";
 const GUI_RATE_LIMIT = 12; // analyses per minute per IP
 const guiRateMap = new Map();
 const GUI_TYPES = ["Frame", "TextLabel", "TextButton", "TextBox", "ImageLabel"];
@@ -8260,16 +8260,36 @@ app.post("/api/gui/analyze", async (req, res) => {
     const useGroq = !!GROQ_API_KEY;
     try {
       if (useGroq) {
-        ai = await axios.post(
+        const groqCall = (modelId) => axios.post(
           "https://api.groq.com/openai/v1/chat/completions",
           {
-            model: GROQ_MODEL,
+            model: modelId,
             messages: [{ role: "user", content: [{ type: "text", text: GUI_VISION_PROMPT }, { type: "image_url", image_url: { url: dataUrl } }] }],
             temperature: 0.2,
             max_tokens: 8192,
           },
           { headers: { Authorization: "Bearer " + GROQ_API_KEY, "Content-Type": "application/json" }, timeout: 90000 }
         );
+        try {
+          ai = await groqCall(GROQ_MODEL);
+        } catch (modelErr) {
+          const ms = modelErr.response ? modelErr.response.status : 0;
+          const mtxt = modelErr.response ? JSON.stringify(modelErr.response.data) : "";
+          if ((ms === 404 || ms === 400) && /model|exist|access|decommission/i.test(mtxt)) {
+            let pick = "";
+            try {
+              const list = await axios.get("https://api.groq.com/openai/v1/models", { headers: { Authorization: "Bearer " + GROQ_API_KEY }, timeout: 20000 });
+              const ids = (list.data && list.data.data ? list.data.data : []).map((x) => (x && x.id) || "").filter(Boolean);
+              const prefs = [/^llama-4-scout/i, /^meta-llama\/llama-4-scout/i, /scout/i, /maverick/i, /vision/i];
+              for (const re of prefs) {
+                const hit = ids.find((id) => re.test(id) && !/guard|whisper|tts|embed|compound/i.test(id));
+                if (hit) { pick = hit; break; }
+              }
+            } catch (e) {}
+            if (pick && pick !== GROQ_MODEL) ai = await groqCall(pick);
+            else throw modelErr;
+          } else throw modelErr;
+        }
       } else {
         ai = await axios.post(
           "https://generativelanguage.googleapis.com/v1beta/models/" + encodeURIComponent(GEMINI_MODEL) + ":generateContent",
