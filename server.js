@@ -8144,6 +8144,156 @@ app.get("/health", (req, res) => {
   });
 });
 
+// ==================== GUI RECREATOR (image -> editable spec) ====================
+const GEMINI_API_KEY = process.env.GEMINI_API_KEY || "";
+const GEMINI_MODEL = process.env.GEMINI_MODEL || "gemini-2.0-flash";
+const GUI_RATE_LIMIT = 12; // analyses per minute per IP
+const guiRateMap = new Map();
+const GUI_TYPES = ["Frame", "TextLabel", "TextButton", "TextBox", "ImageLabel"];
+
+function guiCors(res) {
+  res.set({
+    "Access-Control-Allow-Origin": "*",
+    "Access-Control-Allow-Methods": "POST, OPTIONS",
+    "Access-Control-Allow-Headers": "Content-Type",
+  });
+}
+
+function guiClampNum(v, lo, hi, dflt) {
+  const n = Math.round(Number(v));
+  return Number.isFinite(n) ? Math.max(lo, Math.min(hi, n)) : dflt;
+}
+
+function guiHex(v) {
+  return typeof v === "string" && /^#[0-9a-fA-F]{6}$/.test(v) ? v : null;
+}
+
+function sanitizeGuiSpec(raw) {
+  if (!raw || typeof raw !== "object") return null;
+  const out = {
+    guiName: String(raw.guiName || "RecreatedGui").replace(/[^\w \-]/g, "").slice(0, 50) || "RecreatedGui",
+    canvas: { width: 1280, height: 720 },
+    elements: [],
+  };
+  const seen = new Set();
+  const list = Array.isArray(raw.elements) ? raw.elements.slice(0, 120) : [];
+  for (const el of list) {
+    if (!el || typeof el !== "object") continue;
+    const type = GUI_TYPES.includes(el.type) ? el.type : "Frame";
+    let id = typeof el.id === "string" && el.id.trim() ? el.id.trim().slice(0, 24) : "";
+    if (!id || seen.has(id)) id = "e" + (out.elements.length + 1) + "_" + Math.random().toString(36).slice(2, 6);
+    if (seen.has(id)) continue;
+    const parent = el.parent && seen.has(el.parent) ? el.parent : null;
+    const name = String(el.name || type).replace(/[^\w \-]/g, "").slice(0, 40) || type;
+    out.elements.push({
+      id,
+      parent,
+      type,
+      name,
+      text: typeof el.text === "string" ? el.text.slice(0, 300) : "",
+      x: guiClampNum(el.x, -60, out.canvas.width, 0),
+      y: guiClampNum(el.y, -60, out.canvas.height, 0),
+      w: guiClampNum(el.w, 1, out.canvas.width, 100),
+      h: guiClampNum(el.h, 1, out.canvas.height, 30),
+      bg: guiHex(el.bg),
+      color: guiHex(el.color) || "#ffffff",
+      radius: guiClampNum(el.radius, 0, 240, 0),
+      fontSize: guiClampNum(el.fontSize, 6, 96, 14),
+      transparency: Math.max(0, Math.min(1, Number(el.transparency) || 0)),
+      stroke: !!el.stroke,
+      image: typeof el.image === "string" ? el.image.slice(0, 140) : null,
+    });
+    seen.add(id);
+  }
+  return out;
+}
+
+const GUI_VISION_PROMPT = [
+  "You are given a screenshot of a user interface, usually a Roblox game GUI.",
+  "Reconstruct it as a hierarchy of UI elements so it can be rebuilt in code.",
+  "Return ONLY minified JSON, no markdown fences, matching this exact shape:",
+  '{"guiName":"short name","canvas":{"width":1280,"height":720},"elements":[{"id":"e1","parent":null,"type":"Frame","name":"Background","text":"","x":0,"y":0,"w":1280,"h":720,"bg":"#111111","color":"#ffffff","radius":0,"fontSize":14,"transparency":0,"stroke":false,"image":null}]}',
+  "Rules:",
+  "- canvas is always width 1280 height 720; map the screenshot proportionally onto it, integers only.",
+  "- type is one of Frame, TextLabel, TextButton, TextBox, ImageLabel. Use TextLabel for static text, TextButton for clickable-looking buttons, TextBox for input-looking fields, ImageLabel for icons or pictures.",
+  "- parent is the id of the containing element, or null for top-level. Every parent must appear before its children.",
+  "- name: short descriptive PascalCase name (it becomes the Instance name in the generated code).",
+  "- text: the visible text, empty for non-text elements.",
+  "- bg: background color hex like #1a1a1a, or null for fully transparent. color: text color hex.",
+  "- radius: visible corner rounding in px. fontSize: text height in px. transparency: 0 opaque to 1 invisible. stroke: true if the element has a visible outline. image: one-line description for ImageLabel, else null.",
+  "- Measure carefully: match positions, sizes, layering and colors as closely as you can, including stacked background frames and thin border frames.",
+  "- At most 80 elements including the root container.",
+].join("\n");
+
+app.options("/api/gui/analyze", (req, res) => {
+  guiCors(res);
+  res.sendStatus(204);
+});
+
+app.post("/api/gui/analyze", async (req, res) => {
+  guiCors(res);
+  try {
+    if (!GEMINI_API_KEY) {
+      return res.status(503).json({
+        ok: false,
+        error: "missing_key",
+        message: "The server needs a GEMINI_API_KEY environment variable (Railway variables) to analyze images.",
+      });
+    }
+    const ip = String((req.headers["x-forwarded-for"] || "").split(",")[0].trim() || req.ip || "unknown");
+    const now = Date.now();
+    const hits = (guiRateMap.get(ip) || []).filter((t) => now - t < 60000);
+    if (hits.length >= GUI_RATE_LIMIT) return res.status(429).json({ ok: false, error: "rate_limited", message: "Too many recreations this minute, try again shortly." });
+    hits.push(now);
+    guiRateMap.set(ip, hits);
+
+    const dataUrl = typeof (req.body || {}).image === "string" ? req.body.image : "";
+    const m = /^data:(image\/(?:png|jpeg|jpg|webp));base64,([A-Za-z0-9+/=]+)$/.exec(dataUrl);
+    if (!m) return res.status(400).json({ ok: false, error: "bad_image", message: "Send the image as a base64 data URL." });
+    const mime = m[1] === "image/jpg" ? "image/jpeg" : m[1];
+    const b64 = m[2];
+    if (b64.length > 9 * 1024 * 1024) return res.status(413).json({ ok: false, error: "too_large", message: "Image too large after compression." });
+
+    let ai;
+    try {
+      ai = await axios.post(
+        "https://generativelanguage.googleapis.com/v1beta/models/" + encodeURIComponent(GEMINI_MODEL) + ":generateContent",
+        {
+          contents: [{ role: "user", parts: [{ text: GUI_VISION_PROMPT }, { inline_data: { mime_type: mime, data: b64 } }] }],
+          generationConfig: { temperature: 0.2, responseMimeType: "application/json", maxOutputTokens: 8192 },
+        },
+        { headers: { "x-goog-api-key": GEMINI_API_KEY, "Content-Type": "application/json" }, timeout: 90000 }
+      );
+    } catch (aiErr) {
+      const status = aiErr.response ? aiErr.response.status : 0;
+      const detail = aiErr.response ? JSON.stringify(aiErr.response.data).slice(0, 300) : aiErr.message;
+      console.error("GUI analyze upstream error:", status, detail);
+      if (status === 401 || status === 403 || status === 400) {
+        return res.status(502).json({ ok: false, error: "key_rejected", message: "The GEMINI_API_KEY was rejected by Google. Check the key in Railway variables." });
+      }
+      return res.status(502).json({ ok: false, error: "analyze_failed", message: "Image analysis failed, try again." });
+    }
+
+    const cand = ai.data && ai.data.candidates && ai.data.candidates[0];
+    const text = cand && cand.content && cand.content.parts ? cand.content.parts.map((p) => p.text || "").join("") : "";
+    let raw = null;
+    try {
+      raw = JSON.parse(text);
+    } catch (e) {
+      const mm = text.match(/\{[\s\S]*\}/);
+      if (mm) {
+        try { raw = JSON.parse(mm[0]); } catch (e2) {}
+      }
+    }
+    const spec = sanitizeGuiSpec(raw);
+    if (!spec || spec.elements.length === 0) return res.status(502).json({ ok: false, error: "bad_model_output", message: "Could not read a GUI out of that image, try a cleaner screenshot." });
+    res.json({ ok: true, spec, model: GEMINI_MODEL });
+  } catch (err) {
+    console.error("GUI analyze error:", err.message);
+    res.status(500).json({ ok: false, error: "server_error", message: "Something went wrong analyzing the image." });
+  }
+});
+
 // ==================== START ====================
 async function startServer() {
   // Listen first so Railway does not show 502 while DB is connecting
