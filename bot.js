@@ -86,8 +86,8 @@ const OWNER_IDS = new Set(String(process.env.OWNER_IDS || process.env.OWNER_ID |
 function isOwnerId(id) { return OWNER_IDS.has(String(id)); }
 
 // Support-server gate: slash-command users must be in the VALUTMOR Discord server (override with env).
-const SUPPORT_GUILD_ID = process.env.REQUIRED_GUILD_ID || "1571554524605194400";
-const SUPPORT_INVITE = process.env.REQUIRED_GUILD_INVITE || "https://discord.gg/4U9PNg2B8C";
+const SUPPORT_GUILD_ID = process.env.REQUIRED_GUILD_ID || "1523551973280841778";
+const SUPPORT_INVITE = process.env.REQUIRED_GUILD_INVITE || "https://discord.gg/P9wC9crXxU";
 async function isInSupportServer(client, userId) {
   if (!SUPPORT_GUILD_ID || !userId) return true;
   const guild = client && client.guilds && client.guilds.cache ? client.guilds.cache.get(SUPPORT_GUILD_ID) : null;
@@ -123,7 +123,7 @@ if (!fs.existsSync(DATA_DIR)) fs.mkdirSync(DATA_DIR, { recursive: true });
 
 // ==================== PREMIUM HELPERS ====================
 const PREMIUM_INFO = {
-  discord: "https://discord.gg/4U9PNg2B8C",
+  discord: "https://discord.gg/P9wC9crXxU",
   priceIDR: "Rp 20.000",
   priceUSD: "$2",
   ultraPriceIDR: "Rp 50.000",
