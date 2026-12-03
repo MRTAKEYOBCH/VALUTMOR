@@ -8179,6 +8179,224 @@ const guiRateMap = new Map();
 const GUI_TYPES = ["Frame", "TextLabel", "TextButton", "TextBox", "ImageLabel"];
 let guiLastPick = "";
 
+// ==================== CODE GENERATOR (v1.7.1) ====================
+const CODE_RATE_LIMIT = 20; // generations per minute per IP
+const codeRateMap = new Map();
+const OPENROUTER_TEXT_MODELS = (process.env.OPENROUTER_TEXT_MODELS || "deepseek/deepseek-chat-v3-0324:free,qwen/qwen3-coder:free,meta-llama/llama-3.3-70b-instruct:free").split(",").map((s) => s.trim()).filter(Boolean);
+const CODE_TIMEOUT_MS = 90000;
+let groqTextModelCache = { model: "", at: 0 };
+
+function codeStripFences(text) {
+  let out = String(text || "").replace(/^\uFEFF/, "").trim();
+  const fence = /^```[a-zA-Z0-9_+\-]*\s*\n([\s\S]*?)\n?\s*```\s*$/;
+  const m = fence.exec(out);
+  if (m) out = m[1];
+  return out.trim();
+}
+
+function codeExtractText(data) {
+  try {
+    if (data && data.choices && data.choices[0]) {
+      const msg = data.choices[0].message || {};
+      return String(msg.content || "");
+    }
+    if (data && data.candidates && data.candidates[0]) {
+      const parts = (data.candidates[0].content && data.candidates[0].content.parts) || [];
+      return parts.map((p) => p.text || "").join("");
+    }
+  } catch (e) {}
+  return "";
+}
+
+async function codeViaGroq(prompt, sys) {
+  let model = "";
+  if (groqTextModelCache.model && Date.now() - groqTextModelCache.at < 10 * 60 * 1000) {
+    model = groqTextModelCache.model;
+  } else {
+    try {
+      const r = await axios.get("https://api.groq.com/openai/v1/models", { headers: { Authorization: "Bearer " + GROQ_API_KEY }, timeout: 20000 });
+      const ids = ((r.data && r.data.data) || []).map((x) => (x && x.id) || "").filter(Boolean);
+      const bad = /whisper|orpheus|guard|embed|tts|vision/i;
+      const gpt = ids.filter((id) => /gpt-oss/i.test(id) && !bad.test(id));
+      model = (gpt.find((id) => /120b/i.test(id)) || gpt[0] || ids.find((id) => /qwen/i.test(id) && !bad.test(id)) || GROQ_MODEL);
+      groqTextModelCache = { model, at: Date.now() };
+    } catch (e) {
+      model = GROQ_MODEL;
+    }
+  }
+  const r = await axios.post(
+    "https://api.groq.com/openai/v1/chat/completions",
+    { model, messages: [{ role: "system", content: sys }, { role: "user", content: prompt }], max_tokens: 8192, temperature: 0.2 },
+    { headers: { Authorization: "Bearer " + GROQ_API_KEY, "Content-Type": "application/json" }, timeout: CODE_TIMEOUT_MS }
+  );
+  const text = codeExtractText(r.data);
+  if (!text) throw new Error("empty response");
+  return { code: codeStripFences(text), provider: "groq", model };
+}
+
+async function codeViaOpenRouter(prompt, sys) {
+  let lastErr = null;
+  for (const model of OPENROUTER_TEXT_MODELS) {
+    try {
+      const r = await axios.post(
+        "https://openrouter.ai/api/v1/chat/completions",
+        { model, messages: [{ role: "system", content: sys }, { role: "user", content: prompt }], max_tokens: 8192, temperature: 0.2 },
+        { headers: { Authorization: "Bearer " + OPENROUTER_API_KEY, "Content-Type": "application/json", "HTTP-Referer": "https://valutmor.up.railway.app", "X-Title": "VALUTMOR Code" }, timeout: CODE_TIMEOUT_MS }
+      );
+      const text = codeExtractText(r.data);
+      if (text) return { code: codeStripFences(text), provider: "openrouter", model };
+      lastErr = new Error("empty response");
+    } catch (e) {
+      lastErr = e;
+      if (e.response && (e.response.status === 401 || e.response.status === 403)) throw new Error("openrouter key rejected");
+    }
+  }
+  throw lastErr || new Error("no openrouter model answered");
+}
+
+async function codeViaGemini(prompt, sys) {
+  const r = await axios.post(
+    "https://generativelanguage.googleapis.com/v1beta/models/" + GEMINI_MODEL + ":generateContent?key=" + encodeURIComponent(GEMINI_API_KEY),
+    { systemInstruction: { parts: [{ text: sys }] }, contents: [{ role: "user", parts: [{ text: prompt }] }], generationConfig: { maxOutputTokens: 8192, temperature: 0.2 } },
+    { headers: { "Content-Type": "application/json" }, timeout: CODE_TIMEOUT_MS }
+  );
+  const text = codeExtractText(r.data);
+  if (!text) throw new Error("empty response");
+  return { code: codeStripFences(text), provider: "gemini", model: GEMINI_MODEL };
+}
+
+app.options("/api/ai/code", (req, res) => {
+  guiCors(res);
+  res.sendStatus(204);
+});
+
+app.post("/api/ai/code", async (req, res) => {
+  guiCors(res);
+  try {
+    if (!GEMINI_API_KEY && !GROQ_API_KEY && !OPENROUTER_API_KEY) {
+      return res.status(503).json({
+        ok: false,
+        error: "missing_key",
+        message: "No AI key is set. Add GEMINI_API_KEY (aistudio.google.com) or OPENROUTER_API_KEY (openrouter.ai, email signup only) in Railway to generate code.",
+      });
+    }
+    const ip = String((req.headers["x-forwarded-for"] || "").split(",")[0].trim() || req.ip || "unknown");
+    const now = Date.now();
+    const hits = (codeRateMap.get(ip) || []).filter((t) => now - t < 60000);
+    if (hits.length >= CODE_RATE_LIMIT) return res.status(429).json({ ok: false, error: "rate_limited", message: "Too many generations this minute, try again shortly." });
+    hits.push(now);
+    codeRateMap.set(ip, hits);
+
+    const prompt = typeof (req.body || {}).prompt === "string" ? req.body.prompt.trim() : "";
+    const language = typeof (req.body || {}).language === "string" ? req.body.language.trim().slice(0, 40) : "";
+    if (!prompt) return res.status(400).json({ ok: false, error: "bad_prompt", message: "Tell it what code you need." });
+    if (prompt.length > 8000) return res.status(400).json({ ok: false, error: "too_long", message: "Prompt too long (8000 character limit)." });
+
+    const sys = [
+      "You are VALUTMOR Code, an expert code generator.",
+      "Write complete, working code for the user's request.",
+      "Return ONLY the code itself: no explanations, no markdown code fences, no prose before or after.",
+      "If a comment header helps, write it as a comment in the code itself.",
+      language ? "The output language is: " + language + "." : "Pick the most sensible language for the request and state it as a first-line comment.",
+    ].join(" ");
+
+    let out = null, lastErr = null;
+    const providers = [];
+    if (GEMINI_API_KEY) providers.push(codeViaGemini);
+    if (OPENROUTER_API_KEY) providers.push(codeViaOpenRouter);
+    if (GROQ_API_KEY) providers.push(codeViaGroq);
+    for (const fn of providers) {
+      try {
+        out = await fn(prompt, sys);
+        break;
+      } catch (e) {
+        lastErr = e;
+      }
+    }
+    if (!out) {
+      const detail = lastErr && lastErr.response ? JSON.stringify(lastErr.response.data).slice(0, 160) : lastErr && lastErr.message ? lastErr.message.slice(0, 160) : "network";
+      return res.status(502).json({ ok: false, error: "generate_failed", message: "Code generation failed (" + detail + ")." });
+    }
+    res.json({ ok: true, code: out.code, provider: out.provider, model: out.model });
+  } catch (e) {
+    res.status(500).json({ ok: false, error: "server_error", message: (e && e.message) || "Unexpected error." });
+  }
+});
+
+// ---- /codegen page ----
+app.get("/codegen", (req, res) => {
+  res.send(page({
+    req,
+    title: "Code Generator \u2014 VALUTMOR",
+    active: "",
+    body: `
+    <style>
+      .cg{max-width:880px;margin:0 auto;padding:58px 0 90px}
+      .cg-kicker{font-family:var(--mono);font-size:11px;letter-spacing:4px;color:var(--mute);text-transform:uppercase}
+      .cg-h1{font-family:'Sora',sans-serif;font-size:clamp(34px,6vw,56px);line-height:1.05;margin:10px 0 12px;color:var(--ink)}
+      .cg-lead{color:var(--mute);font-size:15px;max-width:560px;margin:0 0 28px}
+      .cg-card{border:1px solid var(--line);border-radius:22px;background:rgba(255,255,255,.03);backdrop-filter:blur(14px);padding:22px;box-shadow:0 18px 50px rgba(0,0,0,.45)}
+      .cg-card textarea{width:100%;min-height:140px;resize:vertical;border:1px solid var(--line);border-radius:14px;background:rgba(0,0,0,.45);color:var(--ink);padding:14px;font-size:14px;font-family:inherit;outline:none}
+      .cg-card textarea:focus{border-color:rgba(255,255,255,.3)}
+      .cg-row{display:flex;gap:10px;margin-top:12px;flex-wrap:wrap}
+      .cg-row input{flex:1;min-width:200px;border:1px solid var(--line);border-radius:999px;background:rgba(0,0,0,.45);color:var(--ink);padding:11px 18px;font-size:13px;outline:none}
+      .cg-status{min-height:20px;margin-top:12px;color:var(--mute);font-size:13px}
+      .cg-outwrap{margin-top:14px;border:1px solid var(--line);border-radius:16px;background:rgba(0,0,0,.5);overflow:hidden}
+      .cg-outhead{display:flex;justify-content:space-between;align-items:center;gap:10px;padding:9px 14px;border-bottom:1px solid var(--line);font-family:var(--mono);font-size:11px;letter-spacing:1px;color:var(--mute);text-transform:uppercase;flex-wrap:wrap}
+      .cg-minibtn{border:1px solid var(--line);border-radius:999px;background:rgba(255,255,255,.05);color:var(--ink);font-size:11px;letter-spacing:.5px;padding:5px 12px;cursor:pointer}
+      .cg-minibtn:hover{background:rgba(255,255,255,.12)}
+      .cg-out{margin:0;padding:16px;max-height:520px;overflow:auto;font-family:var(--mono);font-size:12.5px;line-height:1.55;color:var(--ink);white-space:pre}
+    </style>
+    <main class="wrap">
+      <section class="cg">
+        <div class="cg-kicker">VALUTMOR CODE</div>
+        <h1 class="cg-h1">Code generator</h1>
+        <p class="cg-lead">Describe what you need. A chain of AI providers writes the full code and rotates automatically when one is busy.</p>
+        <div class="cg-card">
+          <textarea id="cgPrompt" placeholder="e.g. a Roblox Lua script that gives players a speed boost when they touch a pad, with a 5 second cooldown"></textarea>
+          <div class="cg-row">
+            <input id="cgLang" placeholder="Language (default: Lua)" />
+            <button id="cgGo" class="btn btn-gold" type="button">Generate</button>
+          </div>
+          <div id="cgStatus" class="cg-status"></div>
+          <div id="cgOutWrap" class="cg-outwrap" style="display:none">
+            <div class="cg-outhead"><span id="cgProv"></span><span><button id="cgCopy" class="cg-minibtn" type="button">Copy</button> <button id="cgDl" class="cg-minibtn" type="button">Download</button></span></div>
+            <pre id="cgOut" class="cg-out"></pre>
+          </div>
+        </div>
+      </section>
+    </main>
+    <script>
+    (function(){
+      var out=document.getElementById('cgOut');
+      function cgCopyText(t){ if(window.copyText){copyText(t);return;} try{navigator.clipboard.writeText(t);}catch(e){} }
+      document.getElementById('cgGo').addEventListener('click',async function(){
+        var btn=this,prompt=document.getElementById('cgPrompt').value.trim(),st=document.getElementById('cgStatus');
+        if(!prompt){st.textContent='Describe what you need first.';return;}
+        btn.disabled=true;st.textContent='Generating...';
+        try{
+          var r=await fetch('/api/ai/code',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({prompt:prompt,language:document.getElementById('cgLang').value.trim()})});
+          var d=await r.json();
+          if(d && d.ok){
+            out.textContent=d.code;
+            document.getElementById('cgProv').textContent=d.provider+' \\u00b7 '+d.model;
+            document.getElementById('cgOutWrap').style.display='block';
+            st.textContent='';
+          }else{ st.textContent=(d && d.message)||('Failed ('+r.status+')'); }
+        }catch(e){ st.textContent='Network error, try again.'; }
+        btn.disabled=false;
+      });
+      document.getElementById('cgCopy').addEventListener('click',function(){cgCopyText(out.textContent);});
+      document.getElementById('cgDl').addEventListener('click',function(){
+        try{var blob=new Blob([out.textContent],{type:'text/plain'});var a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download='valutmor-code.txt';a.click();}catch(e){}
+      });
+    })();
+    </script>`,
+  }));
+});
+
+
+
 function guiCors(res) {
   res.set({
     "Access-Control-Allow-Origin": "*",
