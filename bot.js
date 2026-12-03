@@ -1420,6 +1420,9 @@ const commands = [
     .addSubcommand(sub => sub.setName("removeapikey").setDescription("Remove a user's Premium API key and revoke access").addUserOption(o => o.setName("user").setDescription("User whose Premium API key should be removed").setRequired(true)))
     .addSubcommand(sub => sub.setName("list").setDescription("List all Premium users"))
     .addSubcommand(sub => sub.setName("check").setDescription("Check Premium status").addUserOption(o => o.setName("user").setDescription("User to check").setRequired(true))),
+  new SlashCommandBuilder()
+    .setName("joinserver")
+    .setDescription("Get an instant invite to the VALUTMOR Discord server"),
 ].map(c => c.toJSON()).concat(extras.commands);
 
 
@@ -1622,17 +1625,51 @@ async function publishKeyDrop(interaction, { channel, keys, label, fileName, mes
   return interaction.editReply({ content: `✅ Key drop complete: **${sent}/${keys.length}** ${label} key(s) posted in <#${channel.id}>.` }).catch(() => {});
 }
 
+// Instant-invite helper: creates (and briefly caches) a one-click invite to the VALUTMOR support server.
+const joinInviteCache = { url: "", createdAt: 0 };
+async function makeSupportInvite(client) {
+  try {
+    if (joinInviteCache.url && Date.now() - joinInviteCache.createdAt < 23 * 60 * 60 * 1000) return joinInviteCache.url;
+    const guild = client && client.guilds && client.guilds.cache ? client.guilds.cache.get(SUPPORT_GUILD_ID) : null;
+    if (!guild) return SUPPORT_INVITE;
+    const me = guild.members.me;
+    let channel = null;
+    if (guild.systemChannelID) {
+      const sys = guild.channels.cache.get(guild.systemChannelID);
+      if (sys && sys.type === ChannelType.GuildText && me && sys.permissionsFor(me).has(PermissionFlagsBits.CreateInstantInvite)) channel = sys;
+    }
+    if (!channel) {
+      channel = guild.channels.cache
+        .filter((c) => c.type === ChannelType.GuildText && me && c.permissionsFor(me).has(PermissionFlagsBits.CreateInstantInvite))
+        .sort((a, b) => a.rawPosition - b.rawPosition)
+        .first();
+    }
+    if (!channel) return SUPPORT_INVITE;
+    const invite = await channel.createInvite({ maxAge: 86400, maxUses: 0, unique: true, reason: "VALUTMOR join-server request" });
+    joinInviteCache.url = invite.url;
+    joinInviteCache.createdAt = Date.now();
+    return invite.url;
+  } catch (err) {
+    return SUPPORT_INVITE;
+  }
+}
+
 // ==================== INTERACTION HANDLER ====================
 // Shared interaction handler (akan di-attach ke setiap bot)
 async function handleInteraction(interaction) {
   try {
     // Support-server gate: command users must be in the VALUTMOR Discord server.
-    if (interaction.isChatInputCommand?.() && SUPPORT_GUILD_ID && !isOwnerId(interaction.user && interaction.user.id)) {
+    const isJoinserverCmd = interaction.isChatInputCommand?.() && interaction.commandName === "joinserver";
+    if (interaction.isChatInputCommand?.() && !isJoinserverCmd && SUPPORT_GUILD_ID && !isOwnerId(interaction.user && interaction.user.id)) {
       const inServer = await isInSupportServer(interaction.client, interaction.user && interaction.user.id);
       if (!inServer) {
-        const gateEmbed = new EmbedBuilder().setColor(0xED4245).setDescription(`You need to be in the VALUTMOR server to use this bot.\nJoin: ${SUPPORT_INVITE}\nAlready joined? Run the command again.`);
+        const joinUrl = await makeSupportInvite(interaction.client);
+        const gateEmbed = new EmbedBuilder().setColor(0xED4245).setDescription("You need to be in the VALUTMOR server to use this bot.\nTap the button below to join right now, then run the command again.");
+        const gateRow = new ActionRowBuilder().addComponents(
+          new ButtonBuilder().setLabel("Join the VALUTMOR server").setStyle(ButtonStyle.Link).setURL(joinUrl)
+        );
         if (interaction.isRepliable?.() && !interaction.replied && !interaction.deferred) {
-          await interaction.reply({ embeds: [gateEmbed], ephemeral: true }).catch(() => {});
+          await interaction.reply({ embeds: [gateEmbed], components: [gateRow], ephemeral: true }).catch(() => {});
         }
         return;
       }
@@ -2694,6 +2731,14 @@ ${sharedLoader}
     // ==================== SLASH COMMANDS ====================
     if (interaction.isChatInputCommand()) {
       const commandName = interaction.commandName;
+      if (commandName === "joinserver") {
+        const joinUrl = await makeSupportInvite(interaction.client);
+        const joinEmbed = new EmbedBuilder().setColor(0x9B59B6).setDescription("Instant invite to the **VALUTMOR** Discord server (valid 24 hours):");
+        const joinRow = new ActionRowBuilder().addComponents(
+          new ButtonBuilder().setLabel("Join the VALUTMOR server").setStyle(ButtonStyle.Link).setURL(joinUrl)
+        );
+        return interaction.reply({ embeds: [joinEmbed], components: [joinRow], ephemeral: true }).catch(() => {});
+      }
       if (commandName === "list") {
         const viewerIsOwner = isOwnerId(interaction.user.id);
         const fields = commands.filter(command => viewerIsOwner || !/OWNER ONLY/i.test(command.description || "")).map(command => {

@@ -62,7 +62,7 @@ const SERVER_GATE_BODY = `
       <a href="/auth/discord" style="border:1px solid rgba(255,255,255,.18);border-radius:999px;padding:12px 24px;font-weight:600;text-decoration:none;display:inline-flex;align-items:center">I joined, check again</a>
     </div>
   </div>`;
-const DEFAULT_BOT_PERMS = "277293878288";
+const DEFAULT_BOT_PERMS = "277293878289";
 function botInviteUrl(clientId) {
   if (!clientId) return "#";
   return `https://discord.com/oauth2/authorize?client_id=${clientId}&permissions=${DEFAULT_BOT_PERMS}&integration_type=0&scope=bot`;
