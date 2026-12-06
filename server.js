@@ -7041,7 +7041,12 @@ app.get("/api/discord/servers", (req, res) => {
       members: r.data.approximate_member_count,
       presence: r.data.approximate_presence_count,
     });
-  }).catch(() => res.json({ ok: false }));
+  }).catch((e) => res.json({
+    ok: false,
+    status: (e && e.response && e.response.status) || null,
+    err: (e && e.message) || "unknown",
+    hasToken: !!(process.env.BOT_TOKEN || process.env.BOT_TOKEN_1),
+  }));
 });
 
 app.get("/joinservers", requireAuth, (req, res) => {
