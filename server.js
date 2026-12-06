@@ -7028,6 +7028,7 @@ app.post("/api/lua/copilot", requireAuth, async (req, res) => {
 
 app.get("/api/discord/servers", (req, res) => {
   res.set("Cache-Control", "no-store");
+  const inviteCode = DISCORD_INVITE.split("/").filter(Boolean).pop() || "";
   const tokens = [
     process.env.BOT_TOKEN, process.env.BOT_TOKEN_1, process.env.BOT_TOKEN_2,
     process.env.BOT_TOKEN_3, process.env.BOT_TOKEN_4,
@@ -7041,25 +7042,26 @@ app.get("/api/discord/servers", (req, res) => {
     { timeout: 8000 }
   ).then((r) => {
     respond({ ok: true, source: "widget", id: REQUIRED_GUILD_ID, name: r.data.name, members: r.data.presence_count, presence: r.data.presence_count });
-  }).catch(() => respond({ ok: false, tried: tokens.length, hasToken: !!tokens.length }));
+  }).catch(() => respond({ ok: false }));
   const tryToken = () => {
     if (!tokens.length) return tryWidget();
     const token = tokens.shift();
     return axios.get(
-      `https://discord.com/api/v10/guilds/${REQUIRED_GUILD_ID}/with_counts`,
+      `https://discord.com/api/v10/invites/${inviteCode}?with_counts=true`,
       { headers: { Authorization: `Bot ${token}` }, timeout: 8000 }
     ).then((r) => {
+      const guild = (r.data && r.data.guild) || {};
       respond({
         ok: true,
-        source: "bot",
-        id: r.data.id,
-        name: r.data.name,
-        members: r.data.approximate_member_count,
-        presence: r.data.approximate_presence_count,
+        source: "invite",
+        id: guild.id,
+        name: guild.name,
+        members: guild.approximate_member_count,
+        presence: guild.approximate_presence_count,
       });
     }).catch(() => tryToken());
   };
-  if (!REQUIRED_GUILD_ID) return respond({ ok: false });
+  if (!REQUIRED_GUILD_ID || !inviteCode) return respond({ ok: false });
   return tryToken();
 });
 
