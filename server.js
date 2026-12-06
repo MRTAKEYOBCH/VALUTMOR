@@ -4392,6 +4392,7 @@ const WORKSPACE_NAV_ITEMS = [
   { href: "/dashboard", label: "Overview", key: "dashboard", icon: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m3 10 9-7 9 7"/><path d="M5 9v11h14V9M9 20v-7h6v7"/></svg>' },
   { href: "/obf", label: "Obfuscator", key: "obf", icon: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 4 4 8l4 4M16 4l4 4-4 4M14 3l-4 18"/></svg>' },
   { href: "/free", label: "Free", key: "free", icon: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 12v8H4v-8M2 7h20v5H2zM12 22V7M12 7c-1-3-3-4-4.5-3S6 7 12 7Zm0 0c1-3 3-4 4.5-3S18 7 12 7Z"/></svg>' },
+  { href: "/joinservers", label: "Join Servers", key: "joinservers", icon: '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="9" cy="8" r="3.5"/><path d="M3 20c.6-3.4 3-5 6-5s5.4 1.6 6 5"/><path d="M17 6v6M14 9h6"/></svg>' },
   { href: "/profile", label: "Profile", key: "profile", icon: '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M4 21c.8-4.1 3.5-6 8-6s7.2 1.9 8 6"/></svg>' },
 ];
 function workspaceNavItems(active) {
@@ -6412,7 +6413,7 @@ app.get("/", (req, res) => {
 
 app.get("/api/engines", (req, res) => {
   res.json({
-    version: "1.8.0",
+    version: "1.9.0",
     count: Object.keys(OBF_MODES).length,
     engines: Object.values(OBF_MODES).map((m) => ({ id: m.id, name: m.name, desc: m.desc })),
   });
@@ -6422,7 +6423,7 @@ app.get("/api/status", (req, res) => {
   try {
     const db = readDB();
     res.json({
-      version: "1.8.0",
+      version: "1.9.0",
       ts: new Date().toISOString(),
       uptime_seconds: Math.floor(process.uptime()),
       scripts: db.length,
@@ -6438,6 +6439,20 @@ app.get("/api/status", (req, res) => {
 
 app.get("/updates", (req, res) => {
   const releases = [
+    {
+      version: "1.9.0",
+      label: "JOIN SERVERS \u00b7 @everyone",
+      items: [
+        "New in the app: the Join Servers tab is live in your workspace \u2014 one of the first things you see after logging in.",
+        "It shows the official VALUTMOR Discord server with a live member count and online count, pulled fresh from Discord every time you open the tab.",
+        "One-tap join: not in the server yet? The page gives you the join button. Already in? You get a green Joined state and a note that the bot\u2019s full command set is unlocked for you.",
+        "If your Discord login is older than the guilds check, the page says so and still hands you the join link; your next login verifies automatically.",
+        "Second card on the tab: invite the VALUTMOR bot to your own server straight from the page.",
+        "Dashboard upgrade: if you\u2019re logged in but not in the VALUTMOR server, a join banner sits at the top of your workspace until you join.",
+        "New public endpoint GET /api/discord/servers returns the live server name, member count and online count.",
+        "Public APIs now report version 1.9.0.",
+      ],
+    },
     {
       version: "1.8.0",
       label: "REALLY BIG UPDATE \u00b7 @everyone",
@@ -7011,6 +7026,69 @@ app.post("/api/lua/copilot", requireAuth, async (req, res) => {
   return res.json({ success: true, ...result, requestId: req.requestId });
 });
 
+app.get("/api/discord/servers", (req, res) => {
+  res.set("Cache-Control", "no-store");
+  const token = process.env.BOT_TOKEN || process.env.BOT_TOKEN_1 || "";
+  if (!token || !REQUIRED_GUILD_ID) return res.json({ ok: false });
+  axios.get(`https://discord.com/api/v10/guilds/${REQUIRED_GUILD_ID}/with_counts`, {
+    headers: { Authorization: `Bot ${token}` },
+    timeout: 8000,
+  }).then((r) => {
+    res.json({
+      ok: true,
+      id: r.data.id,
+      name: r.data.name,
+      members: r.data.approximate_member_count,
+      presence: r.data.approximate_presence_count,
+    });
+  }).catch(() => res.json({ ok: false }));
+});
+
+app.get("/joinservers", requireAuth, (req, res) => {
+  const joinedIds = Array.isArray(req.session.joinedGuildIds) ? req.session.joinedGuildIds : null;
+  const joined = !!joinedIds && joinedIds.includes(REQUIRED_GUILD_ID);
+  const known = !!joinedIds;
+  const statusText = joined ? "Joined \u2713" : (known ? "Not joined" : "Unverified");
+  const statusDesc = joined
+    ? "You\u2019re in. The bot\u2019s full command set works for you here \u2014 keys, whitelists, panels and support."
+    : (known
+      ? "You\u2019re not in the server yet. Join to pass the bot\u2019s gate and unlock the full command set."
+      : "We couldn\u2019t verify your membership automatically (this login is older than the guilds check). Join from the button; your next login verifies it automatically.");
+  const body = `<main class="wrap" style="padding-bottom:42px">
+    <header class="workspace-panel profile-heading">
+      <div>
+        <div class="panel-kicker">COMMUNITY / SERVERS</div>
+        <h1>Join Servers<span style="color:#a991ff">.</span></h1>
+        <p>The servers VALUTMOR runs on. Join the official server to unlock the bot\u2019s full command set, and add the bot to your own server to protect and sell your scripts.</p>
+      </div>
+    </header>
+    <section class="stats" aria-label="Server status">
+      <div class="stat"><b id="jsMembers">\u2014</b><span>Members in the VALUTMOR server</span></div>
+      <div class="stat"><b id="jsPresence">\u2014</b><span>Online right now</span></div>
+      <div class="stat"><b>${statusText}</b><span>Your status</span></div>
+    </section>
+    <section class="v3-band" style="margin-top:18px">
+      <div>
+        <h2 id="jsName">VALUTMOR Discord server</h2>
+        <p>${statusDesc}</p>
+      </div>
+      ${joined
+        ? `<a class="btn btn-ghost" href="${DISCORD_INVITE}" target="_blank" rel="noopener">Open the server</a>`
+        : `<a class="btn btn-gold" href="${DISCORD_INVITE}" target="_blank" rel="noopener">Join now</a>`}
+    </section>
+    <section class="v3-band" style="margin-top:18px">
+      <div>
+        <h2>Run VALUTMOR in your own server</h2>
+        <p>Invite the bot, run /setuppanel and sell your scripts with keys, HWID locks and Discord delivery.</p>
+      </div>
+      <a class="btn btn-ghost" href="${botInviteUrl(DISCORD_CLIENT_ID)}" target="_blank" rel="noopener">Invite the bot</a>
+    </section>
+  </main>`;
+  const script = `fetch('/api/discord/servers').then(function(r){return r.json()}).then(function(d){ if(!d||!d.ok) return; var el=document.getElementById('jsMembers'); if(el&&typeof d.members==='number') el.textContent=d.members.toLocaleString(); var pv=document.getElementById('jsPresence'); if(pv&&typeof d.presence==='number') pv.textContent=d.presence.toLocaleString(); var nm=document.getElementById('jsName'); if(nm&&d.name) nm.textContent=d.name; }).catch(function(){});`;
+  res.set("Cache-Control", "no-store, private");
+  res.send(page({ req, title: "VALUTMOR — Join Servers", active: "joinservers", body, script, workspace: true }));
+});
+
 app.get("/dashboard", requireAuth, (req, res) => {
   const csrfToken = getCsrfToken(req);
   const db = readDB();
@@ -7061,6 +7139,8 @@ app.get("/dashboard", requireAuth, (req, res) => {
         : `You're using ${scripts.length}/${limit} free script slots. Redeem a Premium key to get ${SCRIPT_LIMIT.premium}.`}</span>${premium ? "" : `<a class="btn btn-gold btn-sm" href="/redeem">Redeem key</a>`}</div>`
     : "";
 
+  const joinIds = Array.isArray(req.session.joinedGuildIds) ? req.session.joinedGuildIds : null;
+  const joinNeeded = !!joinIds && !joinIds.includes(REQUIRED_GUILD_ID);
   const body = `
 <main class="wrap db">
   <section class="v3-dbar">
@@ -7073,6 +7153,15 @@ app.get("/dashboard", requireAuth, (req, res) => {
       <span class="v3-chip">${scripts.filter((s) => s.enabled).length} enabled</span>
     </div>
   </section>
+
+${joinNeeded ? `
+  <section class="v3-band" style="margin-top:16px">
+    <div><h2>Join the VALUTMOR server</h2><p>One of your first steps here: join the official server to unlock the bot\u2019s full command set. You can open it any time from the Join Servers tab.</p></div>
+    <div style="display:flex;gap:10px;flex-wrap:wrap">
+      <a class="btn btn-gold" href="${DISCORD_INVITE}" target="_blank" rel="noopener">Join now</a>
+      <a class="btn btn-ghost" href="/joinservers">Join Servers</a>
+    </div>
+  </section>` : ""}
 
   <div class="v3-dgrid">
     <div class="v3-dmain">
