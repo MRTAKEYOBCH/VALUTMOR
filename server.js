@@ -7032,28 +7032,35 @@ app.get("/api/discord/servers", (req, res) => {
     process.env.BOT_TOKEN, process.env.BOT_TOKEN_1, process.env.BOT_TOKEN_2,
     process.env.BOT_TOKEN_3, process.env.BOT_TOKEN_4,
   ].filter(Boolean);
-  const attempts = [];
-  const tryOne = (token) => axios.get(
-    `https://discord.com/api/v10/guilds/${REQUIRED_GUILD_ID}/with_counts`,
-    { headers: { Authorization: `Bot ${token}` }, timeout: 8000 }
+  const respond = (payload) => {
+    if (res.headersSent) return;
+    res.json(payload);
+  };
+  const tryWidget = () => axios.get(
+    `https://discord.com/api/v10/guilds/${REQUIRED_GUILD_ID}/widget.json`,
+    { timeout: 8000 }
   ).then((r) => {
-    res.json({
-      ok: true,
-      id: r.data.id,
-      name: r.data.name,
-      members: r.data.approximate_member_count,
-      presence: r.data.approximate_presence_count,
-    });
-  }).catch((e) => {
-    const status = (e && e.response && e.response.status) || null;
-    attempts.push(status);
-    if (status === 401 || status === 403) {
-      if (tokens.length) return tryOne(tokens.shift());
-    }
-    res.json({ ok: false, status: attempts[0] || null, tried: attempts.length, hasToken: tokens.length > 0 || !!attempts.length });
-  });
-  if (!REQUIRED_GUILD_ID || !tokens.length) return res.json({ ok: false, hasToken: false });
-  return tryOne(tokens.shift());
+    respond({ ok: true, source: "widget", id: REQUIRED_GUILD_ID, name: r.data.name, members: r.data.presence_count, presence: r.data.presence_count });
+  }).catch(() => respond({ ok: false, tried: tokens.length, hasToken: !!tokens.length }));
+  const tryToken = () => {
+    if (!tokens.length) return tryWidget();
+    const token = tokens.shift();
+    return axios.get(
+      `https://discord.com/api/v10/guilds/${REQUIRED_GUILD_ID}/with_counts`,
+      { headers: { Authorization: `Bot ${token}` }, timeout: 8000 }
+    ).then((r) => {
+      respond({
+        ok: true,
+        source: "bot",
+        id: r.data.id,
+        name: r.data.name,
+        members: r.data.approximate_member_count,
+        presence: r.data.approximate_presence_count,
+      });
+    }).catch(() => tryToken());
+  };
+  if (!REQUIRED_GUILD_ID) return respond({ ok: false });
+  return tryToken();
 });
 
 app.get("/joinservers", requireAuth, (req, res) => {
