@@ -7056,8 +7056,8 @@ app.get("/api/discord/servers", (req, res) => {
         source: "invite",
         id: guild.id,
         name: guild.name,
-        members: guild.approximate_member_count,
-        presence: guild.approximate_presence_count,
+        members: (r.data && r.data.approximate_member_count) != null ? r.data.approximate_member_count : guild.approximate_member_count,
+        presence: (r.data && r.data.approximate_presence_count) != null ? r.data.approximate_presence_count : guild.approximate_presence_count,
       });
     }).catch(() => tryToken());
   };
