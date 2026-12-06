@@ -7028,12 +7028,15 @@ app.post("/api/lua/copilot", requireAuth, async (req, res) => {
 
 app.get("/api/discord/servers", (req, res) => {
   res.set("Cache-Control", "no-store");
-  const token = process.env.BOT_TOKEN || process.env.BOT_TOKEN_1 || "";
-  if (!token || !REQUIRED_GUILD_ID) return res.json({ ok: false });
-  axios.get(`https://discord.com/api/v10/guilds/${REQUIRED_GUILD_ID}/with_counts`, {
-    headers: { Authorization: `Bot ${token}` },
-    timeout: 8000,
-  }).then((r) => {
+  const tokens = [
+    process.env.BOT_TOKEN, process.env.BOT_TOKEN_1, process.env.BOT_TOKEN_2,
+    process.env.BOT_TOKEN_3, process.env.BOT_TOKEN_4,
+  ].filter(Boolean);
+  const attempts = [];
+  const tryOne = (token) => axios.get(
+    `https://discord.com/api/v10/guilds/${REQUIRED_GUILD_ID}/with_counts`,
+    { headers: { Authorization: `Bot ${token}` }, timeout: 8000 }
+  ).then((r) => {
     res.json({
       ok: true,
       id: r.data.id,
@@ -7041,12 +7044,16 @@ app.get("/api/discord/servers", (req, res) => {
       members: r.data.approximate_member_count,
       presence: r.data.approximate_presence_count,
     });
-  }).catch((e) => res.json({
-    ok: false,
-    status: (e && e.response && e.response.status) || null,
-    err: (e && e.message) || "unknown",
-    hasToken: !!(process.env.BOT_TOKEN || process.env.BOT_TOKEN_1),
-  }));
+  }).catch((e) => {
+    const status = (e && e.response && e.response.status) || null;
+    attempts.push(status);
+    if (status === 401 || status === 403) {
+      if (tokens.length) return tryOne(tokens.shift());
+    }
+    res.json({ ok: false, status: attempts[0] || null, tried: attempts.length, hasToken: tokens.length > 0 || !!attempts.length });
+  });
+  if (!REQUIRED_GUILD_ID || !tokens.length) return res.json({ ok: false, hasToken: false });
+  return tryOne(tokens.shift());
 });
 
 app.get("/joinservers", requireAuth, (req, res) => {
