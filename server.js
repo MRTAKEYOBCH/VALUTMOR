@@ -4539,12 +4539,6 @@ app.get("/auth/discord/callback", async (req, res) => {
       req.session.manageGuilds = null;
       req.session.joinedGuildIds = null;
     }
-    // Support-server gate: logins must be in the VALUTMOR Discord server to use the site and the bot.
-    const joinedGuildIds = Array.isArray(req.session.joinedGuildIds) ? req.session.joinedGuildIds : null;
-    if (REQUIRED_GUILD_ID && (!joinedGuildIds || !joinedGuildIds.includes(REQUIRED_GUILD_ID))) {
-      req.session.user = null;
-      return res.status(403).send(page({ req, title: "Join the server", active: "", body: SERVER_GATE_BODY }));
-    }
     // Restore bot choice from PostgreSQL (survives redeploy / new session)
     if (persistentUser.selectedBot) {
       req.session.selectedBot = persistentUser.selectedBot;
@@ -6413,7 +6407,7 @@ app.get("/", (req, res) => {
 
 app.get("/api/engines", (req, res) => {
   res.json({
-    version: "1.9.0",
+    version: "1.9.1",
     count: Object.keys(OBF_MODES).length,
     engines: Object.values(OBF_MODES).map((m) => ({ id: m.id, name: m.name, desc: m.desc })),
   });
@@ -6423,7 +6417,7 @@ app.get("/api/status", (req, res) => {
   try {
     const db = readDB();
     res.json({
-      version: "1.9.0",
+      version: "1.9.1",
       ts: new Date().toISOString(),
       uptime_seconds: Math.floor(process.uptime()),
       scripts: db.length,
@@ -6439,6 +6433,18 @@ app.get("/api/status", (req, res) => {
 
 app.get("/updates", (req, res) => {
   const releases = [
+    {
+      version: "1.9.1",
+      label: "NO DISCORD REQUIRED \u00b7 @everyone",
+      items: [
+        "The big one: you no longer have to be in the VALUTMOR Discord server to use the site or the bot. Log in and run commands freely \u2014 joining stays an invitation, not a wall.",
+        "/keydrop now drops Script Access keys only. The Premium and Ultra Premium options are off the command; Premium and Ultra keys still exist everywhere else (the redeem page and the owner key commands).",
+        "The Join Servers tab and the dashboard join banner stay, reworded as an invitation: they now say joining is optional and list what the server gets you (support, updates, key drops).",
+        "The join status on the Join Servers tab still shows live from your Discord login.",
+        "Bot note: the Discord-membership gate removal on the bot applies after the next bot restart.",
+        "Public APIs now report version 1.9.1.",
+      ],
+    },
     {
       version: "1.9.0",
       label: "JOIN SERVERS \u00b7 @everyone",
@@ -7071,16 +7077,16 @@ app.get("/joinservers", requireAuth, (req, res) => {
   const known = !!joinedIds;
   const statusText = joined ? "Joined \u2713" : (known ? "Not joined" : "Unverified");
   const statusDesc = joined
-    ? "You\u2019re in. The bot\u2019s full command set works for you here \u2014 keys, whitelists, panels and support."
+    ? "You\u2019re in. Support, updates and key drops land here \u2014 and you\u2019re set if you ever need a hand."
     : (known
-      ? "You\u2019re not in the server yet. Join to pass the bot\u2019s gate and unlock the full command set."
-      : "We couldn\u2019t verify your membership automatically (this login is older than the guilds check). Join from the button; your next login verifies it automatically.");
+      ? "Joining is optional: the site and the bot work without it. The server is where support, updates and key drops land."
+      : "We couldn\u2019t verify your membership automatically (this login is older than the guilds check). Joining is optional; your next login verifies it automatically.");
   const body = `<main class="wrap" style="padding-bottom:42px">
     <header class="workspace-panel profile-heading">
       <div>
         <div class="panel-kicker">COMMUNITY / SERVERS</div>
         <h1>Join Servers<span style="color:#a991ff">.</span></h1>
-        <p>The servers VALUTMOR runs on. Join the official server to unlock the bot\u2019s full command set, and add the bot to your own server to protect and sell your scripts.</p>
+        <p>The servers VALUTMOR runs on. Joining the official server is optional \u2014 it\u2019s where support, updates and key drops land. Add the bot to your own server to protect and sell your scripts.</p>
       </div>
     </header>
     <section class="stats" aria-label="Server status">
@@ -7177,7 +7183,7 @@ app.get("/dashboard", requireAuth, (req, res) => {
 
 ${joinNeeded ? `
   <section class="v3-band" style="margin-top:16px">
-    <div><h2>Join the VALUTMOR server</h2><p>One of your first steps here: join the official server to unlock the bot\u2019s full command set. You can open it any time from the Join Servers tab.</p></div>
+    <div><h2>Join the VALUTMOR server</h2><p>Joining is optional now: the site and the bot work without it. The official server gets you support, updates and key drops. You can open it any time from the Join Servers tab.</p></div>
     <div style="display:flex;gap:10px;flex-wrap:wrap">
       <a class="btn btn-gold" href="${DISCORD_INVITE}" target="_blank" rel="noopener">Join now</a>
       <a class="btn btn-ghost" href="/joinservers">Join Servers</a>
