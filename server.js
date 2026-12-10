@@ -6435,7 +6435,7 @@ app.get("/", (req, res) => {
 
 app.get("/api/engines", (req, res) => {
   res.json({
-    version: "1.14.0",
+    version: "1.14.1",
     count: Object.keys(OBF_MODES).length,
     engines: Object.values(OBF_MODES).map((m) => ({ id: m.id, name: m.name, desc: m.desc })),
   });
@@ -6445,7 +6445,7 @@ app.get("/api/status", (req, res) => {
   try {
     const db = readDB();
     res.json({
-      version: "1.14.0",
+      version: "1.14.1",
       ts: new Date().toISOString(),
       uptime_seconds: Math.floor(process.uptime()),
       scripts: db.length,
@@ -6462,7 +6462,7 @@ app.get("/api/status", (req, res) => {
 app.get("/updates", (req, res) => {
   const releases = [
     {
-      version: "1.14.0",
+      version: "1.14.1",
       label: "IPA BRANDING \u00b7 @everyone",
       items: [
         "New on the IPA Installer: a Brand button on every hosted IPA. Set a custom app name and swap the app icon, and the IPA is rebuilt with your branding.",
@@ -6477,7 +6477,8 @@ app.get("/updates", (req, res) => {
         "Mobile menu fix: the slide-out menu is solid now, so the page no longer shows through it, the page dims behind it while it is open, and tapping outside the menu closes it.",
         "Uploads register instantly: the IPA shows in the hosted list the moment the upload starts (with an uploading badge until the bytes land), and the progress line now shows live speed and time left.",
         "Uploads got fast: the file now goes up in several pieces at once instead of one slow stream, a dropped piece retries by itself, and the IPA still registers in the hosted list the moment you pick it.",
-        "Public APIs now report version 1.14.0.",
+        "The upload size cap went from 120MB up to 1GB, so big IPAs are no longer refused.",
+        "Public APIs now report version 1.14.1.",
       ],
     },
 
@@ -9011,7 +9012,7 @@ app.post("/api/gui/analyze", async (req, res) => {
 
 // ==================== IPA INSTALLER (v1.10.0) ====================
 const zlib = require("zlib");
-const IPA_MAX_MB = Number(process.env.IPA_MAX_MB || 120);
+const IPA_MAX_MB = Number(process.env.IPA_MAX_MB || 1024);
 
 function bplistStringAfter(data, keyStr) {
   const key = Buffer.from(keyStr, "latin1");
