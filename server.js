@@ -727,6 +727,22 @@ async function initPostgres() {
     await client.query(`CREATE INDEX IF NOT EXISTS premium_key_shares_owner_idx ON premium_key_shares (owner_discord_id, status, requested_at DESC)`);
     await client.query(`CREATE INDEX IF NOT EXISTS premium_key_shares_recipient_idx ON premium_key_shares (recipient_discord_id, status, expires_at)`);
 
+    // Hosted IPA files for the IPA Installer (bytes live in PostgreSQL so they survive redeploys).
+    await client.query(`
+      CREATE TABLE IF NOT EXISTS ipa_files (
+        id TEXT PRIMARY KEY,
+        filename TEXT NOT NULL,
+        size BIGINT NOT NULL,
+        content_type TEXT NOT NULL DEFAULT 'application/octet-stream',
+        bundle_id TEXT,
+        version TEXT,
+        display_name TEXT,
+        uploaded_by TEXT,
+        uploaded_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+        data BYTEA NOT NULL
+      )
+    `);
+
     for (const [key, file] of [
       ["scripts", DB_FILE],
       ["keys", KEYS_FILE],
@@ -4393,6 +4409,7 @@ const WORKSPACE_NAV_ITEMS = [
   { href: "/obf", label: "Obfuscator", key: "obf", icon: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 4 4 8l4 4M16 4l4 4-4 4M14 3l-4 18"/></svg>' },
   { href: "/free", label: "Free", key: "free", icon: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 12v8H4v-8M2 7h20v5H2zM12 22V7M12 7c-1-3-3-4-4.5-3S6 7 12 7Zm0 0c1-3 3-4 4.5-3S18 7 12 7Z"/></svg>' },
   { href: "/joinservers", label: "Join Servers", key: "joinservers", icon: '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="9" cy="8" r="3.5"/><path d="M3 20c.6-3.4 3-5 6-5s5.4 1.6 6 5"/><path d="M17 6v6M14 9h6"/></svg>' },
+  { href: "/ipa", label: "IPA Installer", key: "ipa", icon: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v10m0 0 4-4m-4 4-4-4"/><rect x="4" y="17" width="16" height="4" rx="1.5"/></svg>' },
   { href: "/profile", label: "Profile", key: "profile", icon: '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M4 21c.8-4.1 3.5-6 8-6s7.2 1.9 8 6"/></svg>' },
 ];
 function workspaceNavItems(active) {
@@ -4417,6 +4434,7 @@ function page({ req, title, active, body, script, bare, workspace = false }) {
     "/obf": '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 4 4 8l4 4M16 4l4 4-4 4M14 3l-4 18"/></svg>',
     "/free": '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 12v8H4v-8M2 7h20v5H2zM12 22V7M12 7c-1-3-3-4-4.5-3S6 7 12 7Zm0 0c1-3 3-4 4.5-3S18 7 12 7Z"/></svg>',
     "/updates": '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12m0 0 4-4m-4 4-4-4"/><path d="M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2"/></svg>',
+    "/ipa": '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v10m0 0 4-4m-4 4-4-4"/><rect x="4" y="17" width="16" height="4" rx="1.5"/></svg>',
     "/redeem": '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 12v8H4v-8M2 7h20v5H2zM12 22V7M12 7c-1-3-3-4-4.5-3S6 7 12 7Zm0 0c1-3 3-4 4.5-3S18 7 12 7Z"/></svg>',
     [DISCORD_INVITE]: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5c2.7-1.2 5.3-1.2 8 0M7 17.5c1.5 1 3.2 1.5 5 1.5s3.5-.5 5-1.5M9 12h.01M15 12h.01"/></svg>',
     "/admin/sources": '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m21 21-4.3-4.3"/></svg>',
@@ -4453,6 +4471,7 @@ ${noSide ? "" : `<aside class="side" id="navLinks">
     ${link("/obf", "Protection lab", "obf")}
     ${user ? link("/free", "Free", "free") : ""}
     ${link("/updates", "VALUTMOR Updates", "updates")}
+    ${link("/ipa", "IPA Installer", "ipa")}
     ${isAdminUser ? `<div class="side-sep"></div>${link("/admin/sources", "Player Source", "sources")}${link("/admin/servers", "Bot Servers", "servers")}${link("/admin/payments", "Payments", "payments")}${link("/admin/dashboard", "Admin", "admin")}` : ""}
     <div class="side-sep"></div>
     <a href="${DISCORD_INVITE}" target="_blank" rel="noopener">Discord</a>
@@ -6407,7 +6426,7 @@ app.get("/", (req, res) => {
 
 app.get("/api/engines", (req, res) => {
   res.json({
-    version: "1.9.1",
+    version: "1.10.0",
     count: Object.keys(OBF_MODES).length,
     engines: Object.values(OBF_MODES).map((m) => ({ id: m.id, name: m.name, desc: m.desc })),
   });
@@ -6417,7 +6436,7 @@ app.get("/api/status", (req, res) => {
   try {
     const db = readDB();
     res.json({
-      version: "1.9.1",
+      version: "1.10.0",
       ts: new Date().toISOString(),
       uptime_seconds: Math.floor(process.uptime()),
       scripts: db.length,
@@ -6434,7 +6453,21 @@ app.get("/api/status", (req, res) => {
 app.get("/updates", (req, res) => {
   const releases = [
     {
-      version: "1.9.1",
+      version: "1.10.0",
+      label: "IPA INSTALLER \u00b7 @everyone",
+      items: [
+        "New tool: the IPA Installer tab. Give it an IPA file and VALUTMOR hosts it for you, stored in the site database so it survives redeploys.",
+        "Every hosted IPA gets a Download button anyone can use.",
+        "One-tap install on iPhone and iPad: an Install button opens Apple's own install prompt straight in Safari, built from the app's bundle ID and version.",
+        "Each upload is scanned for the app's name, bundle ID and version out of the IPA's Info.plist so the install link is built correctly.",
+        "Honest limit: installing needs Safari on an iPhone or iPad and an app signed with a profile the device trusts. Unsigned IPAs download fine but won't install; that's Apple's rule.",
+        "Uploads and deletes are admin-only; downloads and installs are open to everyone.",
+        "Public APIs now report version 1.10.0.",
+      ],
+    },
+
+    {
+      version: "1.10.0",
       label: "NO DISCORD REQUIRED \u00b7 @everyone",
       items: [
         "The big one: you no longer have to be in the VALUTMOR Discord server to use the site or the bot. Log in and run commands freely \u2014 joining stays an invitation, not a wall.",
@@ -6442,7 +6475,7 @@ app.get("/updates", (req, res) => {
         "The Join Servers tab and the dashboard join banner stay, reworded as an invitation: they now say joining is optional and list what the server gets you (support, updates, key drops).",
         "The join status on the Join Servers tab still shows live from your Discord login.",
         "Bot note: the Discord-membership gate removal on the bot applies after the next bot restart.",
-        "Public APIs now report version 1.9.1.",
+        "Public APIs now report version 1.10.0.",
       ],
     },
     {
@@ -8944,6 +8977,292 @@ app.post("/api/gui/analyze", async (req, res) => {
     console.error("GUI analyze error:", err.message);
     res.status(500).json({ ok: false, error: "server_error", message: "Something went wrong analyzing the image." });
   }
+});
+
+
+// ==================== IPA INSTALLER (v1.10.0) ====================
+const zlib = require("zlib");
+const IPA_MAX_MB = Number(process.env.IPA_MAX_MB || 120);
+
+function bplistStringAfter(data, keyStr) {
+  const key = Buffer.from(keyStr, "latin1");
+  let idx = data.indexOf(key);
+  while (idx !== -1) {
+    let p = idx + key.length;
+    while (p < data.length && data[p] === 0x00) p++;
+    const b = data[p];
+    let len = -1;
+    let shift = 0;
+    if (b >= 0xa0 && b <= 0xaf) len = b & 0x0f;
+    else if (b === 0x5f && data[p + 1] >= 0x80 && data[p + 1] <= 0x8f && p + 2 < data.length) { len = data[p + 2]; p += 1; }
+    if (len > 0 && len < 64 && p + 1 + len <= data.length) {
+      const s = data.slice(p + 1, p + 1 + len);
+      let ok = true;
+      for (const ch of s) { if (ch < 0x20 || ch > 0x7e) { ok = false; break; } }
+      if (ok) return s.toString("ascii");
+    }
+    idx = data.indexOf(key, idx + 1);
+  }
+  return null;
+}
+
+function parseInfoPlistXml(raw) {
+  const s = raw.toString("utf8");
+  const grab = (key) => {
+    const m = s.match(new RegExp("<key>" + key + "</key>\\s*<string>([^<]*)</string>"));
+    return m ? m[1] : null;
+  };
+  return {
+    bundleId: grab("CFBundleIdentifier"),
+    version: grab("CFBundleShortVersionString"),
+    name: grab("CFBundleDisplayName") || grab("CFBundleName"),
+  };
+}
+
+function parseInfoPlist(raw) {
+  if (raw.length > 6 && raw.slice(0, 6).toString("latin1") === "bplist") {
+    return {
+      bundleId: bplistStringAfter(raw, "CFBundleIdentifier"),
+      version: bplistStringAfter(raw, "CFBundleShortVersionString"),
+      name: bplistStringAfter(raw, "CFBundleDisplayName") || bplistStringAfter(raw, "CFBundleName"),
+    };
+  }
+  return parseInfoPlistXml(raw);
+}
+
+function ipaInfo(buf) {
+  try {
+    let eocd = -1;
+    const scanStart = Math.max(0, buf.length - 66000);
+    for (let i = buf.length - 22; i >= scanStart; i--) {
+      if (buf.readUInt32LE(i) === 0x06054b50) { eocd = i; break; }
+    }
+    if (eocd === -1) return {};
+    const count = buf.readUInt16LE(eocd + 10);
+    let ptr = buf.readUInt32LE(eocd + 16);
+    for (let n = 0; n < count && ptr + 46 <= buf.length; n++) {
+      if (buf.readUInt32LE(ptr) !== 0x02014b50) break;
+      const method = buf.readUInt16LE(ptr + 10);
+      const compSize = buf.readUInt32LE(ptr + 20);
+      const nameLen = buf.readUInt16LE(ptr + 28);
+      const extraLen = buf.readUInt16LE(ptr + 30);
+      const commentLen = buf.readUInt16LE(ptr + 32);
+      const lho = buf.readUInt32LE(ptr + 42);
+      const name = buf.slice(ptr + 46, ptr + 46 + nameLen).toString("latin1");
+      if (/^payload\/[^\/]+\.app\/info\.plist$/i.test(name) && lho + 30 <= buf.length && buf.readUInt32LE(lho) === 0x04034b50) {
+        const lNameLen = buf.readUInt16LE(lho + 26);
+        const lExtraLen = buf.readUInt16LE(lho + 28);
+        const dataStart = lho + 30 + lNameLen + lExtraLen;
+        const comp = buf.slice(dataStart, dataStart + compSize);
+        const raw = method === 0 ? comp : zlib.inflateRawSync(comp);
+        return parseInfoPlist(raw);
+      }
+      ptr += 46 + nameLen + extraLen + commentLen;
+    }
+    return {};
+  } catch (err) {
+    console.error("IPA info scan failed:", err.message || err);
+    return {};
+  }
+}
+
+app.post("/api/ipa/upload", requireCsrf, (req, res) => {
+  const user = req.session && req.session.user;
+  if (!user || !isAdminId(user.id)) return res.status(403).json({ ok: false, error: "forbidden" });
+  const ct = String(req.get("content-type") || "");
+  if (!ct.includes("application/octet-stream")) return res.status(415).json({ ok: false, error: "wrong_content_type" });
+  let filename = "app.ipa";
+  try {
+    const rawName = String(req.get("x-filename") || "");
+    if (rawName) filename = decodeURIComponent(rawName);
+  } catch (_) {}
+  filename = filename.split(/[\\/]/).pop().replace(/[^A-Za-z0-9._\- ]+/g, "_").trim() || "app.ipa";
+  if (filename.length > 120) filename = filename.slice(-120);
+  const maxBytes = IPA_MAX_MB * 1024 * 1024;
+  const chunks = [];
+  let total = 0;
+  let dead = false;
+  req.on("data", (c) => {
+    if (dead) return;
+    total += c.length;
+    if (total > maxBytes) {
+      dead = true;
+      chunks.length = 0;
+      try { res.status(413).json({ ok: false, error: "too_large", message: "Max " + IPA_MAX_MB + " MB per IPA." }); } catch (_) {}
+      req.destroy();
+      return;
+    }
+    chunks.push(c);
+  });
+  req.on("error", () => { dead = true; });
+  req.on("end", async () => {
+    if (dead || res.headersSent) return;
+    try {
+      const buf = Buffer.concat(chunks);
+      if (buf.length < 100) return res.status(400).json({ ok: false, error: "empty_file" });
+      const info = ipaInfo(buf);
+      const id = crypto.randomBytes(10).toString("hex");
+      await pool.query(
+        "INSERT INTO ipa_files (id, filename, size, content_type, bundle_id, version, display_name, uploaded_by, data) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)",
+        [id, filename, buf.length, "application/octet-stream", info.bundleId || null, info.version || null, info.name || null, String(user.id), buf]
+      );
+      res.json({ ok: true, id, filename, size: buf.length, bundle_id: info.bundleId || null, version: info.version || null, name: info.name || null });
+    } catch (err) {
+      console.error("IPA upload error:", err.message || err);
+      res.status(500).json({ ok: false, error: "server_error" });
+    }
+  });
+});
+
+app.get("/api/ipa/list", async (req, res) => {
+  try {
+    const { rows } = await pool.query("SELECT id, filename, size, bundle_id, version, display_name, uploaded_at FROM ipa_files ORDER BY uploaded_at DESC");
+    res.json({ ok: true, ipas: rows });
+  } catch (err) {
+    console.error("IPA list error:", err.message || err);
+    res.status(500).json({ ok: false, error: "server_error" });
+  }
+});
+
+async function ipaSend(req, res, inline) {
+  try {
+    const { rows } = await pool.query("SELECT filename, data FROM ipa_files WHERE id = $1", [String(req.params.id)]);
+    if (!rows.length) return res.status(404).send("Not found");
+    const f = rows[0];
+    res.setHeader("Content-Type", "application/octet-stream");
+    res.setHeader("Content-Disposition", (inline ? "inline" : "attachment") + '; filename="' + String(f.filename).replace(/"/g, "") + '"');
+    res.setHeader("Content-Length", String(f.data.length));
+    res.send(f.data);
+  } catch (err) {
+    console.error("IPA download error:", err.message || err);
+    res.status(500).send("Error");
+  }
+}
+app.get("/api/ipa/:id/download", (req, res) => ipaSend(req, res, false));
+app.get("/api/ipa/:id/file", (req, res) => ipaSend(req, res, true));
+
+app.get("/api/ipa/:id/manifest.plist", async (req, res) => {
+  try {
+    const { rows } = await pool.query("SELECT id, filename, bundle_id, version, display_name FROM ipa_files WHERE id = $1", [String(req.params.id)]);
+    if (!rows.length) return res.status(404).send("Not found");
+    const f = rows[0];
+    const base = getBaseUrl(req);
+    const bid = f.bundle_id || ("com.valutmor.ipa." + f.id.slice(0, 8));
+    const ver = f.version || "1.0";
+    const title = f.display_name || f.filename.replace(/\.ipa$/i, "");
+    const xml = '<?xml version="1.0" encoding="UTF-8"?>\n'
+      + '<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">\n'
+      + '<plist version="1.0">\n<dict>\n  <key>items</key>\n  <array>\n    <dict>\n'
+      + '      <key>assets</key>\n      <array>\n        <dict>\n'
+      + '          <key>kind</key>\n          <string>software-package</string>\n'
+      + '          <key>url</key>\n          <string>' + base + "/api/ipa/" + f.id + "/file" + '</string>\n'
+      + '        </dict>\n      </array>\n'
+      + '      <key>metadata</key>\n      <dict>\n'
+      + '        <key>bundle-identifier</key>\n        <string>' + escapeHtml(bid) + '</string>\n'
+      + '        <key>bundle-version</key>\n        <string>' + escapeHtml(ver) + '</string>\n'
+      + '        <key>kind</key>\n        <string>software</string>\n'
+      + '        <key>title</key>\n        <string>' + escapeHtml(title) + '</string>\n'
+      + '      </dict>\n    </dict>\n  </array>\n</dict>\n</plist>';
+    res.set("Content-Type", "application/xml");
+    res.send(xml);
+  } catch (err) {
+    console.error("IPA manifest error:", err.message || err);
+    res.status(500).send("Error");
+  }
+});
+
+app.delete("/api/ipa/:id", requireCsrf, (req, res) => {
+  const user = req.session && req.session.user;
+  if (!user || !isAdminId(user.id)) return res.status(403).json({ ok: false, error: "forbidden" });
+  pool.query("DELETE FROM ipa_files WHERE id = $1", [String(req.params.id)])
+    .then((r) => res.json({ ok: true, removed: r.rowCount }))
+    .catch((err) => { console.error("IPA delete error:", err.message || err); res.status(500).json({ ok: false, error: "server_error" }); });
+});
+
+app.get("/ipa", async (req, res) => {
+  const user = req.session && req.session.user;
+  const admin = !!(user && isAdminId(user.id));
+  const csrfToken = getCsrfToken(req);
+  const body = `<main class="wrap" style="padding-bottom:42px">
+  <header class="workspace-panel profile-heading">
+    <div>
+      <div class="panel-kicker">TOOLS / IPA INSTALLER</div>
+      <h1>IPA Installer<span style="color:#a991ff">.</span></h1>
+      <p>Give it an IPA and it hosts it for you: anyone can download it, and on an iPhone or iPad one tap installs it straight from Safari through Apple's own install prompt. Each upload is scanned for the app's name, bundle ID and version so the install link is built right.</p>
+    </div>
+  </header>
+  ${admin ? `
+  <section class="workspace-panel" id="ipaUpload" style="margin-top:18px">
+    <div class="panel-kicker">UPLOAD &middot; ADMIN ONLY</div>
+    <div style="display:flex;gap:12px;align-items:center;flex-wrap:wrap;margin-top:14px">
+      <input id="ipaFile" type="file" accept=".ipa,application/octet-stream" style="flex:1;min-width:240px;color:#f5f5f5">
+      <button class="btn btn-gold btn-sm" onclick="ipaUpload()">Upload &amp; host</button>
+    </div>
+    <div id="ipaStatus" style="margin-top:10px;color:#cfcfcf;font-size:13px">Max ${IPA_MAX_MB} MB per file. Files are stored in the site database, so they survive redeploys.</div>
+  </section>` : ""}
+  <div class="alert" style="margin-top:18px"><span>Install works from Safari on an iPhone or iPad and needs the app to be signed with a profile the device trusts (Apple's rule, not ours). Unsigned apps download fine but won't install. Downloading works everywhere.</span></div>
+  <section class="workspace-panel" style="margin-top:18px">
+    <div class="panel-kicker">HOSTED IPAS</div>
+    <div id="ipaRows" style="margin-top:14px"><div style="color:#8a8a92;font-size:14px">Loading&hellip;</div></div>
+  </section>
+</main>`;
+  const script = `window.VCSRF = "${csrfToken}";
+window.VIPAADMIN = ${admin ? "true" : "false"};
+function ipaEsc(s){return String(s==null?'':s).replace(/[&<>"']/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c];});}
+function ipaSize(n){if(n==null)return '';if(n<1024)return n+' B';if(n<1048576)return (n/1024).toFixed(1)+' KB';return (n/1048576).toFixed(1)+' MB';}
+async function ipaLoad(){
+  const rows=document.getElementById('ipaRows');
+  if(!rows)return;
+  try{
+    const r=await fetch('/api/ipa/list');const d=await r.json();
+    if(!d.ok||!d.ipas||!d.ipas.length){rows.innerHTML='<div style="color:#8a8a92;font-size:14px">Nothing hosted yet.'+(VIPAADMIN?' Upload the first IPA above.':'')+'</div>';return;}
+    rows.innerHTML=d.ipas.map(function(f){
+      const itms='itms-services://?action=download-manifest&url='+encodeURIComponent(location.origin+'/api/ipa/'+f.id+'/manifest.plist');
+      const dl=location.origin+'/api/ipa/'+f.id+'/download';
+      const meta=[f.display_name,f.bundle_id,f.version?('v'+f.version):null].filter(Boolean).join(' &middot; ');
+      return '<div style="border:1px solid #23232b;border-radius:14px;padding:16px;background:#0a0a0a;margin-bottom:12px">'
+        +'<div style="display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap;align-items:center">'
+        +'<div><div style="font-weight:700;color:#f5f5f5">'+ipaEsc(f.filename)+'</div>'
+        +'<div style="color:#8a8a92;font-size:12.5px;margin-top:3px">'+ipaEsc(ipaSize(f.size))+(meta?' &middot; '+ipaEsc(meta):'')+'</div></div>'
+        +'<div style="display:flex;gap:8px;flex-wrap:wrap">'
+        +'<a class="btn btn-gold btn-sm" href="'+itms+'">Install on iPhone</a>'
+        +'<a class="btn btn-ghost btn-sm" href="'+dl+'">Download</a>'
+        +'<button class="btn btn-ghost btn-sm" onclick="copyText('+ipaEsc(JSON.stringify(dl))+')">Copy link</button>'
+        +(VIPAADMIN?'<button class="btn btn-ghost btn-sm" onclick="ipaDelete('+ipaEsc(JSON.stringify(f.id))+')">Delete</button>':'')
+        +'</div></div></div>';
+    }).join('');
+  }catch(e){rows.innerHTML='<div style="color:#ed4245;font-size:14px">Could not load the list.</div>';}
+}
+function ipaUpload(){
+  const inp=document.getElementById('ipaFile');
+  const f=inp&&inp.files&&inp.files[0];
+  if(!f){toast('Pick an .ipa file first','err');return;}
+  const st=document.getElementById('ipaStatus');
+  st.textContent='Uploading '+f.name+' ... 0%';
+  const xhr=new XMLHttpRequest();
+  xhr.open('POST','/api/ipa/upload');
+  xhr.setRequestHeader('Content-Type','application/octet-stream');
+  xhr.setRequestHeader('x-filename',encodeURIComponent(f.name));
+  xhr.setRequestHeader('x-csrf-token',window.VCSRF);
+  xhr.upload.onprogress=function(e){if(e.lengthComputable)st.textContent='Uploading '+f.name+' ... '+Math.round(e.loaded/e.total*100)+'%';};
+  xhr.onload=function(){
+    let ok=false;try{ok=JSON.parse(xhr.responseText).ok;}catch(_){}
+    if(xhr.status===200&&ok){st.textContent='Uploaded and hosted \u2713';inp.value='';ipaLoad();}
+    else if(xhr.status===413){st.textContent='Too large: max ${IPA_MAX_MB} MB per IPA.';}
+    else st.textContent='Upload failed ('+xhr.status+')';
+  };
+  xhr.onerror=function(){st.textContent='Upload failed \u2014 network error.';};
+  xhr.send(f);
+}
+async function ipaDelete(id){
+  if(!confirm('Delete this IPA?'))return;
+  try{
+    const r=await fetch('/api/ipa/'+id,{method:'DELETE',headers:{'x-csrf-token':window.VCSRF}});
+    if(r.ok)ipaLoad();else toast('Delete failed','err');
+  }catch(e){toast('Delete failed','err');}
+}
+ipaLoad();`;
+  res.send(page({ req, title: "THE LAB — IPA Installer", active: "ipa", body, script }));
 });
 
 // ==================== START ====================
