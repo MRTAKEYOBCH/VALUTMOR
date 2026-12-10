@@ -746,6 +746,9 @@ async function initPostgres() {
     await client.query(`ALTER TABLE ipa_files ADD COLUMN IF NOT EXISTS brand_name TEXT`);
     await client.query(`ALTER TABLE ipa_files ADD COLUMN IF NOT EXISTS brand_icons TEXT`);
     await client.query(`ALTER TABLE ipa_files ADD COLUMN IF NOT EXISTS rebranded_at TIMESTAMPTZ`);
+    await client.query(`ALTER TABLE ipa_files ADD COLUMN IF NOT EXISTS upload_status TEXT NOT NULL DEFAULT 'ready'`);
+    // An "uploading" row that survived a restart is a dead partial: clear it.
+    await client.query(`DELETE FROM ipa_files WHERE upload_status = 'uploading'`);
 
     for (const [key, file] of [
       ["scripts", DB_FILE],
@@ -6432,7 +6435,7 @@ app.get("/", (req, res) => {
 
 app.get("/api/engines", (req, res) => {
   res.json({
-    version: "1.12.2",
+    version: "1.13.0",
     count: Object.keys(OBF_MODES).length,
     engines: Object.values(OBF_MODES).map((m) => ({ id: m.id, name: m.name, desc: m.desc })),
   });
@@ -6442,7 +6445,7 @@ app.get("/api/status", (req, res) => {
   try {
     const db = readDB();
     res.json({
-      version: "1.12.2",
+      version: "1.13.0",
       ts: new Date().toISOString(),
       uptime_seconds: Math.floor(process.uptime()),
       scripts: db.length,
@@ -6459,7 +6462,7 @@ app.get("/api/status", (req, res) => {
 app.get("/updates", (req, res) => {
   const releases = [
     {
-      version: "1.12.2",
+      version: "1.13.0",
       label: "IPA BRANDING \u00b7 @everyone",
       items: [
         "New on the IPA Installer: a Brand button on every hosted IPA. Set a custom app name and swap the app icon, and the IPA is rebuilt with your branding.",
@@ -6472,7 +6475,8 @@ app.get("/updates", (req, res) => {
         "The workspace tab picker got bigger and now wraps onto extra rows instead of cutting tabs off the edge, on desktop and phones.",
         "IPA downloads start faster: the server now loads only the one file you asked for instead of both copies, and if nothing changed your browser reuses the copy it already has instead of downloading it again.",
         "Mobile menu fix: the slide-out menu is solid now, so the page no longer shows through it, the page dims behind it while it is open, and tapping outside the menu closes it.",
-        "Public APIs now report version 1.12.2.",
+        "Uploads register instantly: the IPA shows in the hosted list the moment the upload starts (with an uploading badge until the bytes land), and the progress line now shows live speed and time left.",
+        "Public APIs now report version 1.13.0.",
       ],
     },
 
@@ -9527,6 +9531,17 @@ app.post("/api/ipa/upload", requireCsrf, (req, res) => {
   filename = filename.split(/[\\/]/).pop().replace(/[^A-Za-z0-9._\- ]+/g, "_").trim() || "app.ipa";
   if (filename.length > 120) filename = filename.slice(-120);
   const maxBytes = IPA_MAX_MB * 1024 * 1024;
+  const cl = parseInt(req.headers["content-length"], 10);
+  if (Number.isFinite(cl) && cl > maxBytes) return res.status(413).json({ ok: false, error: "too_large", message: "Max " + IPA_MAX_MB + " MB per IPA." });
+  const id = crypto.randomBytes(10).toString("hex");
+  // Register the IPA the moment the upload starts: the row goes in now with an
+  // "uploading" status so it shows in the hosted list right away, then flips to
+  // ready the instant the bytes land. A dropped upload leaves nothing behind.
+  const insertP = pool.query(
+    "INSERT INTO ipa_files (id, filename, size, content_type, uploaded_by, data, upload_status) VALUES ($1,$2,$3,$4,$5,$6,'uploading')",
+    [id, filename, Number.isFinite(cl) ? cl : 0, "application/octet-stream", String(user.id), Buffer.alloc(0)]
+  ).catch((err) => { console.error("IPA register error:", err.message || err); return { failed: true }; });
+  const dropRow = () => pool.query("DELETE FROM ipa_files WHERE id = $1 AND upload_status = 'uploading'", [id]).catch(() => {});
   const chunks = [];
   let total = 0;
   let dead = false;
@@ -9537,34 +9552,39 @@ app.post("/api/ipa/upload", requireCsrf, (req, res) => {
       dead = true;
       chunks.length = 0;
       try { res.status(413).json({ ok: false, error: "too_large", message: "Max " + IPA_MAX_MB + " MB per IPA." }); } catch (_) {}
+      dropRow();
       req.destroy();
       return;
     }
     chunks.push(c);
   });
   req.on("error", () => { dead = true; });
+  req.on("aborted", dropRow);
+  req.on("close", () => { if (!res.writableFinished) dropRow(); });
   req.on("end", async () => {
-    if (dead || res.headersSent) return;
+    if (dead || res.headersSent) { dropRow(); return; }
     try {
+      const ins = await insertP;
+      if (ins && ins.failed) { dropRow(); return res.status(500).json({ ok: false, error: "server_error" }); }
       const buf = Buffer.concat(chunks);
-      if (buf.length < 100) return res.status(400).json({ ok: false, error: "empty_file" });
+      if (buf.length < 100) { dropRow(); return res.status(400).json({ ok: false, error: "empty_file" }); }
       const info = ipaInfo(buf);
-      const id = crypto.randomBytes(10).toString("hex");
       await pool.query(
-        "INSERT INTO ipa_files (id, filename, size, content_type, bundle_id, version, display_name, uploaded_by, data) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)",
-        [id, filename, buf.length, "application/octet-stream", info.bundleId || null, info.version || null, info.name || null, String(user.id), buf]
+        "UPDATE ipa_files SET size = $2, bundle_id = $3, version = $4, display_name = $5, data = $6, upload_status = 'ready' WHERE id = $1",
+        [id, buf.length, info.bundleId || null, info.version || null, info.name || null, buf]
       );
       res.json({ ok: true, id, filename, size: buf.length, bundle_id: info.bundleId || null, version: info.version || null, name: info.name || null });
     } catch (err) {
       console.error("IPA upload error:", err.message || err);
-      res.status(500).json({ ok: false, error: "server_error" });
+      dropRow();
+      try { res.status(500).json({ ok: false, error: "server_error" }); } catch (_) {}
     }
   });
 });
 
 app.get("/api/ipa/list", async (req, res) => {
   try {
-    const { rows } = await pool.query("SELECT id, filename, size, bundle_id, version, display_name, brand_name, brand_icons, uploaded_at FROM ipa_files ORDER BY uploaded_at DESC");
+    const { rows } = await pool.query("SELECT id, filename, size, bundle_id, version, display_name, brand_name, brand_icons, upload_status, uploaded_at FROM ipa_files ORDER BY uploaded_at DESC");
     res.json({ ok: true, ipas: rows });
   } catch (err) {
     console.error("IPA list error:", err.message || err);
@@ -9576,8 +9596,9 @@ async function ipaSend(req, res, inline) {
   try {
     // Cheap metadata pass first: pick which blob is needed and build the cache tag,
     // so unchanged repeat downloads answer 304 without ever pulling the file out of the DB.
-    const meta = await pool.query("SELECT filename, size, (rebranded_data IS NOT NULL) AS branded FROM ipa_files WHERE id = $1", [String(req.params.id)]);
+    const meta = await pool.query("SELECT filename, size, upload_status, (rebranded_data IS NOT NULL) AS branded FROM ipa_files WHERE id = $1", [String(req.params.id)]);
     if (!meta.rows.length) return res.status(404).send("Not found");
+    if (meta.rows[0].upload_status === "uploading") return res.status(404).send("Still uploading");
     const f = meta.rows[0];
     const useBrand = !!f.branded && String(req.query.original) !== "1";
     const etag = '"ipa-' + String(req.params.id) + "-" + (useBrand ? "b" : "o") + "-" + String(f.size) + '"';
@@ -9608,8 +9629,9 @@ app.get("/api/ipa/:id/file", (req, res) => ipaSend(req, res, true));
 
 app.get("/api/ipa/:id/manifest.plist", async (req, res) => {
   try {
-    const { rows } = await pool.query("SELECT id, filename, bundle_id, version, display_name FROM ipa_files WHERE id = $1", [String(req.params.id)]);
+    const { rows } = await pool.query("SELECT id, filename, bundle_id, version, display_name, upload_status FROM ipa_files WHERE id = $1", [String(req.params.id)]);
     if (!rows.length) return res.status(404).send("Not found");
+    if (rows[0].upload_status === "uploading") return res.status(404).send("Still uploading");
     const f = rows[0];
     const base = getBaseUrl(req);
     const bid = f.bundle_id || ("com.valutmor.ipa." + f.id.slice(0, 8));
@@ -9761,13 +9783,15 @@ async function ipaLoad(){
       const dl=location.origin+'/api/ipa/'+f.id+'/download';
       const meta=[f.display_name,f.bundle_id,f.version?('v'+f.version):null].filter(Boolean).join(' &middot; ');
       const branded = !!(f.brand_name || f.brand_icons);
+      const busy = f.upload_status === 'uploading';
       return '<div style="border:1px solid #23232b;border-radius:14px;padding:16px;background:#0a0a0a;margin-bottom:12px">'
         +'<div style="display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap;align-items:center">'
         +'<div><div style="font-weight:700;color:#f5f5f5">'+ipaEsc(f.filename)+'</div>'
-        +'<div style="color:#8a8a92;font-size:12.5px;margin-top:3px">'+ipaEsc(ipaSize(f.size))+(meta?' &middot; '+ipaEsc(meta):'')+(branded?' &middot; <span style="color:#a991ff">branded'+(f.brand_name?' as '+ipaEsc(f.brand_name):'')+'</span>':'')+'</div></div>'
+        +'<div style="color:#8a8a92;font-size:12.5px;margin-top:3px">'+ipaEsc(ipaSize(f.size))+(meta?' &middot; '+ipaEsc(meta):'')+(busy?' &middot; <span style="color:#a991ff">uploading&hellip;</span>':'')+(branded?' &middot; <span style="color:#a991ff">branded'+(f.brand_name?' as '+ipaEsc(f.brand_name):'')+'</span>':'')+'</div></div>'
         +'<div style="display:flex;gap:8px;flex-wrap:wrap">'
-        +'<a class="btn btn-gold btn-sm" href="'+itms+'">Install on iPhone</a>'
-        +'<a class="btn btn-ghost btn-sm" href="'+dl+'">'+(branded?'Download (branded)':'Download')+'</a>'
+        +(busy?'<span style="color:#8a8a92;font-size:12.5px">Uploading&hellip;</span>'
+              :'<a class="btn btn-gold btn-sm" href="'+itms+'">Install on iPhone</a>'
+              +'<a class="btn btn-ghost btn-sm" href="'+dl+'">'+(branded?'Download (branded)':'Download')+'</a>')
         +(branded?'<a class="btn btn-ghost btn-sm" href="'+dl+'?original=1">Original</a>':'')
         +'<button class="btn btn-ghost btn-sm" onclick="copyText('+ipaEsc(JSON.stringify(dl))+')">Copy link</button>'
         +(VIPAADMIN?'<button class="btn btn-ghost btn-sm" onclick="ipaBrandToggle('+ipaEsc(JSON.stringify(f.id))+')">Brand</button>'
@@ -9797,7 +9821,7 @@ function ipaUpload(f){
   xhr.setRequestHeader('Content-Type','application/octet-stream');
   xhr.setRequestHeader('x-filename',encodeURIComponent(f.name));
   xhr.setRequestHeader('x-csrf-token',window.VCSRF);
-  xhr.upload.onprogress=function(e){if(e.lengthComputable)st.textContent='Uploading '+f.name+' ... '+Math.round(e.loaded/e.total*100)+'%';};
+  var t0=Date.now();xhr.upload.onprogress=function(e){if(e.lengthComputable){var pct=Math.round(e.loaded/e.total*100),sec=(Date.now()-t0)/1000,rate=(e.loaded/1048576)/Math.max(sec,0.25),left=((e.total-e.loaded)/1048576)/Math.max(rate,0.01);st.textContent='Uploading '+f.name+' ... '+pct+'% ('+rate.toFixed(1)+' MB/s, '+(left>=90?'~'+Math.round(left/60)+'m':'~'+Math.ceil(left)+'s')+' left)';}};
   xhr.onload=function(){
     let d={};try{d=JSON.parse(xhr.responseText);}catch(_){}
     if(xhr.status===200&&d.ok){st.textContent='Uploaded and hosted \u2713';inp.value='';ipaLoad();}
@@ -9807,6 +9831,7 @@ function ipaUpload(f){
   };
   xhr.onerror=function(){st.textContent='Upload failed \u2014 network error.';};
   xhr.send(f);
+  setTimeout(ipaLoad,900);
 }
 async function ipaDelete(id){
   if(!confirm('Delete this IPA?'))return;
