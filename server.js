@@ -4344,7 +4344,8 @@ input:focus,textarea:focus,select:focus{border-color:rgba(255,255,255,.35)!impor
 
 /* ---- mobile ---- */
 @media(max-width:900px){
-  .side{top:10px!important;left:10px!important;right:10px!important;border-radius:999px!important;background:rgba(9,9,11,.85)!important;border:1px solid rgba(255,255,255,.08)!important;box-shadow:0 10px 30px rgba(0,0,0,.5)!important;overflow:visible!important}
+  .side{top:10px!important;left:10px!important;right:10px!important;width:auto!important;border-radius:18px!important;background:#0b0b0e!important;border:1px solid rgba(255,255,255,.1)!important;box-shadow:0 14px 44px rgba(0,0,0,.6)!important;overflow-y:auto!important;overflow-x:visible!important}
+  .side.open{box-shadow:0 0 0 100vmax rgba(0,0,0,.62)!important}
   .shell-main{padding-top:86px!important}
   .v3-hero .hm-title{font-size:clamp(30px,9vw,46px)!important}
 }
@@ -4390,6 +4391,7 @@ const SHARED_JS = `
 function $(i){return document.getElementById(i);}
 function toast(msg,type){var t=document.createElement('div');t.className='toast '+(type||'');t.textContent=msg;document.body.appendChild(t);setTimeout(function(){t.classList.add('show');},10);setTimeout(function(){t.classList.remove('show');setTimeout(function(){t.remove();},300);},3400);}
 function toggleNav(){$('navLinks').classList.toggle('open');}
+document.addEventListener('click',function(e){var s=document.getElementById('navLinks');if(!s||!s.classList.contains('open'))return;if(s.contains(e.target))return;if(e.target&&e.target.closest&&e.target.closest('.burger'))return;s.classList.remove('open');},true);
 (function(){
   function rec(m,s,l){try{var a=JSON.parse(sessionStorage.getItem('labmour-ui-errors')||'[]');a.push({t:Date.now(),m:String(m).slice(0,300),s:String(s||'').slice(0,160),l:l||0,p:location.pathname});sessionStorage.setItem('labmour-ui-errors',JSON.stringify(a.slice(-20)));}catch(e){}}
   window.addEventListener('error',function(e){rec(e.message,e.filename,e.lineno);});
@@ -6430,7 +6432,7 @@ app.get("/", (req, res) => {
 
 app.get("/api/engines", (req, res) => {
   res.json({
-    version: "1.12.1",
+    version: "1.12.2",
     count: Object.keys(OBF_MODES).length,
     engines: Object.values(OBF_MODES).map((m) => ({ id: m.id, name: m.name, desc: m.desc })),
   });
@@ -6440,7 +6442,7 @@ app.get("/api/status", (req, res) => {
   try {
     const db = readDB();
     res.json({
-      version: "1.12.1",
+      version: "1.12.2",
       ts: new Date().toISOString(),
       uptime_seconds: Math.floor(process.uptime()),
       scripts: db.length,
@@ -6457,7 +6459,7 @@ app.get("/api/status", (req, res) => {
 app.get("/updates", (req, res) => {
   const releases = [
     {
-      version: "1.12.1",
+      version: "1.12.2",
       label: "IPA BRANDING \u00b7 @everyone",
       items: [
         "New on the IPA Installer: a Brand button on every hosted IPA. Set a custom app name and swap the app icon, and the IPA is rebuilt with your branding.",
@@ -6469,7 +6471,8 @@ app.get("/updates", (req, res) => {
         "Upload got one step: click the big Upload & host box, pick your .ipa, and it hosts itself the moment you choose it. You can drag the file onto the box too.",
         "The workspace tab picker got bigger and now wraps onto extra rows instead of cutting tabs off the edge, on desktop and phones.",
         "IPA downloads start faster: the server now loads only the one file you asked for instead of both copies, and if nothing changed your browser reuses the copy it already has instead of downloading it again.",
-        "Public APIs now report version 1.12.1.",
+        "Mobile menu fix: the slide-out menu is solid now, so the page no longer shows through it, the page dims behind it while it is open, and tapping outside the menu closes it.",
+        "Public APIs now report version 1.12.2.",
       ],
     },
 
