@@ -6435,7 +6435,7 @@ app.get("/", (req, res) => {
 
 app.get("/api/engines", (req, res) => {
   res.json({
-    version: "1.13.0",
+    version: "1.14.0",
     count: Object.keys(OBF_MODES).length,
     engines: Object.values(OBF_MODES).map((m) => ({ id: m.id, name: m.name, desc: m.desc })),
   });
@@ -6445,7 +6445,7 @@ app.get("/api/status", (req, res) => {
   try {
     const db = readDB();
     res.json({
-      version: "1.13.0",
+      version: "1.14.0",
       ts: new Date().toISOString(),
       uptime_seconds: Math.floor(process.uptime()),
       scripts: db.length,
@@ -6462,7 +6462,7 @@ app.get("/api/status", (req, res) => {
 app.get("/updates", (req, res) => {
   const releases = [
     {
-      version: "1.13.0",
+      version: "1.14.0",
       label: "IPA BRANDING \u00b7 @everyone",
       items: [
         "New on the IPA Installer: a Brand button on every hosted IPA. Set a custom app name and swap the app icon, and the IPA is rebuilt with your branding.",
@@ -6476,7 +6476,8 @@ app.get("/updates", (req, res) => {
         "IPA downloads start faster: the server now loads only the one file you asked for instead of both copies, and if nothing changed your browser reuses the copy it already has instead of downloading it again.",
         "Mobile menu fix: the slide-out menu is solid now, so the page no longer shows through it, the page dims behind it while it is open, and tapping outside the menu closes it.",
         "Uploads register instantly: the IPA shows in the hosted list the moment the upload starts (with an uploading badge until the bytes land), and the progress line now shows live speed and time left.",
-        "Public APIs now report version 1.13.0.",
+        "Uploads got fast: the file now goes up in several pieces at once instead of one slow stream, a dropped piece retries by itself, and the IPA still registers in the hosted list the moment you pick it.",
+        "Public APIs now report version 1.14.0.",
       ],
     },
 
@@ -9582,6 +9583,109 @@ app.post("/api/ipa/upload", requireCsrf, (req, res) => {
   });
 });
 
+// ---- chunked parallel uploads: a big IPA goes up in several pieces at once ----
+const IPA_CHUNK = 6 * 1024 * 1024;
+const ipaUploads = new Map(); // id -> { total, received, parts: Map(index -> Buffer), chunkSize, at }
+function dropIpaRow(id) {
+  return pool.query("DELETE FROM ipa_files WHERE id = $1 AND upload_status = 'uploading'", [id]).catch(() => {});
+}
+setInterval(() => {
+  const now = Date.now();
+  for (const [id, up] of ipaUploads) {
+    if (now - up.at > 30 * 60 * 1000) {
+      ipaUploads.delete(id);
+      dropIpaRow(id);
+    }
+  }
+}, 10 * 60 * 1000).unref();
+
+app.post("/api/ipa/upload/begin", requireCsrf, (req, res) => {
+  const user = req.session && req.session.user;
+  if (!user || !isAdminId(user.id)) return res.status(403).json({ ok: false, error: "forbidden" });
+  let filename = "app.ipa";
+  try { const rawName = String(req.get("x-filename") || ""); if (rawName) filename = decodeURIComponent(rawName); } catch (_) {}
+  filename = filename.split(/[\\/]/).pop().replace(/[^A-Za-z0-9._\- ]+/g, "_").trim() || "app.ipa";
+  if (filename.length > 120) filename = filename.slice(-120);
+  const maxBytes = IPA_MAX_MB * 1024 * 1024;
+  const declared = parseInt(req.get("x-file-size"), 10);
+  if (!Number.isFinite(declared) || declared < 100) return res.status(400).json({ ok: false, error: "bad_size" });
+  if (declared > maxBytes) return res.status(413).json({ ok: false, error: "too_large", message: "Max " + IPA_MAX_MB + " MB per IPA." });
+  const id = crypto.randomBytes(10).toString("hex");
+  // Registered before the first byte moves: the row is in the hosted list right now.
+  pool.query(
+    "INSERT INTO ipa_files (id, filename, size, content_type, uploaded_by, data, upload_status) VALUES ($1,$2,$3,$4,$5,$6,'uploading')",
+    [id, filename, declared, "application/octet-stream", String(user.id), Buffer.alloc(0)]
+  ).then(() => {
+    ipaUploads.set(id, { total: declared, received: 0, parts: new Map(), chunkSize: IPA_CHUNK, at: Date.now() });
+    res.json({ ok: true, id, chunkSize: IPA_CHUNK });
+  }).catch((err) => { console.error("IPA begin error:", err.message || err); res.status(500).json({ ok: false, error: "server_error" }); });
+});
+
+app.post("/api/ipa/upload/chunk", requireCsrf, (req, res) => {
+  const user = req.session && req.session.user;
+  if (!user || !isAdminId(user.id)) return res.status(403).json({ ok: false, error: "forbidden" });
+  const id = String(req.get("x-upload-id") || "");
+  const idx = parseInt(req.get("x-chunk-index"), 10);
+  const up = ipaUploads.get(id);
+  if (!up) return res.status(404).json({ ok: false, error: "unknown_upload", message: "Upload expired. Pick the file again." });
+  if (!Number.isInteger(idx) || idx < 0 || idx > 100000) return res.status(400).json({ ok: false, error: "bad_chunk" });
+  const chunks = [];
+  let size = 0, dead = false;
+  req.on("data", (c) => {
+    if (dead) return;
+    size += c.length;
+    if (size > up.chunkSize * 2) {
+      dead = true;
+      try { res.status(400).json({ ok: false, error: "bad_chunk" }); } catch (_) {}
+      req.destroy();
+      return;
+    }
+    chunks.push(c);
+  });
+  req.on("error", () => { dead = true; });
+  req.on("end", () => {
+    if (dead) return;
+    const buf = Buffer.concat(chunks);
+    const prev = up.parts.get(idx);
+    up.received += buf.length - (prev ? prev.length : 0);
+    up.parts.set(idx, buf);
+    up.at = Date.now();
+    res.json({ ok: true, received: up.received, total: up.total });
+  });
+});
+
+app.post("/api/ipa/upload/finish", requireCsrf, async (req, res) => {
+  const user = req.session && req.session.user;
+  if (!user || !isAdminId(user.id)) return res.status(403).json({ ok: false, error: "forbidden" });
+  const id = String(req.get("x-upload-id") || "");
+  const up = ipaUploads.get(id);
+  if (!up) return res.status(404).json({ ok: false, error: "unknown_upload", message: "Upload expired. Pick the file again." });
+  const count = Math.ceil(up.total / up.chunkSize);
+  const missing = [];
+  const bufs = [];
+  for (let k = 0; k < count; k++) {
+    const b = up.parts.get(k);
+    if (!b) missing.push(k); else bufs.push(b);
+  }
+  if (missing.length) return res.status(400).json({ ok: false, error: "incomplete", missing });
+  const buf = Buffer.concat(bufs);
+  if (buf.length !== up.total) { ipaUploads.delete(id); dropIpaRow(id); return res.status(400).json({ ok: false, error: "size_mismatch" }); }
+  try {
+    const info = ipaInfo(buf);
+    await pool.query(
+      "UPDATE ipa_files SET size = $2, bundle_id = $3, version = $4, display_name = $5, data = $6, upload_status = 'ready' WHERE id = $1",
+      [id, buf.length, info.bundleId || null, info.version || null, info.name || null, buf]
+    );
+    ipaUploads.delete(id);
+    res.json({ ok: true, id, size: buf.length, bundle_id: info.bundleId || null, version: info.version || null, name: info.name || null });
+  } catch (err) {
+    console.error("IPA finish error:", err.message || err);
+    ipaUploads.delete(id);
+    dropIpaRow(id);
+    res.status(500).json({ ok: false, error: "server_error" });
+  }
+});
+
 app.get("/api/ipa/list", async (req, res) => {
   try {
     const { rows } = await pool.query("SELECT id, filename, size, bundle_id, version, display_name, brand_name, brand_icons, upload_status, uploaded_at FROM ipa_files ORDER BY uploaded_at DESC");
@@ -9810,28 +9914,38 @@ async function ipaLoad(){
     }).join('');
   }catch(e){rows.innerHTML='<div style="color:#ed4245;font-size:14px">Could not load the list.</div>';}
 }
-function ipaUpload(f){
+async function ipaUpload(f){
   const inp=document.getElementById('ipaFile');
   if(!f)f=inp&&inp.files&&inp.files[0];
   if(!f){toast('Pick an .ipa file first','err');return;}
   const st=document.getElementById('ipaStatus');
-  st.textContent='Uploading '+f.name+' ... 0%';
-  const xhr=new XMLHttpRequest();
-  xhr.open('POST','/api/ipa/upload');
-  xhr.setRequestHeader('Content-Type','application/octet-stream');
-  xhr.setRequestHeader('x-filename',encodeURIComponent(f.name));
-  xhr.setRequestHeader('x-csrf-token',window.VCSRF);
-  var t0=Date.now();xhr.upload.onprogress=function(e){if(e.lengthComputable){var pct=Math.round(e.loaded/e.total*100),sec=(Date.now()-t0)/1000,rate=(e.loaded/1048576)/Math.max(sec,0.25),left=((e.total-e.loaded)/1048576)/Math.max(rate,0.01);st.textContent='Uploading '+f.name+' ... '+pct+'% ('+rate.toFixed(1)+' MB/s, '+(left>=90?'~'+Math.round(left/60)+'m':'~'+Math.ceil(left)+'s')+' left)';}};
-  xhr.onload=function(){
-    let d={};try{d=JSON.parse(xhr.responseText);}catch(_){}
-    if(xhr.status===200&&d.ok){st.textContent='Uploaded and hosted \u2713';inp.value='';ipaLoad();}
-    else if(xhr.status===403){st.textContent='Session expired. Refresh this page and try again.';}
-    else if(xhr.status===413){st.textContent='Too large: max ${IPA_MAX_MB} MB per IPA.';}
-    else st.textContent='Upload failed'+(d.message?': '+d.message:(d.error?': '+d.error:' ('+xhr.status+')'));
-  };
-  xhr.onerror=function(){st.textContent='Upload failed \u2014 network error.';};
-  xhr.send(f);
-  setTimeout(ipaLoad,900);
+  st.textContent='Registering '+f.name+' ...';
+  try{
+    const br=await fetch('/api/ipa/upload/begin',{method:'POST',headers:{'x-csrf-token':window.VCSRF,'x-filename':encodeURIComponent(f.name),'x-file-size':String(f.size)}});
+    const bd=await br.json().catch(function(){return {};});
+    if(!br.ok||!bd.ok){st.textContent='Upload failed'+(bd.message?': '+bd.message:(bd.error?': '+bd.error:' ('+br.status+')'));return;}
+    const id=bd.id, cs=bd.chunkSize||6291456, total=Math.max(1,Math.ceil(f.size/cs));
+    ipaLoad();
+    let sent=0; const t0=Date.now();
+    const prog=function(){const pct=Math.round(sent/f.size*100),sec=(Date.now()-t0)/1000,rate=(sent/1048576)/Math.max(sec,0.25),left=((f.size-sent)/1048576)/Math.max(rate,0.01);st.textContent='Uploading '+f.name+' ... '+pct+'% ('+rate.toFixed(1)+' MB/s, '+(left>=90?'~'+Math.round(left/60)+'m':'~'+Math.ceil(left)+'s')+' left)';};
+    prog();
+    const sendOne=async function(i,tries){for(var t=0;t<tries;t++){try{const blob=f.slice(i*cs,Math.min((i+1)*cs,f.size));const r=await fetch('/api/ipa/upload/chunk',{method:'POST',headers:{'x-csrf-token':window.VCSRF,'x-upload-id':id,'x-chunk-index':String(i)},body:blob});if(r.ok){sent+=blob.size;prog();return true;}}catch(e){}await new Promise(function(r2){setTimeout(r2,400*(t+1));});}return false;};
+    let failed=false; const idxs=[]; for(var qi=0;qi<total;qi++)idxs.push(qi);
+    const next=function(){const i=idxs.shift();if(i===undefined)return Promise.resolve();return sendOne(i,4).then(function(ok){if(!ok)failed=true;return next();});};
+    const W=Math.min(6,Math.max(1,total)); const ws=[]; for(var w=0;w<W;w++)ws.push(next());
+    await Promise.all(ws);
+    const finishCall=async function(){const fr=await fetch('/api/ipa/upload/finish',{method:'POST',headers:{'x-csrf-token':window.VCSRF,'x-upload-id':id}});const fd=await fr.json().catch(function(){return {};});return {r:fr,d:fd};};
+    const giveUp=function(msg){st.textContent=msg;fetch('/api/ipa/'+id,{method:'DELETE',headers:{'x-csrf-token':window.VCSRF}}).catch(function(){});};
+    let out=await finishCall();
+    if(out.d&&out.d.error==='incomplete'&&out.d.missing&&out.d.missing.length){
+      let ok2=true; for(var mk=0;mk<out.d.missing.length;mk++){ if(!await sendOne(out.d.missing[mk],4)) ok2=false; }
+      out = ok2 ? await finishCall() : {r:null,d:{error:'incomplete'}};
+    }
+    if(out.r&&out.r.ok&&out.d.ok){st.textContent='Uploaded and hosted \u2713';inp.value='';ipaLoad();}
+    else if(failed){giveUp('Upload failed \u2014 network error. Pick the file again to retry.');}
+    else if(out.r&&out.r.ok){giveUp('Upload failed \u2014 pick the file again.');}
+    else{giveUp('Upload failed'+((out.d&&(out.d.message||out.d.error))?': '+(out.d.message||out.d.error):'')); }
+  }catch(e){st.textContent='Upload failed \u2014 network error.';}
 }
 async function ipaDelete(id){
   if(!confirm('Delete this IPA?'))return;
