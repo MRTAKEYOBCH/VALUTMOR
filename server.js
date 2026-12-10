@@ -6430,7 +6430,7 @@ app.get("/", (req, res) => {
 
 app.get("/api/engines", (req, res) => {
   res.json({
-    version: "1.12.0",
+    version: "1.12.1",
     count: Object.keys(OBF_MODES).length,
     engines: Object.values(OBF_MODES).map((m) => ({ id: m.id, name: m.name, desc: m.desc })),
   });
@@ -6440,7 +6440,7 @@ app.get("/api/status", (req, res) => {
   try {
     const db = readDB();
     res.json({
-      version: "1.12.0",
+      version: "1.12.1",
       ts: new Date().toISOString(),
       uptime_seconds: Math.floor(process.uptime()),
       scripts: db.length,
@@ -6457,7 +6457,7 @@ app.get("/api/status", (req, res) => {
 app.get("/updates", (req, res) => {
   const releases = [
     {
-      version: "1.12.0",
+      version: "1.12.1",
       label: "IPA BRANDING \u00b7 @everyone",
       items: [
         "New on the IPA Installer: a Brand button on every hosted IPA. Set a custom app name and swap the app icon, and the IPA is rebuilt with your branding.",
@@ -6468,7 +6468,8 @@ app.get("/updates", (req, res) => {
         "Honest note: rebranding breaks an IPA's code signature, so a signed app can refuse to install after rebranding. Unsigned ones are unaffected.",
         "Upload got one step: click the big Upload & host box, pick your .ipa, and it hosts itself the moment you choose it. You can drag the file onto the box too.",
         "The workspace tab picker got bigger and now wraps onto extra rows instead of cutting tabs off the edge, on desktop and phones.",
-        "Public APIs now report version 1.12.0.",
+        "IPA downloads start faster: the server now loads only the one file you asked for instead of both copies, and if nothing changed your browser reuses the copy it already has instead of downloading it again.",
+        "Public APIs now report version 1.12.1.",
       ],
     },
 
@@ -9570,14 +9571,29 @@ app.get("/api/ipa/list", async (req, res) => {
 
 async function ipaSend(req, res, inline) {
   try {
-    const { rows } = await pool.query("SELECT filename, data, rebranded_data FROM ipa_files WHERE id = $1", [String(req.params.id)]);
+    // Cheap metadata pass first: pick which blob is needed and build the cache tag,
+    // so unchanged repeat downloads answer 304 without ever pulling the file out of the DB.
+    const meta = await pool.query("SELECT filename, size, (rebranded_data IS NOT NULL) AS branded FROM ipa_files WHERE id = $1", [String(req.params.id)]);
+    if (!meta.rows.length) return res.status(404).send("Not found");
+    const f = meta.rows[0];
+    const useBrand = !!f.branded && String(req.query.original) !== "1";
+    const etag = '"ipa-' + String(req.params.id) + "-" + (useBrand ? "b" : "o") + "-" + String(f.size) + '"';
+    if (req.headers["if-none-match"] === etag) {
+      res.status(304).set("ETag", etag).set("Cache-Control", "public, max-age=86400").end();
+      return;
+    }
+    // Pull ONLY the one blob being served (used to load both copies, doubling the wait).
+    const q = useBrand
+      ? "SELECT filename, rebranded_data AS payload FROM ipa_files WHERE id = $1"
+      : "SELECT filename, data AS payload FROM ipa_files WHERE id = $1";
+    const { rows } = await pool.query(q, [String(req.params.id)]);
     if (!rows.length) return res.status(404).send("Not found");
-    const f = rows[0];
-    const useBrand = !!f.rebranded_data && String(req.query.original) !== "1";
-    const payload = useBrand ? f.rebranded_data : f.data;
+    const payload = rows[0].payload;
     res.setHeader("Content-Type", "application/octet-stream");
-    res.setHeader("Content-Disposition", (inline ? "inline" : "attachment") + '; filename="' + String(f.filename).replace(/"/g, "") + '"');
+    res.setHeader("Content-Disposition", (inline ? "inline" : "attachment") + '; filename="' + String(rows[0].filename).replace(/"/g, "") + '"');
     res.setHeader("Content-Length", String(payload.length));
+    res.setHeader("ETag", etag);
+    res.setHeader("Cache-Control", "public, max-age=86400");
     res.send(payload);
   } catch (err) {
     console.error("IPA download error:", err.message || err);
