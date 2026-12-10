@@ -6430,7 +6430,7 @@ app.get("/", (req, res) => {
 
 app.get("/api/engines", (req, res) => {
   res.json({
-    version: "1.11.0",
+    version: "1.12.0",
     count: Object.keys(OBF_MODES).length,
     engines: Object.values(OBF_MODES).map((m) => ({ id: m.id, name: m.name, desc: m.desc })),
   });
@@ -6440,7 +6440,7 @@ app.get("/api/status", (req, res) => {
   try {
     const db = readDB();
     res.json({
-      version: "1.11.0",
+      version: "1.12.0",
       ts: new Date().toISOString(),
       uptime_seconds: Math.floor(process.uptime()),
       scripts: db.length,
@@ -6457,7 +6457,7 @@ app.get("/api/status", (req, res) => {
 app.get("/updates", (req, res) => {
   const releases = [
     {
-      version: "1.11.0",
+      version: "1.12.0",
       label: "IPA BRANDING \u00b7 @everyone",
       items: [
         "New on the IPA Installer: a Brand button on every hosted IPA. Set a custom app name and swap the app icon, and the IPA is rebuilt with your branding.",
@@ -6466,7 +6466,8 @@ app.get("/updates", (req, res) => {
         "Branded IPAs download branded by default with the original one click away; the iPhone install link uses the branded copy.",
         "Upload fixes: the file picker no longer hides .ipa files, and error messages now say what actually went wrong.",
         "Honest note: rebranding breaks an IPA's code signature, so a signed app can refuse to install after rebranding. Unsigned ones are unaffected.",
-        "Public APIs now report version 1.11.0.",
+        "Upload got one step: click the big Upload & host box, pick your .ipa, and it hosts itself the moment you choose it. You can drag the file onto the box too.",
+        "Public APIs now report version 1.12.0.",
       ],
     },
 
@@ -9677,10 +9678,11 @@ app.get("/ipa", async (req, res) => {
   ${admin ? `
   <section class="workspace-panel" id="ipaUpload" style="margin-top:18px">
     <div class="panel-kicker">UPLOAD &middot; ADMIN ONLY</div>
-    <div style="display:flex;gap:12px;align-items:center;flex-wrap:wrap;margin-top:14px">
-      <input id="ipaFile" type="file" style="flex:1;min-width:240px;color:#f5f5f5">
-      <button class="btn btn-gold btn-sm" onclick="ipaUpload()">Upload &amp; host</button>
-    </div>
+    <label for="ipaFile" id="ipaDrop" style="display:block;margin-top:14px;padding:36px 20px;text-align:center;cursor:pointer;border:2px dashed #3a3a44;border-radius:12px;background:#0d0d0f">
+      <input id="ipaFile" type="file" style="position:absolute;width:1px;height:1px;opacity:0;overflow:hidden;clip:rect(0 0 0 0)">
+      <div style="font-size:18px;font-weight:700;color:#f5f5f5">Upload &amp; host</div>
+      <div style="margin-top:7px;color:#8a8a92;font-size:13.5px;line-height:1.55">Tap or click here to choose your .ipa &mdash; it hosts itself the moment you pick it.<br>You can also drag the file onto this box.</div>
+    </label>
     <div id="ipaStatus" style="margin-top:10px;color:#cfcfcf;font-size:13px">Max ${IPA_MAX_MB} MB per file. Files are stored in the site database, so they survive redeploys.</div>
   </section>` : ""}
   <div class="alert" style="margin-top:18px"><span>Install works from Safari on an iPhone or iPad and needs the app to be signed with a profile the device trusts (Apple's rule, not ours). Unsigned apps download fine but won't install. Downloading works everywhere.</span></div>
@@ -9764,9 +9766,9 @@ async function ipaLoad(){
     }).join('');
   }catch(e){rows.innerHTML='<div style="color:#ed4245;font-size:14px">Could not load the list.</div>';}
 }
-function ipaUpload(){
+function ipaUpload(f){
   const inp=document.getElementById('ipaFile');
-  const f=inp&&inp.files&&inp.files[0];
+  if(!f)f=inp&&inp.files&&inp.files[0];
   if(!f){toast('Pick an .ipa file first','err');return;}
   const st=document.getElementById('ipaStatus');
   st.textContent='Uploading '+f.name+' ... 0%';
@@ -9792,6 +9794,14 @@ async function ipaDelete(id){
     const r=await fetch('/api/ipa/'+id,{method:'DELETE',headers:{'x-csrf-token':window.VCSRF}});
     if(r.ok)ipaLoad();else toast('Delete failed','err');
   }catch(e){toast('Delete failed','err');}
+}
+var ipaInp=document.getElementById('ipaFile');
+if(ipaInp)ipaInp.addEventListener('change',function(){if(ipaInp.files&&ipaInp.files[0])ipaUpload(ipaInp.files[0]);});
+var ipaDrop=document.getElementById('ipaDrop');
+if(ipaDrop){
+  ipaDrop.addEventListener('dragover',function(e){e.preventDefault();ipaDrop.style.borderColor='#a991ff';ipaDrop.style.background='#15151c';});
+  ipaDrop.addEventListener('dragleave',function(){ipaDrop.style.borderColor='#3a3a44';ipaDrop.style.background='#0d0d0f';});
+  ipaDrop.addEventListener('drop',function(e){e.preventDefault();ipaDrop.style.borderColor='#3a3a44';ipaDrop.style.background='#0d0d0f';var f=e.dataTransfer&&e.dataTransfer.files&&e.dataTransfer.files[0];if(f)ipaUpload(f);});
 }
 ipaLoad();`;
   res.send(page({ req, title: "THE LAB — IPA Installer", active: "ipa", body, script }));
