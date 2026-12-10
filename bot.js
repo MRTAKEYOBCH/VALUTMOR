@@ -749,7 +749,6 @@ const FREE_MODE_DURATIONS = [
 const webhookTempData = new Map();
 const cooldownTempData = new Map();
 const resetHwidUserTempData = new Map();
-const compensateTempData = new Map();
 const cookieClaimLocks = new Set();
 const getScriptClaimLocks = new Set();
 let lastCookieDropStyle = -1;
@@ -1379,11 +1378,6 @@ const commands = [
     .setName("turnboton")
     .setDescription("Owner only: turn the bot back on")
     .setDMPermission(false),
-  new SlashCommandBuilder()
-    .setName("compensate")
-    .setDescription("Adjust an existing user's key for one of your scripts")
-    .addUserOption(o => o.setName("user").setDescription("User to compensate").setRequired(true))
-    .addIntegerOption(o => o.setName("days").setDescription("Days to add (0 = lifetime)").setMinValue(0).setMaxValue(3650).setRequired(true)),
   new SlashCommandBuilder()
     .setName("premiumwhitelist")
     .setDescription("[OWNER ONLY] Grant or revoke Premium access")
@@ -2140,9 +2134,9 @@ ${loader.code}
           if (!["enable", "disable"].includes(mode)) {
             return interaction.editReply({ content: "❌ Invalid mode. Run /freemode again.", components: [] }).catch(() => {});
           }
-          const myScripts = await getOwnedPanelScriptsForGuild(interaction.guild, interaction.user.id);
+          const myScripts = (await getPanelScriptsForGuild(interaction.guild)).map((e) => e.script);
           if (myScripts.length === 0) {
-            return interaction.editReply({ content: "❌ You don't have any scripts with panels in this server.", components: [] }).catch(() => {});
+            return interaction.editReply({ content: "❌ This server has no active script panels.", components: [] }).catch(() => {});
           }
           freeModeTempData.set(interaction.user.id, {
             mode, guildId: String(interaction.guildId), messageId: interaction.message.id, createdAt: Date.now()
@@ -2196,10 +2190,10 @@ ${loader.code}
             freeModeTempData.delete(interaction.user.id);
             return interaction.editReply({ content: "❌ Invalid duration. Run /freemode again.", components: [] }).catch(() => {});
           }
-          const myScripts = await getOwnedPanelScriptsForGuild(interaction.guild, interaction.user.id);
+          const myScripts = (await getPanelScriptsForGuild(interaction.guild)).map((e) => e.script);
           if (myScripts.length === 0) {
             freeModeTempData.delete(interaction.user.id);
-            return interaction.editReply({ content: "❌ You don't have any scripts with panels in this server.", components: [] }).catch(() => {});
+            return interaction.editReply({ content: "❌ This server has no active script panels.", components: [] }).catch(() => {});
           }
           freeModeTempData.set(interaction.user.id, {
             ...temp, durationMs: duration.ms, durationLabel: duration.label
@@ -2240,11 +2234,11 @@ ${loader.code}
             return interaction.editReply({ content: "❌ Choose a valid duration. Run /freemode again.", components: [] }).catch(() => {});
           }
           const scriptId = interaction.values[0];
-          const myScripts = await getOwnedPanelScriptsForGuild(interaction.guild, interaction.user.id);
+          const myScripts = (await getPanelScriptsForGuild(interaction.guild)).map((e) => e.script);
           const script = myScripts.find(item => String(item.id) === String(scriptId));
           if (!script) {
             freeModeTempData.delete(interaction.user.id);
-            return interaction.editReply({ content: "❌ That script is not owned by you or is no longer available.", components: [] }).catch(() => {});
+            return interaction.editReply({ content: "❌ That script is not panelled in this server.", components: [] }).catch(() => {});
           }
 
           const expiresAt = enabled ? new Date(Date.now() + temp.durationMs).toISOString() : null;
@@ -2293,8 +2287,8 @@ ${sharedLoader}
             { headers: internalHeaders, timeout: 8000 }
           );
 
-          const myScripts = await getScriptsByOwner(interaction.user.id);
-          const s = myScripts.find(x => x.id === scriptId);
+          const myScripts = (await getPanelScriptsForGuild(interaction.guild)).map((e) => e.script);
+          const s = myScripts.find(x => String(x.id) === String(scriptId));
           return interaction.editReply({
             content: `✅ HWID reset cooldown for **${s?.name || scriptId}** set to **${formatDuration(temp.ms)}**.`
           }).catch(() => {});
@@ -2327,30 +2321,6 @@ ${sharedLoader}
       }
 
       
-      if (interaction.isStringSelectMenu() && interaction.customId.startsWith("compensate_select:")) {
-        await interaction.deferUpdate().catch(() => {});
-        try {
-          if (!interaction.guild || !hasPermission(interaction.member, interaction.guildId)) return interaction.editReply({ content: "❌ No permission.", components: [] }).catch(() => {});
-          const parts = interaction.customId.split(":");
-          const targetUserId = parts[1];
-          const days = Number(parts[2]);
-          const scriptId = interaction.values[0];
-          const myScripts = await getOwnedPanelScriptsForGuild(interaction.guild, interaction.user.id);
-          const script = myScripts.find(x => String(x.id) === String(scriptId));
-          if (!script) return interaction.editReply({ content: "❌ Script not found or not yours.", components: [] }).catch(() => {});
-          const keys = readKeys().map(k => ({ ...k }));
-          const key = keys.find(k => String(k.userId) === String(targetUserId) && String(k.scriptId) === String(scriptId));
-          if (!key) return interaction.editReply({ content: `❌ <@${targetUserId}> is not whitelisted for **${script.name}**.`, components: [] }).catch(() => {});
-          key.expiry = days === 0 ? null : new Date(Date.now() + days * 86400000).toISOString();
-          key.compensatedAt = new Date().toISOString();
-          key.compensatedBy = interaction.user.id;
-          await persistKeys(keys);
-          return interaction.editReply({ content: `✅ Key for <@${targetUserId}> on **${script.name}** adjusted to ${days === 0 ? "lifetime" : `${days} day(s)`}.`, components: [] }).catch(() => {});
-        } catch (err) {
-          console.error(`❌ compensate_select failed: ${describeAxiosError(err)}`);
-          return interaction.editReply({ content: "❌ Failed to compensate this key.", components: [] }).catch(() => {});
-        }
-      }
 
       if (interaction.isStringSelectMenu() && interaction.customId.startsWith("blacklist_pick:")) {
         await interaction.deferUpdate().catch(() => {});
@@ -2371,7 +2341,7 @@ ${sharedLoader}
           const guildScripts = await getPanelScriptsForGuild(interaction.guild);
           const script = guildScripts.find(entry => String(entry.script.id) === String(scriptId))?.script;
           if (!script) {
-            return interaction.editReply({ content: "❌ Script not found or not yours.", components: [] }).catch(() => {});
+            return interaction.editReply({ content: "❌ This script is not panelled in this server.", components: [] }).catch(() => {});
           }
 
           const bl = readBlacklist();
@@ -2518,9 +2488,9 @@ ${sharedLoader}
           if (!tempData) return interaction.editReply({ content: "❌ Session expired. Run /setwebhook again." }).catch(() => {});
           webhookTempData.delete(interaction.user.id);
 
-          const myScripts = await getScriptsByOwner(interaction.user.id);
-          const selectedScript = myScripts.find(s => s.id === scriptId);
-          if (!selectedScript) return interaction.editReply({ content: "❌ Script not found or not yours." }).catch(() => {});
+          const myScripts = (await getPanelScriptsForGuild(interaction.guild)).map((e) => e.script);
+          const selectedScript = myScripts.find(s => String(s.id) === String(scriptId));
+          if (!selectedScript) return interaction.editReply({ content: "❌ This script is not panelled in this server." }).catch(() => {});
 
           await axios.post(`${CONFIG.apiBase}/api/webhook/set`,
             { scriptId, url: tempData.url },
@@ -2548,9 +2518,9 @@ ${sharedLoader}
           if (!interaction.guild || String(adminId) !== String(interaction.user.id) || String(guildId) !== String(interaction.guildId)) {
             return interaction.editReply({ content: "❌ This key-generation selection belongs to another user or server.", components: [] }).catch(() => {});
           }
-          const myScripts = await getOwnedPanelScriptsForGuild(interaction.guild, adminId);
+          const myScripts = (await getPanelScriptsForGuild(interaction.guild)).map((e) => e.script);
           const owned = myScripts.find(s => String(s.id) === String(scriptId));
-          if (!owned) return interaction.editReply({ content: "❌ This script is not yours." }).catch(() => {});
+          if (!owned) return interaction.editReply({ content: "❌ This script is not panelled in this server." }).catch(() => {});
           const keys = readKeys().slice();
           const generated = [];
           const expiry = days === 0 ? null : new Date(Date.now() + days * 86400000).toISOString();
@@ -2652,9 +2622,9 @@ ${sharedLoader}
           if (!interaction.guild || String(adminId) !== String(interaction.user.id) || String(guildId) !== String(interaction.guildId)) {
             return interaction.editReply({ content: "❌ This key-generation selection belongs to another user or server.", components: [] }).catch(() => {});
           }
-          const myScripts = await getOwnedPanelScriptsForGuild(interaction.guild, adminId);
+          const myScripts = (await getPanelScriptsForGuild(interaction.guild)).map((e) => e.script);
           const owned = myScripts.find(s => String(s.id) === String(scriptId));
-          if (!owned) return interaction.editReply({ content: "❌ This script is not yours." }).catch(() => {});
+          if (!owned) return interaction.editReply({ content: "❌ This script is not panelled in this server." }).catch(() => {});
 
           const keys = readKeys().slice();
           const generated = [];
@@ -3093,35 +3063,6 @@ ${sharedLoader}
         }
       }
 
-      if (commandName === "compensate") {
-        if (!hasPermission(interaction.member, interaction.guildId)) return interaction.reply({ content: "❌ No permission.", ephemeral: true }).catch(() => {});
-        await interaction.deferReply({ ephemeral: true }).catch(() => {});
-        try {
-          const targetUser = interaction.options.getUser("user", true);
-          const days = interaction.options.getInteger("days", true);
-          const myScripts = await getOwnedPanelScriptsForGuild(interaction.guild, interaction.user.id);
-          if (myScripts.length === 0) return interaction.editReply({ content: "❌ You don't have any scripts with panels in this server." }).catch(() => {});
-          if (myScripts.length === 1) {
-            const script = myScripts[0];
-            const keys = readKeys().map(k => ({ ...k }));
-            const key = keys.find(k => String(k.userId) === String(targetUser.id) && String(k.scriptId) === String(script.id));
-            if (!key) return interaction.editReply({ content: `❌ <@${targetUser.id}> is not whitelisted for **${script.name}**.` }).catch(() => {});
-            key.expiry = days === 0 ? null : new Date(Date.now() + days * 86400000).toISOString();
-            key.compensatedAt = new Date().toISOString();
-            key.compensatedBy = interaction.user.id;
-            await persistKeys(keys);
-            return interaction.editReply({ content: `✅ Key for <@${targetUser.id}> on **${script.name}** adjusted to ${days === 0 ? "lifetime" : `${days} day(s)`}.` }).catch(() => {});
-          }
-          const select = new StringSelectMenuBuilder()
-            .setCustomId(`compensate_select:${targetUser.id}:${days}:${interaction.user.id}`)
-            .setPlaceholder("Select the script...").addOptions(scriptSelectOptions(myScripts));
-          return interaction.editReply({ content: `Select the script to compensate for <@${targetUser.id}>:`, components: [new ActionRowBuilder().addComponents(select)] }).catch(() => {});
-        } catch (err) {
-          console.error(`❌ compensate failed: ${describeAxiosError(err)}`);
-          return interaction.editReply({ content: "❌ Failed to compensate this key." }).catch(() => {});
-        }
-      }
-
       if (commandName === "setwhitelistchannel") {
         if (!hasPermission(interaction.member, interaction.guildId)) return interaction.reply({ content: "❌ No permission.", ephemeral: true }).catch(() => {});
         const channel = interaction.options.getChannel("channel");
@@ -3310,8 +3251,8 @@ ${sharedLoader}
           }
           const role = checked.role;
 
-          const myScripts = await getScriptsByOwner(interaction.user.id);
-          if (myScripts.length === 0) return interaction.editReply({ content: "❌ You don't have any scripts yet." }).catch(() => {});
+          const myScripts = (await getPanelScriptsForGuild(interaction.guild)).map((e) => e.script);
+          if (myScripts.length === 0) return interaction.editReply({ content: "❌ This server has no active script panels. A script owner must run /setpanel here first." }).catch(() => {});
 
           if (myScripts.length === 1) {
             const cfg = readConfig();
@@ -3463,8 +3404,8 @@ ${sharedLoader}
             }).catch(() => {});
           }
 
-          const myScripts = await getScriptsByOwner(interaction.user.id);
-          if (myScripts.length === 0) return interaction.editReply({ content: "❌ You don't have any scripts yet." }).catch(() => {});
+          const myScripts = (await getPanelScriptsForGuild(interaction.guild)).map((e) => e.script);
+          if (myScripts.length === 0) return interaction.editReply({ content: "❌ This server has no active script panels. A script owner must run /setpanel here first." }).catch(() => {});
 
           if (myScripts.length === 1) {
             await axios.post(`${CONFIG.apiBase}/api/webhook/set`,
@@ -3511,9 +3452,9 @@ ${sharedLoader}
             }).catch(() => {});
           }
 
-          const myScripts = await getScriptsByOwner(interaction.user.id);
+          const myScripts = (await getPanelScriptsForGuild(interaction.guild)).map((e) => e.script);
           if (myScripts.length === 0) {
-            return interaction.editReply({ content: "❌ You don't have any scripts yet." }).catch(() => {});
+            return interaction.editReply({ content: "❌ This server has no active script panels. A script owner must run /setpanel here first." }).catch(() => {});
           }
 
           if (myScripts.length === 1) {
@@ -3554,9 +3495,9 @@ ${sharedLoader}
         await interaction.deferReply({ ephemeral: true }).catch(() => {});
         try {
           const targetUser = interaction.options.getUser("user");
-          const myScripts = await getScriptsByOwner(interaction.user.id);
+          const myScripts = (await getPanelScriptsForGuild(interaction.guild)).map((e) => e.script);
           if (myScripts.length === 0) {
-            return interaction.editReply({ content: "❌ You don't have any scripts yet." }).catch(() => {});
+            return interaction.editReply({ content: "❌ This server has no active script panels. A script owner must run /setpanel here first." }).catch(() => {});
           }
 
           const keys = readKeys();
@@ -3569,7 +3510,7 @@ ${sharedLoader}
 
           if (targetKeys.length === 0) {
             return interaction.editReply({
-              content: `❌ <@${targetUser.id}> doesn't have any HWID-bound keys for your scripts.`
+              content: `❌ <@${targetUser.id}> doesn't have any HWID-bound keys for this server's scripts.`
             }).catch(() => {});
           }
 
@@ -3690,7 +3631,7 @@ ${sharedLoader}
           const guildScripts = await getPanelScriptsForGuild(interaction.guild);
           const myScripts = guildScripts.map(entry => entry.script);
           if (myScripts.length === 0) {
-            return interaction.editReply({ content: "❌ You don't have any scripts yet." }).catch(() => {});
+            return interaction.editReply({ content: "❌ This server has no active script panels. A script owner must run /setpanel here first." }).catch(() => {});
           }
 
           if (myScripts.length === 1) {
@@ -3856,8 +3797,8 @@ ${sharedLoader}
           if (!Number.isInteger(amount) || amount < 1 || amount > 500) {
             return interaction.editReply({ content: "❌ Choose between 1 and 500 keys." }).catch(() => {});
           }
-          const myScripts = await getOwnedPanelScriptsForGuild(interaction.guild, interaction.user.id);
-          if (myScripts.length === 0) return interaction.editReply({ content: "❌ You don't have any scripts with panels in this server." }).catch(() => {});
+          const myScripts = (await getPanelScriptsForGuild(interaction.guild)).map((e) => e.script);
+          if (myScripts.length === 0) return interaction.editReply({ content: "❌ This server has no active script panels." }).catch(() => {});
           if (myScripts.length === 1) {
             const scriptId = myScripts[0].id;
             const keys = readKeys().slice();
@@ -3892,8 +3833,8 @@ ${sharedLoader}
           const amount = interaction.options.getInteger("amount") || 1;
           if (amount > 50) return interaction.editReply({ content: "❌ Maximum 50 keys per generation." }).catch(() => {});
 
-          const myScripts = await getOwnedPanelScriptsForGuild(interaction.guild, interaction.user.id);
-          if (myScripts.length === 0) return interaction.editReply({ content: "❌ You don't have any scripts with panels in this server." }).catch(() => {});
+          const myScripts = (await getPanelScriptsForGuild(interaction.guild)).map((e) => e.script);
+          if (myScripts.length === 0) return interaction.editReply({ content: "❌ This server has no active script panels." }).catch(() => {});
 
           if (myScripts.length === 1) {
             const scriptId = myScripts[0].id;
@@ -4019,8 +3960,10 @@ ${sharedLoader}
         try {
           const keys = readKeys();
           const myScripts = await getScriptsByOwner(interaction.user.id);
+          const guildPanelScripts = await getPanelScriptsForGuild(interaction.guild).catch(() => []);
           const scriptMap = {};
           myScripts.forEach(s => { scriptMap[s.id] = s.name; });
+          guildPanelScripts.forEach(entry => { if (entry && entry.script) scriptMap[entry.script.id] = entry.script.name; });
 
           const myKeys = keys.filter(k => k.createdBy === interaction.user.id);
           if (myKeys.length === 0) return interaction.editReply({ content: "📭 You haven't generated any keys yet." }).catch(() => {});
