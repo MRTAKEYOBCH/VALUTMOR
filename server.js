@@ -742,6 +742,10 @@ async function initPostgres() {
         data BYTEA NOT NULL
       )
     `);
+    await client.query(`ALTER TABLE ipa_files ADD COLUMN IF NOT EXISTS rebranded_data BYTEA`);
+    await client.query(`ALTER TABLE ipa_files ADD COLUMN IF NOT EXISTS brand_name TEXT`);
+    await client.query(`ALTER TABLE ipa_files ADD COLUMN IF NOT EXISTS brand_icons TEXT`);
+    await client.query(`ALTER TABLE ipa_files ADD COLUMN IF NOT EXISTS rebranded_at TIMESTAMPTZ`);
 
     for (const [key, file] of [
       ["scripts", DB_FILE],
@@ -6426,7 +6430,7 @@ app.get("/", (req, res) => {
 
 app.get("/api/engines", (req, res) => {
   res.json({
-    version: "1.10.0",
+    version: "1.11.0",
     count: Object.keys(OBF_MODES).length,
     engines: Object.values(OBF_MODES).map((m) => ({ id: m.id, name: m.name, desc: m.desc })),
   });
@@ -6436,7 +6440,7 @@ app.get("/api/status", (req, res) => {
   try {
     const db = readDB();
     res.json({
-      version: "1.10.0",
+      version: "1.11.0",
       ts: new Date().toISOString(),
       uptime_seconds: Math.floor(process.uptime()),
       scripts: db.length,
@@ -6453,7 +6457,21 @@ app.get("/api/status", (req, res) => {
 app.get("/updates", (req, res) => {
   const releases = [
     {
-      version: "1.10.0",
+      version: "1.11.0",
+      label: "IPA BRANDING \u00b7 @everyone",
+      items: [
+        "New on the IPA Installer: a Brand button on every hosted IPA. Set a custom app name and swap the app icon, and the IPA is rebuilt with your branding.",
+        "The name change rewrites the app's own Info.plist (binary or XML), so the new name shows under the icon after install.",
+        "The icon swap replaces the icon PNG files the app declares. If an IPA packs its icons inside an asset catalog they can't be swapped, and the page tells you so.",
+        "Branded IPAs download branded by default with the original one click away; the iPhone install link uses the branded copy.",
+        "Upload fixes: the file picker no longer hides .ipa files, and error messages now say what actually went wrong.",
+        "Honest note: rebranding breaks an IPA's code signature, so a signed app can refuse to install after rebranding. Unsigned ones are unaffected.",
+        "Public APIs now report version 1.11.0.",
+      ],
+    },
+
+    {
+      version: "1.11.0",
       label: "IPA INSTALLER \u00b7 @everyone",
       items: [
         "New tool: the IPA Installer tab. Give it an IPA file and VALUTMOR hosts it for you, stored in the site database so it survives redeploys.",
@@ -6462,12 +6480,12 @@ app.get("/updates", (req, res) => {
         "Each upload is scanned for the app's name, bundle ID and version out of the IPA's Info.plist so the install link is built correctly.",
         "Honest limit: installing needs Safari on an iPhone or iPad and an app signed with a profile the device trusts. Unsigned IPAs download fine but won't install; that's Apple's rule.",
         "Uploads and deletes are admin-only; downloads and installs are open to everyone.",
-        "Public APIs now report version 1.10.0.",
+        "Public APIs now report version 1.11.0.",
       ],
     },
 
     {
-      version: "1.10.0",
+      version: "1.9.1",
       label: "NO DISCORD REQUIRED \u00b7 @everyone",
       items: [
         "The big one: you no longer have to be in the VALUTMOR Discord server to use the site or the bot. Log in and run commands freely \u2014 joining stays an invitation, not a wall.",
@@ -6475,7 +6493,7 @@ app.get("/updates", (req, res) => {
         "The Join Servers tab and the dashboard join banner stay, reworded as an invitation: they now say joining is optional and list what the server gets you (support, updates, key drops).",
         "The join status on the Join Servers tab still shows live from your Discord login.",
         "Bot note: the Discord-membership gate removal on the bot applies after the next bot restart.",
-        "Public APIs now report version 1.10.0.",
+        "Public APIs now report version 1.9.1.",
       ],
     },
     {
@@ -9066,6 +9084,430 @@ function ipaInfo(buf) {
   }
 }
 
+const CRC_TABLE = (() => {
+  const t = new Uint32Array(256);
+  for (let n = 0; n < 256; n++) { let c = n; for (let k = 0; k < 8; k++) c = (c & 1) ? (0xEDB88320 ^ (c >>> 1)) : (c >>> 1); t[n] = c; }
+  return t;
+})();
+function crc32(buf) {
+  let c = 0xFFFFFFFF;
+  for (let i = 0; i < buf.length; i++) c = CRC_TABLE[(c ^ buf[i]) & 0xFF] ^ (c >>> 8);
+  return (c ^ 0xFFFFFFFF) >>> 0;
+}
+
+function zipEntries(buf) {
+  let eocd = -1;
+  const scanStart = Math.max(0, buf.length - 66000);
+  for (let i = buf.length - 22; i >= scanStart; i--) {
+    if (buf.readUInt32LE(i) === 0x06054b50) { eocd = i; break; }
+  }
+  if (eocd === -1) throw new Error("not_a_zip");
+  const count = buf.readUInt16LE(eocd + 10);
+  let ptr = buf.readUInt32LE(eocd + 16);
+  const entries = [];
+  for (let n = 0; n < count && ptr + 46 <= buf.length; n++) {
+    if (buf.readUInt32LE(ptr) !== 0x02014b50) break;
+    const method = buf.readUInt16LE(ptr + 10);
+    const compSize = buf.readUInt32LE(ptr + 20);
+    const uncompSize = buf.readUInt32LE(ptr + 24);
+    const nameLen = buf.readUInt16LE(ptr + 28);
+    const extraLen = buf.readUInt16LE(ptr + 30);
+    const commentLen = buf.readUInt16LE(ptr + 32);
+    const modTime = buf.readUInt16LE(ptr + 12);
+    const modDate = buf.readUInt16LE(ptr + 14);
+    const lho = buf.readUInt32LE(ptr + 42);
+    const name = buf.slice(ptr + 46, ptr + 46 + nameLen).toString("latin1");
+    entries.push({ name, method, compSize, uncompSize, modTime, modDate, lho });
+    ptr += 46 + nameLen + extraLen + commentLen;
+  }
+  return entries;
+}
+
+function zipEntryData(buf, e) {
+  if (buf.readUInt32LE(e.lho) !== 0x04034b50) throw new Error("bad_local_header");
+  const lNameLen = buf.readUInt16LE(e.lho + 26);
+  const lExtraLen = buf.readUInt16LE(e.lho + 28);
+  const dataStart = e.lho + 30 + lNameLen + lExtraLen;
+  const comp = buf.slice(dataStart, dataStart + e.compSize);
+  if (e.method === 0) return comp;
+  if (e.method === 8) return zlib.inflateRawSync(comp);
+  throw new Error("unsupported_compression_" + e.method);
+}
+
+function rebuildZip(buf, replacements) {
+  const entries = zipEntries(buf);
+  const parts = [];
+  const central = [];
+  let partsSize = 0;
+  for (const e of entries) {
+    let data;
+    if (replacements && replacements.has(e.name)) data = replacements.get(e.name);
+    else data = zipEntryData(buf, e);
+    const nameBuf = Buffer.from(e.name, "latin1");
+    const comp = zlib.deflateRawSync(data, { level: 6 });
+    const crc = crc32(data);
+    const localOffset = partsSize;
+    const lh = Buffer.alloc(30);
+    lh.writeUInt32LE(0x04034b50, 0);
+    lh.writeUInt16LE(20, 4);
+    lh.writeUInt16LE(0, 6);
+    lh.writeUInt16LE(8, 8);
+    lh.writeUInt16LE(e.modTime, 10);
+    lh.writeUInt16LE(e.modDate, 12);
+    lh.writeUInt32LE(crc, 14);
+    lh.writeUInt32LE(comp.length, 18);
+    lh.writeUInt32LE(data.length, 22);
+    lh.writeUInt16LE(nameBuf.length, 26);
+    lh.writeUInt16LE(0, 28);
+    parts.push(lh, nameBuf, comp);
+    partsSize += 30 + nameBuf.length + comp.length;
+    const ch = Buffer.alloc(46);
+    ch.writeUInt32LE(0x02014b50, 0);
+    ch.writeUInt16LE(20, 4);
+    ch.writeUInt16LE(20, 6);
+    ch.writeUInt16LE(0, 8);
+    ch.writeUInt16LE(8, 10);
+    ch.writeUInt16LE(e.modTime, 12);
+    ch.writeUInt16LE(e.modDate, 14);
+    ch.writeUInt32LE(crc, 16);
+    ch.writeUInt32LE(comp.length, 20);
+    ch.writeUInt32LE(data.length, 24);
+    ch.writeUInt16LE(nameBuf.length, 28);
+    ch.writeUInt16LE(0, 30);
+    ch.writeUInt16LE(0, 32);
+    ch.writeUInt16LE(0, 34);
+    ch.writeUInt16LE(0, 36);
+    ch.writeUInt32LE(0, 38);
+    ch.writeUInt32LE(localOffset, 42);
+    central.push(ch, nameBuf);
+  }
+  const cdOffset = partsSize;
+  const cdBuf = Buffer.concat(central);
+  const cdSize = cdBuf.length;
+  const eocd = Buffer.alloc(22);
+  eocd.writeUInt32LE(0x06054b50, 0);
+  eocd.writeUInt16LE(entries.length, 8);
+  eocd.writeUInt16LE(entries.length, 10);
+  eocd.writeUInt32LE(cdSize, 12);
+  eocd.writeUInt32LE(cdOffset, 16);
+  eocd.writeUInt16LE(0, 20);
+  return Buffer.concat([...parts, cdBuf, eocd]);
+}
+
+function bplReadBE(buf, off, size) {
+  let v = 0;
+  for (let i = 0; i < size; i++) v = v * 256 + buf[off + i];
+  return v;
+}
+
+function bplistParse(buf) {
+  if (buf.length < 40) throw new Error("bplist_too_small");
+  if (buf.slice(0, 6).toString("latin1") !== "bplist") throw new Error("not_bplist");
+  const t = buf.length - 32;
+  const offsetIntSize = buf[t + 6];
+  const refSize = buf[t + 7];
+  const numObjects = Number(buf.readBigUInt64BE(t + 8));
+  const topObject = Number(buf.readBigUInt64BE(t + 16));
+  const tableOffset = Number(buf.readBigUInt64BE(t + 24));
+  if (offsetIntSize < 1 || offsetIntSize > 8 || refSize < 1 || refSize > 8) throw new Error("bad_bplist_sizes");
+  const offsets = [];
+  for (let i = 0; i < numObjects; i++) offsets.push(bplReadBE(buf, tableOffset + i * offsetIntSize, offsetIntSize));
+  const memo = new Array(numObjects);
+  function readLenAt(marker, off) {
+    const info = marker & 0x0f;
+    if (info !== 0x0f) return { len: info, header: 0 };
+    const m2 = buf[off];
+    if ((m2 >> 4) !== 0x1) throw new Error("bad_length_marker");
+    const size = 1 << (m2 & 0x0f);
+    return { len: bplReadBE(buf, off + 1, size), header: 1 + size };
+  }
+  function parseObject(idx) {
+    if (idx < 0 || idx >= numObjects) throw new Error("bad_object_ref");
+    if (memo[idx] !== undefined) return memo[idx];
+    const off = offsets[idx];
+    const marker = buf[off];
+    const type = marker >> 4;
+    const info = marker & 0x0f;
+    let value;
+    if (type === 0x0) {
+      if (info === 0x0) value = null;
+      else if (info === 0x8) value = false;
+      else if (info === 0x9) value = true;
+      else throw new Error("bad_atom");
+    } else if (type === 0x1) {
+      const size = 1 << info;
+      if (size > 6) {
+        let bv = 0n;
+        for (let i = 0; i < size; i++) bv = (bv << 8n) | BigInt(buf[off + 1 + i]);
+        if (size === 8 && bv >= 0x8000000000000000n) bv -= 0x10000000000000000n;
+        value = Number(bv);
+      } else {
+        value = bplReadBE(buf, off + 1, size);
+      }
+    } else if (type === 0x2) {
+      value = (info === 2) ? buf.readFloatBE(off + 1) : buf.readDoubleBE(off + 1);
+    } else if (type === 0x3) {
+      value = new Date((buf.readDoubleBE(off + 1) + 978307200) * 1000);
+    } else if (type === 0x4 || type === 0x5 || type === 0x6) {
+      const L = readLenAt(marker, off + 1);
+      const start = off + 1 + L.header;
+      const raw = buf.slice(start, start + L.len);
+      if (type === 0x4) value = raw;
+      else if (type === 0x5) value = raw.toString("latin1");
+      else {
+        const swapped = Buffer.alloc(raw.length - (raw.length % 2));
+        for (let i = 0; i + 1 < swapped.length; i += 2) { swapped[i] = raw[i + 1]; swapped[i + 1] = raw[i]; }
+        value = swapped.toString("utf16le");
+      }
+    } else if (type === 0x8) {
+      value = { __uid: bplReadBE(buf, off + 1, info + 1) };
+    } else if (type === 0xa || type === 0xc) {
+      const L = readLenAt(marker, off + 1);
+      const base = off + 1 + L.header;
+      const arr = [];
+      for (let i = 0; i < L.len; i++) arr.push(parseObject(bplReadBE(buf, base + i * refSize, refSize)));
+      value = (type === 0xc) ? { __set: arr } : arr;
+    } else if (type === 0xd) {
+      const L = readLenAt(marker, off + 1);
+      const base = off + 1 + L.header;
+      const obj = {};
+      for (let i = 0; i < L.len; i++) {
+        const k = parseObject(bplReadBE(buf, base + i * refSize, refSize));
+        const v = parseObject(bplReadBE(buf, base + (L.len + i) * refSize, refSize));
+        obj[String(k)] = v;
+      }
+      value = obj;
+    } else throw new Error("bad_bplist_type_" + type);
+    memo[idx] = value;
+    return value;
+  }
+  const root = parseObject(topObject);
+  return { root, numObjects };
+}
+
+function bplLenPrefix(baseNibble, len) {
+  if (len < 15) return Buffer.from([baseNibble | len]);
+  let n = 0;
+  while (len >= Math.pow(2, 8 * Math.pow(2, n))) n++;
+  if (n > 3) n = 3;
+  const size = Math.pow(2, n);
+  const out = Buffer.alloc(2 + size);
+  out[0] = baseNibble | 0x0f;
+  out[1] = 0x10 | n;
+  let v = len;
+  for (let i = size - 1; i >= 0; i--) { out[2 + i] = v % 256; v = Math.floor(v / 256); }
+  return out;
+}
+
+function bplistWrite(root) {
+  const objects = [];
+  const ids = new Map();
+  function beBytes(v, size) {
+    const out = Buffer.alloc(size);
+    if (typeof v === "bigint") {
+      for (let i = size - 1; i >= 0; i--) { out[i] = Number(v & 0xffn); v >>= 8n; }
+    } else {
+      let x = v;
+      for (let i = size - 1; i >= 0; i--) { out[i] = Number(x % 256); x = Math.floor(x / 256); }
+    }
+    return out;
+  }
+  function id(v) {
+    if (typeof v === "object" && v !== null && !(v instanceof Buffer) && !(v instanceof Date)) {
+      if (ids.has(v)) return ids.get(v);
+      const idx = objects.length;
+      objects.push(null);
+      ids.set(v, idx);
+      objects[idx] = encode(v);
+      return idx;
+    }
+    const idx = objects.length;
+    objects.push(encode(v));
+    return idx;
+  }
+  function encode(v) {
+    if (v === null || v === undefined) return Buffer.from([0x00]);
+    if (v === true) return Buffer.from([0x09]);
+    if (v === false) return Buffer.from([0x08]);
+    if (typeof v === "number") {
+      if (Number.isInteger(v)) {
+        if (v >= 0 && v <= 255) return Buffer.concat([Buffer.from([0x10]), Buffer.from([v])]);
+        if (v >= 0 && v <= 65535) return Buffer.concat([Buffer.from([0x11]), beBytes(v, 2)]);
+        if (v >= 0 && v <= 4294967295) return Buffer.concat([Buffer.from([0x12]), beBytes(v, 4)]);
+        let big = BigInt(v);
+        if (big < 0) big = BigInt.asUintN(64, big);
+        return Buffer.concat([Buffer.from([0x13]), beBytes(big, 8)]);
+      }
+      const out = Buffer.alloc(9);
+      out[0] = 0x23;
+      out.writeDoubleBE(v, 1);
+      return out;
+    }
+    if (v instanceof Date) {
+      const out = Buffer.alloc(9);
+      out[0] = 0x33;
+      out.writeDoubleBE(v.getTime() / 1000 - 978307200, 1);
+      return out;
+    }
+    if (v instanceof Buffer) {
+      const out = Buffer.concat([bplLenPrefix(0x40, v.length), v]);
+      return out;
+    }
+    if (typeof v === "string") {
+      if (/^[\x20-\x7e]*$/.test(v)) {
+        const b = Buffer.from(v, "latin1");
+        return Buffer.concat([bplLenPrefix(0x50, b.length), b]);
+      }
+      const le = Buffer.from(v, "utf16le");
+      const be = Buffer.alloc(le.length);
+      for (let i = 0; i + 1 < le.length; i += 2) { be[i] = le[i + 1]; be[i + 1] = le[i]; }
+      return Buffer.concat([bplLenPrefix(0x60, v.length), be]);
+    }
+    if (v && v.__uid !== undefined) {
+      let size = 1;
+      let x = v.__uid;
+      while (x >= 256 && size < 8) { size++; x = Math.floor(x / 256); }
+      return Buffer.concat([Buffer.from([0x80 | (size - 1)]), beBytes(v.__uid, size)]);
+    }
+    if (Array.isArray(v) || (v && v.__set)) {
+      const arr = Array.isArray(v) ? v : v.__set;
+      const refs = arr.map((x) => id(x));
+      const refSize = refs.length < 256 ? 1 : (refs.length < 65536 ? 2 : 4);
+      const head = bplLenPrefix(0xa0, arr.length);
+      const refBufs = refs.map((r) => beBytes(r, refSize));
+      return Buffer.concat([head, ...refBufs]);
+    }
+    if (typeof v === "object") {
+      const keys = Object.keys(v).filter((k) => v[k] !== undefined);
+      const keyRefs = keys.map((k) => id(k));
+      const valRefs = keys.map((k) => id(v[k]));
+      const allRefs = keyRefs.concat(valRefs);
+      const refSize = allRefs.length < 256 ? 1 : (allRefs.length < 65536 ? 2 : 4);
+      const head = bplLenPrefix(0xd0, keys.length);
+      const refBufs = allRefs.map((r) => beBytes(r, refSize));
+      return Buffer.concat([head, ...refBufs]);
+    }
+    throw new Error("unserializable_plist_value");
+  }
+  const top = id(root);
+  const refSize = objects.length <= 256 ? 1 : (objects.length <= 65536 ? 2 : 4);
+  const datas = [];
+  const offsets = [];
+  let off = 8;
+  for (const d of objects) { offsets.push(off); datas.push(d); off += d.length; }
+  let maxOff = off;
+  let offsetIntSize = 1;
+  while (maxOff >= Math.pow(2, 8 * offsetIntSize) && offsetIntSize < 8) offsetIntSize++;
+  const tableStart = off;
+  const tableParts = offsets.map((o) => beBytes(o, offsetIntSize));
+  const trailer = Buffer.alloc(32);
+  trailer[6] = offsetIntSize;
+  trailer[7] = refSize;
+  trailer.writeBigUInt64BE(BigInt(objects.length), 8);
+  trailer.writeBigUInt64BE(BigInt(top), 16);
+  trailer.writeBigUInt64BE(BigInt(tableStart), 24);
+  return Buffer.concat([Buffer.from("bplist00", "latin1"), ...datas, ...tableParts, trailer]);
+}
+
+function xmlPlistEsc(s) {
+  return String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+}
+
+function xmlPlistSetString(xmlBuf, keys, value) {
+  let s = xmlBuf.toString("utf8");
+  for (const k of keys) {
+    const re = new RegExp("(<key>" + k + "</key>\\s*<string>)([^<]*)(</string>)");
+    if (re.test(s)) s = s.replace(re, "$1" + xmlPlistEsc(value) + "$3");
+    else s = s.replace(/<\/dict>\s*$/, "<key>" + k + "</key><string>" + xmlPlistEsc(value) + "</string>\n</dict>");
+  }
+  return Buffer.from(s, "utf8");
+}
+
+function xmlPlistIconCandidates(xmlStr) {
+  const names = [];
+  const arrRe = /<key>CFBundleIconFiles<\/key>\s*<array>((?:.|\n)*?)<\/array>/;
+  const m = xmlStr.match(arrRe);
+  if (m) {
+    const sRe = /<string>([^<]+)<\/string>/g;
+    let sm;
+    while ((sm = sRe.exec(m[1]))) names.push(sm[1].trim());
+  }
+  const one = xmlStr.match(/<key>CFBundleIconFile<\/key>\s*<string>([^<]+)<\/string>/);
+  if (one) names.push(one[1].trim());
+  return names;
+}
+
+function collectIconNames(info) {
+  const names = [];
+  const push = (n) => { if (typeof n === "string" && n.trim()) names.push(n.trim()); };
+  const walk = (o) => {
+    if (Array.isArray(o)) o.forEach(walk);
+    else if (typeof o === "string") push(o);
+  };
+  if (info.CFBundleIconFiles) walk(info.CFBundleIconFiles);
+  if (info.CFBundleIconName) walk(info.CFBundleIconName);
+  if (info.CFBundleIconFile) push(info.CFBundleIconFile);
+  if (info.CFBundleIcons && typeof info.CFBundleIcons === "object") {
+    const p = info.CFBundleIcons.CFBundlePrimaryIcon;
+    if (p && typeof p === "object") {
+      if (p.CFBundleIconFiles) walk(p.CFBundleIconFiles);
+      if (p.CFBundleIconName) walk(p.CFBundleIconName);
+    }
+  }
+  names.push("Icon");
+  return names;
+}
+
+function iconStemMatches(entryBase, candidates) {
+  if (!/\.png$/i.test(entryBase)) return false;
+  const stem = entryBase.replace(/\.png$/i, "").replace(/@2x$|@3x$|~ipad$/g, "");
+  return candidates.some((c) => c.replace(/\.png$/i, "").replace(/@2x$|@3x$|~ipad$/g, "") === stem);
+}
+
+function rebrandIpa(buf, opts) {
+  const entries = zipEntries(buf);
+  let plistEntry = null;
+  for (const e of entries) {
+    if (/^payload\/[^\/]+\.app\/info\.plist$/i.test(e.name)) { plistEntry = e; break; }
+  }
+  if (!plistEntry) return { error: "no_info_plist" };
+  const plistRaw = zipEntryData(buf, plistEntry);
+  const isBinary = plistRaw.length > 6 && plistRaw.slice(0, 6).toString("latin1") === "bplist";
+  const replacements = new Map();
+  const replacedIcons = [];
+  if (opts.icon) {
+    let candidates;
+    if (isBinary) {
+      try { candidates = collectIconNames(bplistParse(plistRaw).root); }
+      catch (_) { candidates = collectIconNames({}); }
+    } else {
+      candidates = xmlPlistIconCandidates(plistRaw.toString("utf8"));
+    }
+    for (const e of entries) {
+      if (e.name === plistEntry.name) continue;
+      const base = e.name.split("/").pop();
+      if (iconStemMatches(base, candidates)) {
+        replacements.set(e.name, opts.icon);
+        replacedIcons.push(e.name);
+      }
+    }
+  }
+  if (opts.name) {
+    if (isBinary) {
+      const parsed = bplistParse(plistRaw);
+      parsed.root.CFBundleDisplayName = opts.name;
+      parsed.root.CFBundleName = opts.name;
+      replacements.set(plistEntry.name, bplistWrite(parsed.root));
+    } else {
+      replacements.set(plistEntry.name, xmlPlistSetString(plistRaw, ["CFBundleDisplayName", "CFBundleName"], opts.name));
+    }
+  } else if (!replacements.size) {
+    return { error: "nothing_to_change" };
+  }
+  const data = rebuildZip(buf, replacements);
+  return { data, replacedIcons, isBinary };
+}
+
 app.post("/api/ipa/upload", requireCsrf, (req, res) => {
   const user = req.session && req.session.user;
   if (!user || !isAdminId(user.id)) return res.status(403).json({ ok: false, error: "forbidden" });
@@ -9116,7 +9558,7 @@ app.post("/api/ipa/upload", requireCsrf, (req, res) => {
 
 app.get("/api/ipa/list", async (req, res) => {
   try {
-    const { rows } = await pool.query("SELECT id, filename, size, bundle_id, version, display_name, uploaded_at FROM ipa_files ORDER BY uploaded_at DESC");
+    const { rows } = await pool.query("SELECT id, filename, size, bundle_id, version, display_name, brand_name, brand_icons, uploaded_at FROM ipa_files ORDER BY uploaded_at DESC");
     res.json({ ok: true, ipas: rows });
   } catch (err) {
     console.error("IPA list error:", err.message || err);
@@ -9126,13 +9568,15 @@ app.get("/api/ipa/list", async (req, res) => {
 
 async function ipaSend(req, res, inline) {
   try {
-    const { rows } = await pool.query("SELECT filename, data FROM ipa_files WHERE id = $1", [String(req.params.id)]);
+    const { rows } = await pool.query("SELECT filename, data, rebranded_data FROM ipa_files WHERE id = $1", [String(req.params.id)]);
     if (!rows.length) return res.status(404).send("Not found");
     const f = rows[0];
+    const useBrand = !!f.rebranded_data && String(req.query.original) !== "1";
+    const payload = useBrand ? f.rebranded_data : f.data;
     res.setHeader("Content-Type", "application/octet-stream");
     res.setHeader("Content-Disposition", (inline ? "inline" : "attachment") + '; filename="' + String(f.filename).replace(/"/g, "") + '"');
-    res.setHeader("Content-Length", String(f.data.length));
-    res.send(f.data);
+    res.setHeader("Content-Length", String(payload.length));
+    res.send(payload);
   } catch (err) {
     console.error("IPA download error:", err.message || err);
     res.status(500).send("Error");
@@ -9149,7 +9593,7 @@ app.get("/api/ipa/:id/manifest.plist", async (req, res) => {
     const base = getBaseUrl(req);
     const bid = f.bundle_id || ("com.valutmor.ipa." + f.id.slice(0, 8));
     const ver = f.version || "1.0";
-    const title = f.display_name || f.filename.replace(/\.ipa$/i, "");
+    const title = f.brand_name || f.display_name || f.filename.replace(/\.ipa$/i, "");
     const xml = '<?xml version="1.0" encoding="UTF-8"?>\n'
       + '<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">\n'
       + '<plist version="1.0">\n<dict>\n  <key>items</key>\n  <array>\n    <dict>\n'
@@ -9179,6 +9623,45 @@ app.delete("/api/ipa/:id", requireCsrf, (req, res) => {
     .catch((err) => { console.error("IPA delete error:", err.message || err); res.status(500).json({ ok: false, error: "server_error" }); });
 });
 
+app.post("/api/ipa/:id/brand", requireCsrf, async (req, res) => {
+  const user = req.session && req.session.user;
+  if (!user || !isAdminId(user.id)) return res.status(403).json({ ok: false, error: "forbidden" });
+  try {
+    const name = (typeof req.body.name === "string" && req.body.name.trim()) ? req.body.name.trim().slice(0, 50) : null;
+    let icon = null;
+    if (typeof req.body.icon_b64 === "string" && req.body.icon_b64.length > 20) {
+      icon = Buffer.from(req.body.icon_b64, "base64");
+      if (icon.length < 8 || icon.slice(0, 8).toString("hex") !== "89504e470d0a1a0a") return res.status(400).json({ ok: false, error: "not_png" });
+      if (icon.length > 2 * 1024 * 1024) return res.status(400).json({ ok: false, error: "icon_too_large" });
+    }
+    if (!name && !icon) return res.status(400).json({ ok: false, error: "nothing_to_change" });
+    const { rows } = await pool.query("SELECT filename, data FROM ipa_files WHERE id = $1", [String(req.params.id)]);
+    if (!rows.length) return res.status(404).json({ ok: false, error: "not_found" });
+    const r = rebrandIpa(rows[0].data, { name, icon });
+    if (r.error) return res.status(400).json({ ok: false, error: r.error });
+    await pool.query(
+      "UPDATE ipa_files SET rebranded_data = $2, brand_name = $3, brand_icons = $4, rebranded_at = NOW() WHERE id = $1",
+      [String(req.params.id), r.data, name, JSON.stringify(r.replacedIcons)]
+    );
+    res.json({ ok: true, replaced_icons: r.replacedIcons, name_applied: !!name, icon_missing_asset_catalog: !!(icon && !r.replacedIcons.length) });
+  } catch (err) {
+    console.error("IPA brand error:", err.message || err);
+    res.status(500).json({ ok: false, error: "server_error" });
+  }
+});
+
+app.post("/api/ipa/:id/unbrand", requireCsrf, async (req, res) => {
+  const user = req.session && req.session.user;
+  if (!user || !isAdminId(user.id)) return res.status(403).json({ ok: false, error: "forbidden" });
+  try {
+    await pool.query("UPDATE ipa_files SET rebranded_data = NULL, brand_name = NULL, brand_icons = NULL, rebranded_at = NULL WHERE id = $1", [String(req.params.id)]);
+    res.json({ ok: true });
+  } catch (err) {
+    console.error("IPA unbrand error:", err.message || err);
+    res.status(500).json({ ok: false, error: "server_error" });
+  }
+});
+
 app.get("/ipa", async (req, res) => {
   const user = req.session && req.session.user;
   const admin = !!(user && isAdminId(user.id));
@@ -9195,7 +9678,7 @@ app.get("/ipa", async (req, res) => {
   <section class="workspace-panel" id="ipaUpload" style="margin-top:18px">
     <div class="panel-kicker">UPLOAD &middot; ADMIN ONLY</div>
     <div style="display:flex;gap:12px;align-items:center;flex-wrap:wrap;margin-top:14px">
-      <input id="ipaFile" type="file" accept=".ipa,application/octet-stream" style="flex:1;min-width:240px;color:#f5f5f5">
+      <input id="ipaFile" type="file" style="flex:1;min-width:240px;color:#f5f5f5">
       <button class="btn btn-gold btn-sm" onclick="ipaUpload()">Upload &amp; host</button>
     </div>
     <div id="ipaStatus" style="margin-top:10px;color:#cfcfcf;font-size:13px">Max ${IPA_MAX_MB} MB per file. Files are stored in the site database, so they survive redeploys.</div>
@@ -9210,6 +9693,41 @@ app.get("/ipa", async (req, res) => {
 window.VIPAADMIN = ${admin ? "true" : "false"};
 function ipaEsc(s){return String(s==null?'':s).replace(/[&<>"']/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c];});}
 function ipaSize(n){if(n==null)return '';if(n<1024)return n+' B';if(n<1048576)return (n/1024).toFixed(1)+' KB';return (n/1048576).toFixed(1)+' MB';}
+function ipaBrandToggle(id){
+  const el=document.getElementById('brand-'+id);
+  if(el)el.style.display=(el.style.display==='none'||!el.style.display)?'block':'none';
+}
+async function ipaBrandSave(id){
+  const st=document.getElementById('bstat-'+id);
+  if(!st)return;
+  const name=(document.getElementById('bname-'+id).value||'').trim();
+  const fin=document.getElementById('bicon-'+id);
+  const f=fin&&fin.files&&fin.files[0];
+  if(!name&&!f){st.textContent='Type a name or pick a PNG icon first.';return;}
+  st.textContent='Rebuilding the IPA...';
+  try{
+    let icon_b64=null;
+    if(f){
+      const u8=new Uint8Array(await f.arrayBuffer());
+      let bin='';
+      for(let i=0;i<u8.length;i+=8192)bin+=String.fromCharCode.apply(null,u8.subarray(i,i+8192));
+      icon_b64=btoa(bin);
+    }
+    const r=await fetch('/api/ipa/'+id+'/brand',{method:'POST',headers:{'Content-Type':'application/json','x-csrf-token':window.VCSRF},body:JSON.stringify({name:name||null,icon_b64:icon_b64})});
+    const d=await r.json();
+    if(r.ok&&d.ok){
+      if(f&&!d.replaced_icons.length)st.textContent='Saved. The new name is applied, but this IPA packs its icons in an asset catalog, so the icon could not be swapped.';
+      else st.textContent='Saved \u2713 '+(d.name_applied?'name applied':'')+(d.replaced_icons.length?(' , '+d.replaced_icons.length+' icon file(s) replaced'):'');
+      ipaLoad();
+    } else st.textContent='Failed'+(d.error?': '+d.error:' ('+r.status+')');
+  }catch(e){st.textContent='Failed \u2014 network error.';}
+}
+async function ipaUnbrand(id){
+  try{
+    const r=await fetch('/api/ipa/'+id+'/unbrand',{method:'POST',headers:{'x-csrf-token':window.VCSRF}});
+    if(r.ok)ipaLoad();else toast('Failed to remove branding','err');
+  }catch(e){toast('Failed to remove branding','err');}
+}
 async function ipaLoad(){
   const rows=document.getElementById('ipaRows');
   if(!rows)return;
@@ -9220,16 +9738,29 @@ async function ipaLoad(){
       const itms='itms-services://?action=download-manifest&url='+encodeURIComponent(location.origin+'/api/ipa/'+f.id+'/manifest.plist');
       const dl=location.origin+'/api/ipa/'+f.id+'/download';
       const meta=[f.display_name,f.bundle_id,f.version?('v'+f.version):null].filter(Boolean).join(' &middot; ');
+      const branded = !!(f.brand_name || f.brand_icons);
       return '<div style="border:1px solid #23232b;border-radius:14px;padding:16px;background:#0a0a0a;margin-bottom:12px">'
         +'<div style="display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap;align-items:center">'
         +'<div><div style="font-weight:700;color:#f5f5f5">'+ipaEsc(f.filename)+'</div>'
-        +'<div style="color:#8a8a92;font-size:12.5px;margin-top:3px">'+ipaEsc(ipaSize(f.size))+(meta?' &middot; '+ipaEsc(meta):'')+'</div></div>'
+        +'<div style="color:#8a8a92;font-size:12.5px;margin-top:3px">'+ipaEsc(ipaSize(f.size))+(meta?' &middot; '+ipaEsc(meta):'')+(branded?' &middot; <span style="color:#a991ff">branded'+(f.brand_name?' as '+ipaEsc(f.brand_name):'')+'</span>':'')+'</div></div>'
         +'<div style="display:flex;gap:8px;flex-wrap:wrap">'
         +'<a class="btn btn-gold btn-sm" href="'+itms+'">Install on iPhone</a>'
-        +'<a class="btn btn-ghost btn-sm" href="'+dl+'">Download</a>'
+        +'<a class="btn btn-ghost btn-sm" href="'+dl+'">'+(branded?'Download (branded)':'Download')+'</a>'
+        +(branded?'<a class="btn btn-ghost btn-sm" href="'+dl+'?original=1">Original</a>':'')
         +'<button class="btn btn-ghost btn-sm" onclick="copyText('+ipaEsc(JSON.stringify(dl))+')">Copy link</button>'
-        +(VIPAADMIN?'<button class="btn btn-ghost btn-sm" onclick="ipaDelete('+ipaEsc(JSON.stringify(f.id))+')">Delete</button>':'')
-        +'</div></div></div>';
+        +(VIPAADMIN?'<button class="btn btn-ghost btn-sm" onclick="ipaBrandToggle('+ipaEsc(JSON.stringify(f.id))+')">Brand</button>'
+                    +'<button class="btn btn-ghost btn-sm" onclick="ipaDelete('+ipaEsc(JSON.stringify(f.id))+')">Delete</button>':'')
+        +'</div></div>'
+        +(VIPAADMIN?'<div id="brand-'+f.id+'" style="display:none;margin-top:12px;border-top:1px solid #1c1c22;padding-top:12px">'
+          +'<input id="bname-'+f.id+'" placeholder="Custom app name (optional)" maxlength="50" style="width:100%;max-width:320px;background:#0f0f13;border:1px solid #23232b;border-radius:8px;color:#f5f5f5;padding:8px 10px;font-size:13px">'
+          +'<div style="margin-top:8px;display:flex;gap:8px;align-items:center;flex-wrap:wrap">'
+          +'<input id="bicon-'+f.id+'" type="file" style="color:#cfcfcf;font-size:12.5px;max-width:260px">'
+          +'<button class="btn btn-gold btn-sm" onclick="ipaBrandSave('+ipaEsc(JSON.stringify(f.id))+')">Save branding</button>'
+          +((f.brand_name||f.brand_icons)?'<button class="btn btn-ghost btn-sm" onclick="ipaUnbrand('+ipaEsc(JSON.stringify(f.id))+')">Remove branding</button>':'')
+          +'</div>'
+          +'<div id="bstat-'+f.id+'" style="margin-top:8px;color:#8a8a92;font-size:12.5px"></div>'
+          +'</div>':'')
+        +'</div>';
     }).join('');
   }catch(e){rows.innerHTML='<div style="color:#ed4245;font-size:14px">Could not load the list.</div>';}
 }
@@ -9246,10 +9777,11 @@ function ipaUpload(){
   xhr.setRequestHeader('x-csrf-token',window.VCSRF);
   xhr.upload.onprogress=function(e){if(e.lengthComputable)st.textContent='Uploading '+f.name+' ... '+Math.round(e.loaded/e.total*100)+'%';};
   xhr.onload=function(){
-    let ok=false;try{ok=JSON.parse(xhr.responseText).ok;}catch(_){}
-    if(xhr.status===200&&ok){st.textContent='Uploaded and hosted \u2713';inp.value='';ipaLoad();}
+    let d={};try{d=JSON.parse(xhr.responseText);}catch(_){}
+    if(xhr.status===200&&d.ok){st.textContent='Uploaded and hosted \u2713';inp.value='';ipaLoad();}
+    else if(xhr.status===403){st.textContent='Session expired. Refresh this page and try again.';}
     else if(xhr.status===413){st.textContent='Too large: max ${IPA_MAX_MB} MB per IPA.';}
-    else st.textContent='Upload failed ('+xhr.status+')';
+    else st.textContent='Upload failed'+(d.message?': '+d.message:(d.error?': '+d.error:' ('+xhr.status+')'));
   };
   xhr.onerror=function(){st.textContent='Upload failed \u2014 network error.';};
   xhr.send(f);
