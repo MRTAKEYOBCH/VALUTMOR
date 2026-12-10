@@ -1307,37 +1307,9 @@ const commands = [
     .setName("list")
     .setDescription("Publicly show all bot commands and what they do"),
   new SlashCommandBuilder()
-    .setName("serverscripts")
-    .setDescription("Show the scripts registered for this server"),
-  new SlashCommandBuilder()
-    .setName("owners")
-    .setDescription("Show who the owners of this bot are"),
-  new SlashCommandBuilder()
-    .setName("disableserver")
-    .setDescription("[OWNER ONLY] Make this bot stop responding in a server")
-    .setDefaultMemberPermissions(0)
-    .addStringOption(o => o.setName("server_id").setDescription("Server ID (leave empty to use the current server)").setRequired(false)),
-  new SlashCommandBuilder()
-    .setName("enableserver")
-    .setDescription("[OWNER ONLY] Make this bot respond again in a server")
-    .setDefaultMemberPermissions(0)
-    .addStringOption(o => o.setName("server_id").setDescription("Server ID (leave empty to use the current server)").setRequired(false)),
-  new SlashCommandBuilder()
-    .setName("sources")
-    .setDescription("[OWNER ONLY] DM you every script source in use as .txt files")
-    .setDefaultMemberPermissions(0),
-  new SlashCommandBuilder()
-    .setName("website")
-    .setDescription("Get quick links to the website dashboard, redeem page, and plans"),
-  new SlashCommandBuilder()
-    .setName("panelscripts")
-    .setDescription("List scripts with access panels configured in this server"),
-  new SlashCommandBuilder()
     .setName("websitehelp")
     .setDescription("Show the website upload and whitelist setup steps"),
-  new SlashCommandBuilder().setName("myscripts").setDescription("Privately list scripts you uploaded to the website"),
   new SlashCommandBuilder().setName("mypanels").setDescription("Check your website panel usage and remaining limit"),
-  new SlashCommandBuilder().setName("websitefaq").setDescription("Show common website and whitelist setup answers"),
   new SlashCommandBuilder()
     .setName("massgenkey")
     .setDescription("Generate multiple keys and download them as a TXT file")
@@ -1420,9 +1392,6 @@ const commands = [
     .addSubcommand(sub => sub.setName("removeapikey").setDescription("Remove a user's Premium API key and revoke access").addUserOption(o => o.setName("user").setDescription("User whose Premium API key should be removed").setRequired(true)))
     .addSubcommand(sub => sub.setName("list").setDescription("List all Premium users"))
     .addSubcommand(sub => sub.setName("check").setDescription("Check Premium status").addUserOption(o => o.setName("user").setDescription("User to check").setRequired(true))),
-  new SlashCommandBuilder()
-    .setName("joinserver")
-    .setDescription("Get an instant invite to the VALUTMOR Discord server"),
 ].map(c => c.toJSON()).concat(extras.commands);
 
 
