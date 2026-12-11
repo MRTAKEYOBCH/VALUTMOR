@@ -988,64 +988,6 @@ const createExtras = function createExtras(ctx) {
 
 
 
-  /** Same grant as doWhitelist's "user" branch, but with NO permission gate —
-   * used for cookie-drop claims, where the right to grant was already established
-   * when an authorized staff member posted the drop; the clicker is just a claimant. */
-  async function grantCookieWhitelist(interaction, { targetId, scriptId, days }) {
-    const scriptInfo = await fetchScriptById(scriptId);
-    if (!scriptInfo) return "❌ That script no longer exists.";
-
-    const panelInfo = findPanelForScript(scriptId, interaction.guildId);
-    if (!panelInfo || !panelInfo.channelId) {
-      return `❌ **${scriptInfo.name}** has no panel set up in this server.`;
-    }
-    const blacklistReason = await checkUserBlacklisted(interaction, scriptId);
-    if (blacklistReason) return `❌ You are blacklisted from **${scriptInfo.name}** and cannot claim this cookie.`;
-    const panelChannel = await interaction.guild.channels.fetch(String(panelInfo.channelId)).catch(() => null);
-    if (!panelChannel || String(panelChannel.guild?.id) !== String(interaction.guildId)) {
-      return `❌ **${scriptInfo.name}**'s panel is from a different server.`;
-    }
-
-    const previousKeys = readKeys();
-    const keys = previousKeys.slice();
-    const expiry = days === 0 ? null : new Date(Date.now() + days * 86400000).toISOString();
-    const cfgHere = readConfig()[interaction.guildId] || {};
-    const buyerRoleId = cfgHere.buyerRoles?.[scriptId] || cfgHere.buyerRole || null;
-
-    const hasActive = (uid) => keys.find(k =>
-      String(k.userId) === String(uid) &&
-      k.scriptId === scriptId &&
-      !(k.expiry && new Date(k.expiry) < new Date())
-    );
-    if (hasActive(targetId)) return `❌ <@${targetId}> already has access to **${scriptInfo.name}**.`;
-
-    let username = null;
-    try { username = (await interaction.client.users.fetch(targetId)).username; } catch {}
-
-    keys.push({
-      key: generateKey(), hwid: null,
-      userId: String(targetId), username, scriptId,
-      redeemedAt: new Date().toISOString(), expiry,
-      createdAt: new Date().toISOString(), createdBy: "cookie-drop",
-    });
-    const keyWrite = writeKeys(keys);
-    const pendingKeys = readKeys();
-    if (!(await keyWrite)) {
-      if (readKeys() === pendingKeys) storeCache.keys = previousKeys;
-      return "❌ Access could not be saved to the website database. Please try again.";
-    }
-
-    if (buyerRoleId) {
-      try {
-        const member = await interaction.guild.members.fetch(targetId);
-        await member.roles.add(buyerRoleId);
-      } catch {}
-    }
-
-    const panelMention = `<#${panelInfo.channelId}>`;
-    return `🍪 You grabbed the cookie! You now have access to **${scriptInfo.name}**.\nYou can access the script via this message --> ${panelMention}`;
-  }
-
   async function postWhitelistMessage(interaction, msg, { suppressMentions = false } = {}) {
     if (typeof msg !== "string" || msg.startsWith("❌")) return false;
     let channel = interaction.channel;
@@ -1299,6 +1241,64 @@ async function handleAdditionalUtilityCommand(interaction, commandName) {
     return true;
   }
   return true;
+}
+
+/** Same grant as doWhitelist's "user" branch, but with NO permission gate —
+ * used for cookie-drop claims, where the right to grant was already established
+ * when an authorized staff member posted the drop; the clicker is just a claimant. */
+async function grantCookieWhitelist(interaction, { targetId, scriptId, days }) {
+  const scriptInfo = await fetchScriptById(scriptId);
+  if (!scriptInfo) return "❌ That script no longer exists.";
+
+  const panelInfo = findPanelForScript(scriptId, interaction.guildId);
+  if (!panelInfo || !panelInfo.channelId) {
+    return `❌ **${scriptInfo.name}** has no panel set up in this server.`;
+  }
+  const blacklistReason = await checkUserBlacklisted(interaction, scriptId);
+  if (blacklistReason) return `❌ You are blacklisted from **${scriptInfo.name}** and cannot claim this cookie.`;
+  const panelChannel = await interaction.guild.channels.fetch(String(panelInfo.channelId)).catch(() => null);
+  if (!panelChannel || String(panelChannel.guild?.id) !== String(interaction.guildId)) {
+    return `❌ **${scriptInfo.name}**'s panel is from a different server.`;
+  }
+
+  const previousKeys = readKeys();
+  const keys = previousKeys.slice();
+  const expiry = days === 0 ? null : new Date(Date.now() + days * 86400000).toISOString();
+  const cfgHere = readConfig()[interaction.guildId] || {};
+  const buyerRoleId = cfgHere.buyerRoles?.[scriptId] || cfgHere.buyerRole || null;
+
+  const hasActive = (uid) => keys.find(k =>
+    String(k.userId) === String(uid) &&
+    k.scriptId === scriptId &&
+    !(k.expiry && new Date(k.expiry) < new Date())
+  );
+  if (hasActive(targetId)) return `❌ <@${targetId}> already has access to **${scriptInfo.name}**.`;
+
+  let username = null;
+  try { username = (await interaction.client.users.fetch(targetId)).username; } catch {}
+
+  keys.push({
+    key: generateKey(), hwid: null,
+    userId: String(targetId), username, scriptId,
+    redeemedAt: new Date().toISOString(), expiry,
+    createdAt: new Date().toISOString(), createdBy: "cookie-drop",
+  });
+  const keyWrite = writeKeys(keys);
+  const pendingKeys = readKeys();
+  if (!(await keyWrite)) {
+    if (readKeys() === pendingKeys) storeCache.keys = previousKeys;
+    return "❌ Access could not be saved to the website database. Please try again.";
+  }
+
+  if (buyerRoleId) {
+    try {
+      const member = await interaction.guild.members.fetch(targetId);
+      await member.roles.add(buyerRoleId);
+    } catch {}
+  }
+
+  const panelMention = `<#${panelInfo.channelId}>`;
+  return `🍪 You grabbed the cookie! You now have access to **${scriptInfo.name}**.\nYou can access the script via this message --> ${panelMention}`;
 }
 
 const cookieDropBusy = new Set();
@@ -1908,7 +1908,12 @@ async function handleInteraction(interaction) {
         } catch (err) {
           cookieDropBusy.delete(msgKey);
           console.error("cookie_drop_claim failed:", err);
-          return interaction.reply({ content: "❌ Failed to claim this cookie.", ephemeral: true }).catch(() => {});
+          const detail = err && err.message ? ` (${String(err.message).slice(0, 120)})` : "";
+          const failText = `❌ Failed to claim this cookie.${detail}`;
+          return (interaction.deferred || interaction.replied
+            ? interaction.followUp({ content: failText, ephemeral: true })
+            : interaction.reply({ content: failText, ephemeral: true })
+          ).catch(() => {});
         }
       }
 
