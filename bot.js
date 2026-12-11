@@ -1301,10 +1301,58 @@ async function handleAdditionalUtilityCommand(interaction, commandName) {
   return true;
 }
 
+const cookieDropBusy = new Set();
+const cookieDropClaimed = new Set();
+
+async function startCookieDrop(interaction, entry) {
+  const script = entry && entry.script;
+  if (!script) {
+    await interaction.editReply({ content: "❌ That script could not be loaded.", components: [] }).catch(() => {});
+    return;
+  }
+  const channel = interaction.channel;
+  if (!channel || !channel.isTextBased()) {
+    await interaction.editReply({ content: "❌ I can't send messages in this channel.", components: [] }).catch(() => {});
+    return;
+  }
+  await interaction.editReply({ content: "🍪 Countdown starting...", components: [] }).catch(() => {});
+  try {
+    let countdownMsg = null;
+    for (let n = 5; n >= 1; n--) {
+      countdownMsg = await channel.send({ content: `🍪 **${n}**` });
+      await new Promise((r) => setTimeout(r, 1000));
+      await countdownMsg.delete().catch(() => {});
+    }
+  } catch (err) {
+    console.error("cookie countdown failed:", err);
+    await interaction.editReply({ content: "❌ I couldn't run the countdown here. Check my Send Messages and Manage Messages permissions." }).catch(() => {});
+    return;
+  }
+  const panelMention = entry.panel && entry.panel.channelId ? `\n\nAfter you win, grab your access in <#${entry.panel.channelId}>.` : "";
+  const embed = new EmbedBuilder()
+    .setTitle("🍪 Cookie Drop")
+    .setDescription(`First to claim the cookie wins **${script.name}** whitelist access (lifetime).${panelMention}`)
+    .setColor(0xD39834)
+    .setFooter({ text: "First click wins • Whitelisted instantly" })
+    .setTimestamp();
+  const row = new ActionRowBuilder().addComponents(
+    new ButtonBuilder().setCustomId(`cookie_drop_claim:${script.id}`).setLabel("🍪 Claim Cookie").setStyle(ButtonStyle.Success)
+  );
+  try {
+    await channel.send({ embeds: [embed], components: [row] });
+  } catch (err) {
+    console.error("cookie drop post failed:", err);
+    await interaction.editReply({ content: "❌ I couldn't post the cookie drop in this channel." }).catch(() => {});
+    return;
+  }
+  await interaction.editReply({ content: "🍪 Cookie drop is live — good luck!" }).catch(() => {});
+}
+
 const commands = [
   new SlashCommandBuilder()
-    .setName("list")
-    .setDescription("Publicly show all bot commands and what they do"),
+    .setName("cookie")
+    .setDescription("🍪 Start a cookie whitelist drop — first to claim the cookie wins")
+    .setDMPermission(false),
   new SlashCommandBuilder()
     .setName("websitehelp")
     .setDescription("Show the website upload and whitelist setup steps"),
@@ -1814,6 +1862,56 @@ async function handleInteraction(interaction) {
         }
       }
 
+      if (customId.startsWith("cookie_drop_claim:")) {
+        const claimScriptId = customId.slice("cookie_drop_claim:".length);
+        const msgKey = `${interaction.guildId || "dm"}:${interaction.message?.id || ""}`;
+        if (cookieDropClaimed.has(msgKey)) {
+          return interaction.reply({ content: "🍪 Someone already claimed this cookie!", ephemeral: true }).catch(() => {});
+        }
+        if (cookieDropBusy.has(msgKey)) {
+          return interaction.reply({ content: "⏳ Someone is claiming right now — hang on!", ephemeral: true }).catch(() => {});
+        }
+        cookieDropBusy.add(msgKey);
+        try {
+          if (!interaction.guild) {
+            cookieDropBusy.delete(msgKey);
+            return interaction.reply({ content: "❌ Use this button in the server where the drop was posted.", ephemeral: true }).catch(() => {});
+          }
+          await interaction.deferUpdate().catch(() => {});
+          const result = await grantCookieWhitelist(interaction, { targetId: interaction.user.id, scriptId: claimScriptId, days: 0 });
+          if (typeof result === "string" && result.startsWith("❌")) {
+            // Drop stays open so someone else can claim.
+            cookieDropBusy.delete(msgKey);
+            return interaction.followUp({ content: result, ephemeral: true }).catch(() => {});
+          }
+          cookieDropClaimed.add(msgKey);
+          cookieDropBusy.delete(msgKey);
+          const winner = interaction.user;
+          const winnerScript = await fetchScriptById(claimScriptId).catch(() => null);
+          const winnerPanel = findPanelForScript(claimScriptId, interaction.guildId);
+          const winnerEmbed = new EmbedBuilder()
+            .setTitle("🍪 COOKIE CLAIMED!")
+            .setDescription(
+              `🏆 Winner: <@${winner.id}>\n` +
+              `🆔 User ID: \`${winner.id}\`\n` +
+              `✅ Whitelist Status: <@${winner.id}> has been whitelisted` +
+              (winnerScript ? `\n\nScript: **${winnerScript.name}**` : "") +
+              (winnerPanel && winnerPanel.channelId ? `\nGrab your access in <#${winnerPanel.channelId}>.` : "")
+            )
+            .setColor(0x57F287)
+            .setTimestamp();
+          const claimedRow = new ActionRowBuilder().addComponents(
+            new ButtonBuilder().setCustomId(customId).setLabel("🍪 Claimed").setStyle(ButtonStyle.Secondary).setDisabled(true)
+          );
+          await interaction.editReply({ embeds: [winnerEmbed], components: [claimedRow] }).catch(() => {});
+          return true;
+        } catch (err) {
+          cookieDropBusy.delete(msgKey);
+          console.error("cookie_drop_claim failed:", err);
+          return interaction.reply({ content: "❌ Failed to claim this cookie.", ephemeral: true }).catch(() => {});
+        }
+      }
+
       if (customId.startsWith("get_script:")) {
         if (!interaction.deferred && !interaction.replied) {
           await interaction.deferReply({ ephemeral: true }).catch(() => {});
@@ -2085,6 +2183,19 @@ ${loader.code}
 
     // ==================== SELECT MENUS ====================
     if (interaction.isStringSelectMenu()) {
+      if (interaction.customId === "cookie_pick") {
+        await interaction.deferUpdate().catch(() => {});
+        if (!interaction.guild || !interaction.member?.permissions?.has(PermissionFlagsBits.Administrator)) {
+          return interaction.editReply({ content: "❌ No permission.", components: [] }).catch(() => {});
+        }
+        const cookieEntries = await getPanelScriptsForGuild(interaction.guild);
+        const picked = cookieEntries.find((e) => String(e.script.id) === String(interaction.values[0]));
+        if (!picked) {
+          return interaction.editReply({ content: "❌ That script is no longer panelled in this server.", components: [] }).catch(() => {});
+        }
+        await startCookieDrop(interaction, picked);
+        return true;
+      }
 
       if (interaction.customId === "deletescript_select") {
         await interaction.deferReply({ ephemeral: true }).catch(() => {});
@@ -2662,26 +2773,30 @@ ${sharedLoader}
         );
         return interaction.reply({ embeds: [joinEmbed], components: [joinRow], ephemeral: true }).catch(() => {});
       }
-      if (commandName === "list") {
-        const viewerIsOwner = isOwnerId(interaction.user.id);
-        const fields = commands.filter(command => viewerIsOwner || !/OWNER ONLY/i.test(command.description || "")).map(command => {
-          const subcommands = (command.options || []).filter(option => option.type === 1).map(option => option.name);
-          const label = `/${command.name}${subcommands.length ? ` ${subcommands.join(" · ")}` : ""}`;
-          let access = "";
-          if (/OWNER ONLY/i.test(command.description || "")) access = " · Owner only";
-          else if (command.default_member_permissions) access = " · Admin permission";
-          return { name: label.slice(0, 256), value: `${command.description || "No description"}${access}`.slice(0, 1024), inline: false };
-        });
-        const pageSize = 20;
-        const embeds = [];
-        for (let i = 0; i < fields.length; i += pageSize) {
-          embeds.push(new EmbedBuilder()
-            .setTitle(`All bot commands (${Math.floor(i / pageSize) + 1}/${Math.ceil(fields.length / pageSize)})`)
-            .setDescription("Available commands and any access restrictions. Some commands require the configured whitelist role or Administrator permission.")
-            .setColor(0x3B82F6)
-            .addFields(fields.slice(i, i + pageSize)));
+      if (commandName === "cookie") {
+        if (!interaction.guild) {
+          return interaction.reply({ content: "❌ This command only works in a server.", ephemeral: true }).catch(() => {});
         }
-        return interaction.reply({ embeds, ephemeral: false }).catch(() => {});
+        if (!interaction.member?.permissions?.has(PermissionFlagsBits.Administrator)) {
+          return interaction.reply({ content: "❌ Only administrators can start a cookie drop.", ephemeral: true }).catch(() => {});
+        }
+        await interaction.deferReply({ ephemeral: true }).catch(() => {});
+        const cookieEntries = await getPanelScriptsForGuild(interaction.guild);
+        if (cookieEntries.length === 0) {
+          return interaction.editReply({ content: "❌ This server has no active script panels. Run /setpanel here first." }).catch(() => {});
+        }
+        if (cookieEntries.length > 1) {
+          const select = new StringSelectMenuBuilder()
+            .setCustomId("cookie_pick")
+            .setPlaceholder("Select the script this cookie whitelists...")
+            .addOptions(scriptSelectOptions(cookieEntries.map((e) => e.script)));
+          return interaction.editReply({
+            content: "🍪 Select the script this cookie whitelists for:",
+            components: [new ActionRowBuilder().addComponents(select)]
+          }).catch(() => {});
+        }
+        await startCookieDrop(interaction, cookieEntries[0]);
+        return true;
       }
       if (await handleAdditionalUtilityCommand(interaction, commandName)) return;
 
