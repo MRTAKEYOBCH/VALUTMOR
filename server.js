@@ -37,6 +37,7 @@ const DB_FILE = path.join(DATA_DIR, "scripts.json");
 const KEYS_FILE = path.join(DATA_DIR, "keys.json");
 const BOT_CONFIG_FILE = path.join(DATA_DIR, "botconfig.json");
 const GUILDS_FILE = path.join(DATA_DIR, "guilds.json");
+const BROADCAST_FILE = path.join(DATA_DIR, "broadcast.json");
 const PREMIUM_FILE = path.join(DATA_DIR, "premium.json");
 const PREMIUM_KEYS_FILE = path.join(DATA_DIR, "premium_keys.json");
 const HWID_COOLDOWN_FILE = path.join(DATA_DIR, "hwid_cooldowns.json");
@@ -337,6 +338,7 @@ const STORE_DEFAULTS = {
   bot_stats: {},
   payments: [],
   cookies: [],
+  broadcast: {},
 };
 
 const memoryStore = {};
@@ -6037,6 +6039,7 @@ app.get("/files/loaders/:id.lua", (req, res) => {
 const INTERNAL_STORE_NAMES = new Set([
   "keys", "botconfig", "blacklist", "premium", "premium_keys",
   "hwid_cooldowns", "obf_usage", "guilds", "scripts", "bot_stats", "cookies",
+  "broadcast",
 ]);
 
 function storeFileFor(name) {
@@ -6052,6 +6055,7 @@ function storeFileFor(name) {
     guilds: GUILDS_FILE,
     scripts: DB_FILE,
     cookies: COOKIES_FILE,
+    broadcast: BROADCAST_FILE,
   };
   return map[name] || null;
 }

@@ -1387,6 +1387,70 @@ const commands = [
 
 
 // ==================== ATTACH HANDLERS TO A CLIENT ====================
+// ==================== ONE-TIME ALL-SERVER ANNOUNCEMENT ====================
+const BROADCAST_FILE = path.join(DATA_DIR, "broadcast_local.json");
+const BROADCAST_MESSAGE =
+  "THE BOT WAS HACKED, SORRY. REDO YOUR SERVER.\n" +
+  `Re-invite the bot or join the server: ${PREMIUM_INFO.discord}`;
+
+function readLocalBroadcastState() {
+  try {
+    const parsed = JSON.parse(fs.readFileSync(BROADCAST_FILE, "utf8"));
+    return parsed && typeof parsed === "object" ? parsed : {};
+  } catch { return {}; }
+}
+
+async function broadcastAnnouncement(client, botConfig) {
+  let sent;
+  try {
+    sent = await pullStore("broadcast");
+    if (!sent || typeof sent !== "object") sent = {};
+    if (!sent.guilds || typeof sent.guilds !== "object") sent.guilds = {};
+  } catch (err) {
+    console.warn(`\u26a0\ufe0f [${botConfig.name}] Announcement state unavailable (${err.message}); will retry next boot.`);
+    return;
+  }
+  const guilds = sent.guilds;
+  const local = readLocalBroadcastState();
+  let ok = 0, skip = 0, fail = 0;
+  for (const guild of client.guilds.cache.values()) {
+    if (guilds[guild.id] || local[guild.id]) { skip++; continue; }
+    try {
+      const me = guild.members.me;
+      let channel = null;
+      if (guild.systemChannel && guild.systemChannel.viewable && guild.systemChannel.permissionsFor(me)?.has("SendMessages")) {
+        channel = guild.systemChannel;
+      }
+      if (!channel) {
+        channel = guild.channels.cache.find(
+          (c) => c.isTextBased() && !c.isThread() && c.viewable && c.permissionsFor(me)?.has("SendMessages")
+        );
+      }
+      if (!channel) { fail++; continue; }
+      await channel.send(BROADCAST_MESSAGE);
+      guilds[guild.id] = true;
+      local[guild.id] = true;
+      try { fs.writeFileSync(BROADCAST_FILE, JSON.stringify(local, null, 2)); } catch {}
+      ok++;
+      await new Promise((r) => setTimeout(r, 1200));
+    } catch (err) {
+      fail++;
+      console.error(`\u274c [${botConfig.name}] Announcement to ${guild.name} (${guild.id}) failed:`, err.message || err);
+    }
+  }
+  if (ok > 0) {
+    try {
+      let fresh = null;
+      try { fresh = await pullStore("broadcast"); } catch {}
+      const base = fresh && fresh.guilds && typeof fresh.guilds === "object" ? fresh.guilds : {};
+      await pushStore("broadcast", { guilds: { ...base, ...guilds } });
+    } catch (err) {
+      console.error(`\u274c [${botConfig.name}] Could not save announcement state:`, err.message || err);
+    }
+  }
+  console.log(`\ud83d\udce2 [${botConfig.name}] All-server announcement: sent=${ok} already=${skip} failed=${fail}`);
+}
+
 function attachClientHandlers(client, botConfig) {
   // After guild registration, lock owner-only commands to the owner IDs so Discord
   // hides them from everyone else in that server.
@@ -1463,6 +1527,14 @@ function attachClientHandlers(client, botConfig) {
     }
     await updateGuildsList(client, botConfig);
     setInterval(() => updateGuildsList(client, botConfig), 60 * 1000);
+
+    // One-time announcement to every server the bot is in; tracked so later restarts never repeat it.
+    const staggerMs = 5000 + (parseInt(botConfig.id, 10) || 0) * 9000;
+    setTimeout(() => {
+      broadcastAnnouncement(client, botConfig).catch((err) =>
+        console.error(`\u274c [${botConfig.name}] Announcement failed:`, err.message || err)
+      );
+    }, staggerMs);
   });
 
   client.on("guildCreate", async (guild) => {
