@@ -1343,6 +1343,15 @@ const commands = [
   new SlashCommandBuilder()
     .setName("projects")
     .setDescription("List every project with its panel, whitelist count and free-mode state"),
+  new SlashCommandBuilder()
+    .setName("whitelistrole")
+    .setDescription("Set the buyer role for a script panel in this server")
+    .addRoleOption(o => o.setName("role").setDescription("Role given to users with a key").setRequired(true)),
+  new SlashCommandBuilder()
+    .setName("resetwhid")
+    .setDescription("Reset HWID for a user or an entire role (server owner / admin only)")
+    .addUserOption(o => o.setName("user").setDescription("User whose HWID should be reset").setRequired(false))
+    .addRoleOption(o => o.setName("role").setDescription("Role whose members' HWIDs should be reset").setRequired(false)),
 ].map(c => c.toJSON()).concat(extras.commands);
 
 
@@ -2967,26 +2976,6 @@ ${sharedLoader}
         if (!interaction.member.permissions.has(PermissionFlagsBits.Administrator)) {
           return interaction.reply({ content: "❌ Admin only.", ephemeral: true }).catch(() => {});
         }
-        const rawRole = interaction.options.getRole("role");
-        const checked = validateRoleOption(interaction, rawRole);
-        if (!checked.ok) {
-          return interaction.reply({ content: checked.error, ephemeral: true }).catch(() => {});
-        }
-        const role = checked.role;
-        const cfg = readConfig();
-        if (!cfg[interaction.guildId]) cfg[interaction.guildId] = {};
-        cfg[interaction.guildId].whitelistRole = String(role.id);
-        writeConfig(cfg);
-        return interaction.reply({
-          content: `✅ Role **${role.name}** is now the bot admin role.`,
-          ephemeral: true
-        }).catch(() => {});
-      }
-
-      if (commandName === "setbuyerrole") {
-        if (!interaction.member.permissions.has(PermissionFlagsBits.Administrator)) {
-          return interaction.reply({ content: "❌ Admin only.", ephemeral: true }).catch(() => {});
-        }
         await interaction.deferReply({ ephemeral: true }).catch(() => {});
         try {
           const rawRole = interaction.options.getRole("role");
@@ -3702,9 +3691,11 @@ ${sharedLoader}
         }
       }
 
-      if (commandName === "resethwid") {
-        if (!hasPermission(interaction.member, interaction.guildId)) {
-          return interaction.reply({ content: "❌ No permission.", ephemeral: true }).catch(() => {});
+      if (commandName === "resetwhid") {
+        if (!interaction.guild) return interaction.reply({ content: "❌ Use this command in a server.", ephemeral: true }).catch(() => {});
+        const isServerOwner = String(interaction.guild.ownerId) === String(interaction.user.id);
+        if (!isServerOwner && !interaction.member.permissions.has(PermissionFlagsBits.Administrator)) {
+          return interaction.reply({ content: "❌ Server owners and Administrators only.", ephemeral: true }).catch(() => {});
         }
         await interaction.deferReply({ ephemeral: true }).catch(() => {});
         try {
