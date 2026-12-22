@@ -1356,6 +1356,10 @@ const commands = [
     .setName("setpanel")
     .setDescription("Set up a script panel with usage instructions")
     .addStringOption(o => o.setName("title").setDescription("Panel title").setRequired(true)),
+  new SlashCommandBuilder()
+    .setName("setwhitelistchannel")
+    .setDescription("Set the channel used for whitelist messages")
+    .addChannelOption(o => o.setName("channel").setDescription("Channel to use").addChannelTypes(ChannelType.GuildText, ChannelType.GuildAnnouncement).setRequired(true)),
 ].map(c => c.toJSON()).concat(extras.commands);
 
 
