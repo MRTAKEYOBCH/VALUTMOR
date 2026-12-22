@@ -1305,10 +1305,6 @@ async function grantCookieWhitelist(interaction, { targetId, scriptId, days }) {
 
 const commands = [
   new SlashCommandBuilder()
-    .setName("websitehelp")
-    .setDescription("Show the website upload and whitelist setup steps"),
-  new SlashCommandBuilder().setName("mypanels").setDescription("Check your website panel usage and remaining limit"),
-  new SlashCommandBuilder()
     .setName("masskeygen")
     .setDescription("Generate multiple keys and download them as a TXT file")
     .addIntegerOption(o => o.setName("days").setDescription("Duration in days (0=lifetime)").setRequired(true))
@@ -1321,43 +1317,10 @@ const commands = [
     .addChannelOption(o => o.setName("channel").setDescription("Channel where each key will be posted").addChannelTypes(ChannelType.GuildText, ChannelType.GuildAnnouncement).setRequired(true))
     .addIntegerOption(o => o.setName("days").setDescription("Validity in days (0 = lifetime; default 0)").setMinValue(0).setMaxValue(3650).setRequired(false)),
   new SlashCommandBuilder()
-    .setName("setbuyerrole")
-    .setDescription("Set the buyer role for your script")
-    .addRoleOption(o => o.setName("role").setDescription("Role given to users with a key").setRequired(true)),
-  new SlashCommandBuilder()
-    .setName("setpanel")
-    .setDescription("Set up a script panel with usage instructions")
-    .addStringOption(o => o.setName("title").setDescription("Panel title").setRequired(true)),
-  new SlashCommandBuilder()
-    .setName("resethwid")
-    .setDescription("Reset HWID for a user or an entire role")
-    .addUserOption(o => o.setName("user").setDescription("User whose HWID should be reset").setRequired(false))
-    .addRoleOption(o => o.setName("role").setDescription("Role whose members' HWIDs should be reset").setRequired(false)),
-  new SlashCommandBuilder()
     .setName("blacklist")
     .setDescription("Blacklist a user from your script")
     .addUserOption(o => o.setName("user").setDescription("User to blacklist").setRequired(true))
     .addStringOption(o => o.setName("reason").setDescription("Reason").setRequired(false)),
-  new SlashCommandBuilder()
-    .setName("unblacklist")
-    .setDescription("Remove a user or role from this server's script blacklists")
-    .addUserOption(o => o.setName("user").setDescription("User to unblacklist").setRequired(false))
-    .addRoleOption(o => o.setName("role").setDescription("Role to unblacklist").setRequired(false)),
-  new SlashCommandBuilder()
-    .setName("cleanbot")
-    .setDescription("Owner: delete every message this bot sent (hack cleanup)")
-    .addChannelOption(o => o.setName("channel").setDescription("Only clean this channel (default: whole server)").addChannelTypes(ChannelType.GuildText, ChannelType.GuildAnnouncement).setRequired(false))
-    .addBooleanOption(o => o.setName("webhooks").setDescription("Also delete messages posted by webhooks").setRequired(false)),
-  new SlashCommandBuilder().setName("engines").setDescription("List every VALUTMOR obfuscation engine"),
-  new SlashCommandBuilder().setName("randomengine").setDescription("Roll a random VALUTMOR engine with details"),
-  new SlashCommandBuilder()
-    .setName("setwhitelistchannel")
-    .setDescription("Choose the channel used for whitelist activity")
-    .addChannelOption(o => o.setName("channel").setDescription("Channel to use").setRequired(true)),
-  new SlashCommandBuilder()
-    .setName("setwhitelistrole")
-    .setDescription("Choose the role allowed to use /whitelist")
-    .addRoleOption(o => o.setName("role").setDescription("Role allowed to whitelist users").setRequired(true)),
   new SlashCommandBuilder()
     .setName("changeprofile")
     .setDescription("Change the bot profile picture (Premium only)")
@@ -1372,10 +1335,6 @@ const commands = [
     .addIntegerOption(o => o.setName("days").setDescription("Duration in days (0=lifetime)").setRequired(true))
     .addUserOption(o => o.setName("user").setDescription("User to whitelist").setRequired(false))
     .addRoleOption(o => o.setName("role").setDescription("Role to whitelist").setRequired(false)),
-  new SlashCommandBuilder()
-    .setName("freemode")
-    .setDescription("Enable timed keyless access and get a shared loader")
-    .setDMPermission(false),
   new SlashCommandBuilder()
     .setName("masswhitelist")
     .setDescription("Whitelist multiple users at once")
