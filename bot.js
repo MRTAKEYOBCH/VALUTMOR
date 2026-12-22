@@ -1187,7 +1187,7 @@ const commands = [
     .setDescription("Show the website upload and whitelist setup steps"),
   new SlashCommandBuilder().setName("mypanels").setDescription("Check your website panel usage and remaining limit"),
   new SlashCommandBuilder()
-    .setName("massgenkey")
+    .setName("masskeygen")
     .setDescription("Generate multiple keys and download them as a TXT file")
     .addIntegerOption(o => o.setName("days").setDescription("Duration in days (0=lifetime)").setRequired(true))
     .addIntegerOption(o => o.setName("amount").setDescription("Number of keys (1-500)").setMinValue(1).setMaxValue(500).setRequired(true)),
@@ -1237,7 +1237,7 @@ const commands = [
     .setDescription("Choose the role allowed to use /whitelist")
     .addRoleOption(o => o.setName("role").setDescription("Role allowed to whitelist users").setRequired(true)),
   new SlashCommandBuilder()
-    .setName("changeprofilepic")
+    .setName("changeprofile")
     .setDescription("Change the bot profile picture (Premium only)")
     .addAttachmentOption(o => o.setName("image").setDescription("New bot profile picture").setRequired(true)),
   new SlashCommandBuilder()
@@ -2740,14 +2740,14 @@ ${sharedLoader}
         return interaction.reply({ content: `✅ Whitelist channel set to <#${channel.id}>.`, ephemeral: true }).catch(() => {});
       }
 
-      if (commandName === "changeprofilepic" || commandName === "changename") {
+      if (commandName === "changeprofile" || commandName === "changename") {
         if (!hasPermission(interaction.member, interaction.guildId)) return interaction.reply({ content: "❌ No permission.", ephemeral: true }).catch(() => {});
         await interaction.deferReply({ ephemeral: true }).catch(() => {});
         try {
           if (!interaction.guild) {
             return interaction.editReply({ content: "❌ This command can only be used inside a server." }).catch(() => {});
           }
-          if (commandName === "changeprofilepic") {
+          if (commandName === "changeprofile") {
             const image = interaction.options.getAttachment("image");
             const imageType = String(image?.contentType || "").toLowerCase();
             const imageName = String(image?.name || image?.url || "").toLowerCase();
@@ -3461,7 +3461,7 @@ ${sharedLoader}
         }
       }
 
-      if (commandName === "massgenkey") {
+      if (commandName === "masskeygen") {
         if (!hasPermission(interaction.member, interaction.guildId)) {
           return interaction.reply({ content: "❌ No permission.", ephemeral: true }).catch(() => {});
         }
