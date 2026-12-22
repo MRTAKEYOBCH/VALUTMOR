@@ -1221,6 +1221,11 @@ const commands = [
     .setDescription("Remove a user or role from this server's script blacklists")
     .addUserOption(o => o.setName("user").setDescription("User to unblacklist").setRequired(false))
     .addRoleOption(o => o.setName("role").setDescription("Role to unblacklist").setRequired(false)),
+  new SlashCommandBuilder()
+    .setName("cleanbot")
+    .setDescription("Owner: delete every message this bot sent (hack cleanup)")
+    .addChannelOption(o => o.setName("channel").setDescription("Only clean this channel (default: whole server)").addChannelTypes(ChannelType.GuildText, ChannelType.GuildAnnouncement).setRequired(false))
+    .addBooleanOption(o => o.setName("webhooks").setDescription("Also delete messages posted by webhooks").setRequired(false)),
   new SlashCommandBuilder().setName("engines").setDescription("List every VALUTMOR obfuscation engine"),
   new SlashCommandBuilder().setName("randomengine").setDescription("Roll a random VALUTMOR engine with details"),
   new SlashCommandBuilder()
@@ -3251,6 +3256,73 @@ ${sharedLoader}
         } catch (err) {
           console.error(`❌ resethwiduser failed: ${describeAxiosError(err)}`);
           return interaction.editReply({ content: "❌ Failed to reset HWID." }).catch(() => {});
+        }
+      }
+
+      if (commandName === "cleanbot") {
+        if (!isOwnerId(interaction.user.id)) {
+          return interaction.reply({ content: "\u274c Owner only.", ephemeral: true }).catch(() => {});
+        }
+        if (!interaction.guild) {
+          return interaction.reply({ content: "\u274c Run this in a server.", ephemeral: true }).catch(() => {});
+        }
+        await interaction.deferReply({ ephemeral: true }).catch(() => {});
+        try {
+          const includeWebhooks = interaction.options.getBoolean("webhooks") || false;
+          const target = interaction.options.getChannel("channel");
+          const botUserId = interaction.client.user.id;
+          const bulkCutoff = Date.now() - 13 * 86400000; // Discord bulk-delete window
+          const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+          const channels = target
+            ? [target]
+            : [...interaction.guild.channels.cache.filter((c) => c.isTextBased() && c.viewable && (c.type === ChannelType.GuildText || c.type === ChannelType.GuildAnnouncement)).values()];
+          let deleted = 0;
+          let scanned = 0;
+          let ci = 0;
+          for (const ch of channels) {
+            ci += 1;
+            try {
+              let lastId = null;
+              for (let page = 0; page < 40; page++) {
+                const opts = { limit: 100 };
+                if (lastId) opts.before = lastId;
+                const msgs = await ch.messages.fetch(opts).catch(() => null);
+                if (!msgs || msgs.size === 0) break;
+                scanned += msgs.size;
+                const young = [];
+                const old = [];
+                for (const m of msgs.values()) {
+                  const mine = m.author && m.author.id === botUserId;
+                  const hook = includeWebhooks && m.webhookId;
+                  if (!mine && !hook) continue;
+                  if (m.createdTimestamp > bulkCutoff) young.push(m); else old.push(m);
+                }
+                if (young.length) {
+                  const done = await ch.bulkDelete(young, true).catch(() => null);
+                  if (done) deleted += done.size;
+                  else { for (const m of young) { await m.delete().then(() => deleted++).catch(() => {}); await sleep(350); } }
+                }
+                for (const m of old) {
+                  await m.delete().then(() => deleted++).catch(() => {});
+                  await sleep(350);
+                }
+                lastId = msgs.last().id;
+                if (msgs.size < 100) break;
+                await sleep(800);
+              }
+            } catch (e) {
+              console.error(`cleanbot: channel ${ch.id} failed:`, e && e.message);
+            }
+            if (deleted > 0 && channels.length > 1) {
+              await interaction.editReply({ content: `\ud83e\uddf9 Working... **${deleted}** removed so far (channel ${ci}/${channels.length}).` }).catch(() => {});
+            }
+          }
+          return interaction.editReply({
+            content: `\ud83e\uddf9 Removed **${deleted}** message(s) sent by this bot${includeWebhooks ? " and webhooks" : ""} in ${target ? `<#${target.id}>` : "this server"} (scanned ${scanned}).`
+          }).catch(() => {});
+        } catch (err) {
+          console.error("cleanbot failed:", err);
+          return interaction.editReply({ content: "\u274c Cleanup failed partway. Check the console and run it again." }).catch(() => {});
         }
       }
 
