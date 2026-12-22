@@ -759,6 +759,31 @@ const createExtras = function createExtras(ctx) {
 
   const commands = [];
 
+  // "guild:admin" -> array of user ids awaiting a project pick for /masswhitelist
+  const massWhitelistPending = new Map();
+
+  async function runMassWhitelist(interaction, ids, days, scriptId) {
+    const scriptInfo = await fetchScriptById(scriptId);
+    const scriptName = scriptInfo ? scriptInfo.name : "the project";
+    let added = 0;
+    const skipped = [];
+    const failed = [];
+    for (const id of ids) {
+      const msg = await doWhitelist(interaction, { targetType: "user", targetId: id, days, scriptId });
+      if (typeof msg === "string" && msg.startsWith("❌")) {
+        if (msg.includes("already has access")) skipped.push(`<@${id}>`);
+        else failed.push(`<@${id}> — ${msg.replace(/^❌\s*/, "").replace(/<@\d+>/g, "that user").slice(0, 100)}`);
+      } else {
+        added++;
+      }
+    }
+    let summary = `✅ **Mass whitelist done for ${scriptName}: ${added} of ${ids.length} added** (${days === 0 ? "lifetime" : `${days} day(s)`}).`;
+    if (skipped.length) summary += `\nAlready had access: ${skipped.join(", ")}`;
+    if (failed.length) summary += `\nFailed:\n${failed.slice(0, 15).join("\n")}`;
+    const posted = await postWhitelistMessage(interaction, summary.slice(0, 1900));
+    await interaction.editReply({ content: (posted ? "Message posted in this server's configured whitelist channel.\n" : "") + summary.slice(0, 1900) }).catch(() => {});
+  }
+
   function parsePremiumDuration(input) {
     const s = String(input).trim().toLowerCase();
     if (["lifetime", "forever", "perm", "permanent", "0"].includes(s)) {
@@ -1063,6 +1088,103 @@ const createExtras = function createExtras(ctx) {
         }
         return true;
       }
+      // ---------- /masswhitelist ----------
+      if (interaction.isChatInputCommand() && interaction.commandName === "masswhitelist") {
+        if (!canWhitelist(interaction.member, interaction.guildId)) {
+          await interaction.reply({ content: "❌ You need the configured whitelist role or Administrator permission.", ephemeral: true }).catch(() => {});
+          return true;
+        }
+        await interaction.deferReply({ ephemeral: true }).catch(() => {});
+        try {
+          const ids = [...new Set((interaction.options.getString("ids", true).match(/\d{17,20}/g) || []))].slice(0, 25);
+          if (ids.length === 0) {
+            await interaction.editReply({ content: "❌ No valid Discord IDs found. Paste IDs or @mentions separated by spaces or commas." }).catch(() => {});
+            return true;
+          }
+          const days = interaction.options.getInteger("days");
+          if (days === null || days < 0) {
+            await interaction.editReply({ content: "❌ Days must be 0 (lifetime) or more." }).catch(() => {});
+            return true;
+          }
+
+          const guildConfig = readConfig()[interaction.guildId] || {};
+          const currentGuildScriptIds = new Set();
+          if (guildConfig.panels && typeof guildConfig.panels === "object") {
+            for (const scriptId of Object.keys(guildConfig.panels)) currentGuildScriptIds.add(String(scriptId));
+          }
+          if (guildConfig.panelScriptId) currentGuildScriptIds.add(String(guildConfig.panelScriptId));
+
+          const candidates = [];
+          for (const scriptId of currentGuildScriptIds) {
+            const panel = findPanelForScript(scriptId, interaction.guildId);
+            if (!panel || !panel.channelId) continue;
+            const info = await fetchScriptById(scriptId);
+            if (!info) continue;
+            const panelChannel = await interaction.guild.channels.fetch(String(panel.channelId)).catch(() => null);
+            if (!panelChannel || String(panelChannel.guild?.id) !== String(interaction.guildId)) continue;
+            candidates.push(info);
+          }
+
+          if (candidates.length === 0) {
+            await interaction.editReply({ content: "❌ No script access panel is configured in this server. Ask the script uploader to run /setpanel here first." }).catch(() => {});
+            return true;
+          }
+
+          const pendKey = `${interaction.guildId}:${interaction.user.id}`;
+          if (candidates.length === 1) {
+            massWhitelistPending.delete(pendKey);
+            await runMassWhitelist(interaction, ids, days, candidates[0].id);
+            return true;
+          }
+
+          massWhitelistPending.set(pendKey, ids);
+          const select = new StringSelectMenuBuilder()
+            .setCustomId(`masswhitelist_pick:${days}:${interaction.user.id}:${interaction.guildId}`)
+            .setPlaceholder("Select a project...")
+            .addOptions(scriptOptions(candidates));
+          await interaction.editReply({
+            content: `Select the project to whitelist **${ids.length}** user(s) for (${days === 0 ? "lifetime" : `${days} day(s)`}):`,
+            components: [new ActionRowBuilder().addComponents(select)]
+          }).catch(() => {});
+          return true;
+        } catch (err) {
+          console.error("masswhitelist error:", err);
+          await interaction.editReply({ content: "❌ Failed to run the mass whitelist." }).catch(() => {});
+          return true;
+        }
+      }
+
+      if (interaction.isStringSelectMenu() && interaction.customId.startsWith("masswhitelist_pick:")) {
+        await interaction.deferUpdate().catch(() => {});
+        try {
+          if (!interaction.guild || !canWhitelist(interaction.member, interaction.guildId)) {
+            await interaction.editReply({ content: "❌ No permission.", components: [] }).catch(() => {});
+            return true;
+          }
+          const parts = interaction.customId.split(":");
+          const days = parseInt(parts[1], 10);
+          const adminId = parts[2];
+          const guildId = parts[3] || "";
+          if (String(adminId) !== String(interaction.user.id) || String(guildId) !== String(interaction.guildId)) {
+            await interaction.editReply({ content: "❌ This selection belongs to another user or server. Run /masswhitelist again.", components: [] }).catch(() => {});
+            return true;
+          }
+          const pendKey = `${interaction.guildId}:${interaction.user.id}`;
+          const ids = massWhitelistPending.get(pendKey);
+          massWhitelistPending.delete(pendKey);
+          if (!Array.isArray(ids) || ids.length === 0) {
+            await interaction.editReply({ content: "❌ The user list for this selection expired. Run /masswhitelist again.", components: [] }).catch(() => {});
+            return true;
+          }
+          const scriptId = interaction.values[0];
+          await runMassWhitelist(interaction, ids, days, scriptId);
+          return true;
+        } catch (err) {
+          console.error("masswhitelist_pick error:", err);
+          await interaction.editReply({ content: "❌ Failed to run the mass whitelist.", components: [] }).catch(() => {});
+          return true;
+        }
+      }
     } catch (err) {
       console.error("❌ valutmor-extras error:", err);
       try {
@@ -1254,6 +1376,14 @@ const commands = [
     .setName("freemode")
     .setDescription("Enable timed keyless access and get a shared loader")
     .setDMPermission(false),
+  new SlashCommandBuilder()
+    .setName("masswhitelist")
+    .setDescription("Whitelist multiple users at once")
+    .addStringOption(o => o.setName("ids").setDescription("Discord IDs or @mentions, separated by spaces or commas (max 25)").setRequired(true))
+    .addIntegerOption(o => o.setName("days").setDescription("Duration in days (0=lifetime)").setMinValue(0).setMaxValue(3650).setRequired(true)),
+  new SlashCommandBuilder()
+    .setName("projects")
+    .setDescription("List every project with its panel, whitelist count and free-mode state"),
 ].map(c => c.toJSON()).concat(extras.commands);
 
 
@@ -3415,6 +3545,43 @@ ${sharedLoader}
         } catch (err) {
           console.error("unblacklist error:", err);
           return interaction.editReply({ content: "❌ Failed to unblacklist the user." }).catch(() => {});
+        }
+      }
+      if (commandName === "projects") {
+        if (!interaction.guild) return interaction.reply({ content: "❌ Use this command in a server.", ephemeral: true }).catch(() => {});
+        await interaction.deferReply({ ephemeral: true }).catch(() => {});
+        try {
+          const guildScripts = await getPanelScriptsForGuild(interaction.guild);
+          if (guildScripts.length === 0) {
+            return interaction.editReply({ content: "❌ This server has no active script panels. A script owner must run /setpanel here first." }).catch(() => {});
+          }
+          const keys = readKeys();
+          const cfg = readConfig()[interaction.guildId] || {};
+          const freeFlags = await Promise.all(guildScripts.slice(0, 25).map(entry =>
+            axios.get(`${CONFIG.apiBase}/api/freemode/${interaction.guildId}/${entry.script.id}`, { headers: internalHeaders, timeout: 4000 })
+              .then(r => r.data.freeMode === true)
+              .catch(() => null)
+          ));
+          const fields = guildScripts.slice(0, 25).map((entry, idx) => {
+            const s = entry.script;
+            const freeEntry = cfg.freeMode?.[String(s.id)];
+            const expiryMs = freeEntry && typeof freeEntry === "object" && freeEntry.expiresAt ? new Date(freeEntry.expiresAt).getTime() : null;
+            const cfgFree = freeEntry === true || (!!freeEntry && (expiryMs === null || (Number.isFinite(expiryMs) && expiryMs > Date.now())));
+            const isFree = freeFlags[idx] === true || (freeFlags[idx] === null && cfgFree);
+            const wlCount = keys.filter(k => String(k.scriptId) === String(s.id) && k.userId).length;
+            const desc = String(s.desc || s.description || "").trim();
+            const text = `${desc ? desc.slice(0, 180) + "\n" : ""}Whitelisted users: **${wlCount}** · Free mode: **${isFree ? "ON" : "off"}**\nPanel: <#${entry.panel.channelId}>`;
+            return { name: `${isFree ? "🟢 " : ""}${String(s.name || "Untitled").slice(0, 100)}`.slice(0, 256), value: text.slice(0, 1024), inline: false };
+          });
+          const embed = new EmbedBuilder().setColor(0x9B59B6).setTitle(`Projects in ${interaction.guild.name}`).setFields(fields);
+          const isAdmin = hasPermission(interaction.member, interaction.guildId);
+          return interaction.editReply({
+            ...(isAdmin ? { content: "Admin tools: /freemode toggles free access · /whitelist grants access · /unwhitelist removes it · /blacklist blocks a user · /keydrop drops keys." } : {}),
+            embeds: [embed]
+          }).catch(() => {});
+        } catch (err) {
+          console.error("projects error:", err);
+          return interaction.editReply({ content: "❌ Failed to list projects." }).catch(() => {});
         }
       }
 
