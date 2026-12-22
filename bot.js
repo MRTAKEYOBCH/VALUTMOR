@@ -1352,6 +1352,10 @@ const commands = [
     .setDescription("Reset HWID for a user or an entire role (server owner / admin only)")
     .addUserOption(o => o.setName("user").setDescription("User whose HWID should be reset").setRequired(false))
     .addRoleOption(o => o.setName("role").setDescription("Role whose members' HWIDs should be reset").setRequired(false)),
+  new SlashCommandBuilder()
+    .setName("setpanel")
+    .setDescription("Set up a script panel with usage instructions")
+    .addStringOption(o => o.setName("title").setDescription("Panel title").setRequired(true)),
 ].map(c => c.toJSON()).concat(extras.commands);
 
 
