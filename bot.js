@@ -759,41 +759,6 @@ const createExtras = function createExtras(ctx) {
 
   const commands = [];
 
-  // Pending bits carried from a slash command to its select-menu step.
-  const pendingKeyAssign = new Map(); // "guild:admin" -> key string to assign instead of generating one
-  const massWhitelistPending = new Map(); // "guild:admin" -> array of user ids awaiting a project pick
-
-  function assignedKeyLine(assignKey, targetId, scriptId) {
-    if (!assignKey) return "";
-    try {
-      const row = readKeys().find(k => String(k.key).toLowerCase() === String(assignKey).toLowerCase() && String(k.userId) === String(targetId) && String(k.scriptId) === String(scriptId));
-      if (row) return `\n🔑 Assigned key: \`${row.key}\``;
-    } catch {}
-    return "";
-  }
-
-  async function runMassWhitelist(interaction, ids, days, scriptId) {
-    const scriptInfo = await fetchScriptById(scriptId);
-    const scriptName = scriptInfo ? scriptInfo.name : "the project";
-    let added = 0;
-    const skipped = [];
-    const failed = [];
-    for (const id of ids) {
-      const msg = await doWhitelist(interaction, { targetType: "user", targetId: id, days, scriptId });
-      if (typeof msg === "string" && msg.startsWith("❌")) {
-        if (msg.includes("already has access")) skipped.push(`<@${id}>`);
-        else failed.push(`<@${id}> — ${msg.replace(/^❌\s*/, "").replace(/<@\d+>/g, "that user").slice(0, 100)}`);
-      } else {
-        added++;
-      }
-    }
-    let summary = `✅ **Mass whitelist done for ${scriptName}: ${added} of ${ids.length} added** (${days === 0 ? "lifetime" : `${days} day(s)`}).`;
-    if (skipped.length) summary += `\nAlready had access: ${skipped.join(", ")}`;
-    if (failed.length) summary += `\nFailed:\n${failed.slice(0, 15).join("\n")}`;
-    const posted = await postWhitelistMessage(interaction, summary.slice(0, 1900));
-    await interaction.editReply({ content: (posted ? "Message posted in this server's configured whitelist channel.\n" : "") + summary.slice(0, 1900) }).catch(() => {});
-  }
-
   function parsePremiumDuration(input) {
     const s = String(input).trim().toLowerCase();
     if (["lifetime", "forever", "perm", "permanent", "0"].includes(s)) {
@@ -825,7 +790,7 @@ const createExtras = function createExtras(ctx) {
   }
 
   // ⭐ UPDATED: Whitelist publik dengan ping user/role + link panel
-  async function doWhitelist(interaction, { targetType, targetId, days, scriptId, assignKey = null }) {
+  async function doWhitelist(interaction, { targetType, targetId, days, scriptId }) {
     const scriptInfo = await fetchScriptById(scriptId);
     if (!scriptInfo) return "❌ That script no longer exists.";
 
@@ -877,24 +842,12 @@ const createExtras = function createExtras(ctx) {
       let username = null;
       try { username = (await interaction.client.users.fetch(targetId)).username; } catch {}
 
-      if (assignKey) {
-        const claimed = keys.find(k => String(k.key).toLowerCase() === String(assignKey).toLowerCase());
-        if (!claimed) return "❌ That key doesn't exist in the key list.";
-        if (claimed.userId) return "❌ That key is already assigned to someone.";
-        if (String(claimed.scriptId) !== String(scriptId)) return `❌ That key belongs to a different project, not **${scriptInfo.name}**.`;
-        if (claimed.expiry && new Date(claimed.expiry) < new Date()) return "❌ That key has expired.";
-        if (claimed.hwid) return "❌ That key is already redeemed.";
-        claimed.userId = String(targetId);
-        claimed.username = username;
-        claimed.createdBy = claimed.createdBy || interaction.user.id;
-      } else {
-        keys.push({
-          key: generateKey(), hwid: null,
-          userId: String(targetId), username, scriptId,
-          redeemedAt: new Date().toISOString(), expiry,
-          createdAt: new Date().toISOString(), createdBy: interaction.user.id
-        });
-      }
+      keys.push({
+        key: generateKey(), hwid: null,
+        userId: String(targetId), username, scriptId,
+        redeemedAt: new Date().toISOString(), expiry,
+        createdAt: new Date().toISOString(), createdBy: interaction.user.id
+      });
       const keyWrite = writeKeys(keys);
       const pendingKeys = readKeys();
       if (!(await keyWrite)) {
@@ -993,9 +946,6 @@ const createExtras = function createExtras(ctx) {
         const targetUser = interaction.options.getUser("user");
         const targetRole = interaction.options.getRole("role");
         const days = interaction.options.getInteger("days");
-        const assignKey = (interaction.options.getString("key") || "").trim();
-        const pendKey = `${interaction.guildId}:${interaction.user.id}`;
-        if (assignKey) pendingKeyAssign.set(pendKey, assignKey); else pendingKeyAssign.delete(pendKey);
 
         if (!targetUser && !targetRole) {
           await interaction.editReply({ content: "❌ Select a **user** or a **role**!" }).catch(() => {});
@@ -1052,13 +1002,12 @@ const createExtras = function createExtras(ctx) {
         }
 
         if (candidates.length === 1) {
-          const msg = await doWhitelist(interaction, { targetType, targetId, days, scriptId: candidates[0].id, assignKey });
-          pendingKeyAssign.delete(pendKey);
+          const msg = await doWhitelist(interaction, { targetType, targetId, days, scriptId: candidates[0].id });
           const isError = typeof msg === "string" && msg.startsWith("❌");
           if (!isError) {
             const posted = await postWhitelistMessage(interaction, msg);
             await interaction.editReply({
-              content: (posted ? `✅ Whitelist done for **${interaction.guild.name}**. Message posted in this server's configured whitelist channel.` : msg) + assignedKeyLine(assignKey, targetId, candidates[0].id)
+              content: posted ? `✅ Whitelist done for **${interaction.guild.name}**. Message posted in this server's configured whitelist channel.` : msg
             }).catch(() => {});
           } else {
             await interaction.editReply({ content: msg }).catch(() => {});
@@ -1091,8 +1040,6 @@ const createExtras = function createExtras(ctx) {
         const [, targetType, targetId, daysStr] = interaction.customId.split(":");
         const days = parseInt(daysStr, 10);
         const scriptId = interaction.values[0];
-        const pendKey = `${interaction.guildId}:${interaction.user.id}`;
-        const assignKey = pendingKeyAssign.get(pendKey) || null;
 
         const guildPanel = findPanelForScript(scriptId, interaction.guildId);
         if (!guildPanel?.channelId) {
@@ -1103,116 +1050,18 @@ const createExtras = function createExtras(ctx) {
           return true;
         }
 
-        const msg = await doWhitelist(interaction, { targetType, targetId, days, scriptId, assignKey });
-        pendingKeyAssign.delete(pendKey);
+        const msg = await doWhitelist(interaction, { targetType, targetId, days, scriptId });
         const isError = typeof msg === "string" && msg.startsWith("❌");
         if (!isError) {
           const posted = await postWhitelistMessage(interaction, msg);
           await interaction.editReply({
-            content: (posted ? `✅ Whitelist done for **${interaction.guild.name}**. Message posted in this server's configured whitelist channel.` : msg) + assignedKeyLine(assignKey, targetId, scriptId),
+            content: posted ? `✅ Whitelist done for **${interaction.guild.name}**. Message posted in this server's configured whitelist channel.` : msg,
             components: []
           }).catch(() => {});
         } else {
           await interaction.editReply({ content: msg, components: [] }).catch(() => {});
         }
         return true;
-      }
-      // ---------- /mass-whitelist ----------
-      if (interaction.isChatInputCommand() && interaction.commandName === "mass-whitelist") {
-        if (!canWhitelist(interaction.member, interaction.guildId)) {
-          await interaction.reply({ content: "❌ You need the configured whitelist role or Administrator permission.", ephemeral: true }).catch(() => {});
-          return true;
-        }
-        await interaction.deferReply({ ephemeral: true }).catch(() => {});
-        try {
-          const ids = [...new Set((interaction.options.getString("ids", true).match(/\d{17,20}/g) || []))].slice(0, 25);
-          if (ids.length === 0) {
-            await interaction.editReply({ content: "❌ No valid Discord IDs found. Paste IDs or @mentions separated by spaces or commas." }).catch(() => {});
-            return true;
-          }
-          const days = interaction.options.getInteger("days");
-          if (days === null || days < 0) {
-            await interaction.editReply({ content: "❌ Days must be 0 (lifetime) or more." }).catch(() => {});
-            return true;
-          }
-
-          const guildConfig = readConfig()[interaction.guildId] || {};
-          const currentGuildScriptIds = new Set();
-          if (guildConfig.panels && typeof guildConfig.panels === "object") {
-            for (const scriptId of Object.keys(guildConfig.panels)) currentGuildScriptIds.add(String(scriptId));
-          }
-          if (guildConfig.panelScriptId) currentGuildScriptIds.add(String(guildConfig.panelScriptId));
-
-          const candidates = [];
-          for (const scriptId of currentGuildScriptIds) {
-            const panel = findPanelForScript(scriptId, interaction.guildId);
-            if (!panel || !panel.channelId) continue;
-            const info = await fetchScriptById(scriptId);
-            if (!info) continue;
-            const panelChannel = await interaction.guild.channels.fetch(String(panel.channelId)).catch(() => null);
-            if (!panelChannel || String(panelChannel.guild?.id) !== String(interaction.guildId)) continue;
-            candidates.push(info);
-          }
-
-          if (candidates.length === 0) {
-            await interaction.editReply({ content: "❌ No script access panel is configured in this server. Ask the script uploader to run /setpanel here first." }).catch(() => {});
-            return true;
-          }
-
-          const pendKey = `${interaction.guildId}:${interaction.user.id}`;
-          if (candidates.length === 1) {
-            massWhitelistPending.delete(pendKey);
-            await runMassWhitelist(interaction, ids, days, candidates[0].id);
-            return true;
-          }
-
-          massWhitelistPending.set(pendKey, ids);
-          const select = new StringSelectMenuBuilder()
-            .setCustomId(`masswhitelist_pick:${days}:${interaction.user.id}:${interaction.guildId}`)
-            .setPlaceholder("Select a project...")
-            .addOptions(scriptOptions(candidates));
-          await interaction.editReply({
-            content: `Select the project to whitelist **${ids.length}** user(s) for (${days === 0 ? "lifetime" : `${days} day(s)`}):`,
-            components: [new ActionRowBuilder().addComponents(select)]
-          }).catch(() => {});
-          return true;
-        } catch (err) {
-          console.error("mass-whitelist error:", err);
-          await interaction.editReply({ content: "❌ Failed to run the mass whitelist." }).catch(() => {});
-          return true;
-        }
-      }
-
-      if (interaction.isStringSelectMenu() && interaction.customId.startsWith("masswhitelist_pick:")) {
-        await interaction.deferUpdate().catch(() => {});
-        try {
-          if (!interaction.guild || !canWhitelist(interaction.member, interaction.guildId)) {
-            await interaction.editReply({ content: "❌ No permission.", components: [] }).catch(() => {});
-            return true;
-          }
-          const parts = interaction.customId.split(":");
-          const days = parseInt(parts[1], 10);
-          const adminId = parts[2];
-          const guildId = parts[3] || "";
-          if (String(adminId) !== String(interaction.user.id) || String(guildId) !== String(interaction.guildId)) {
-            await interaction.editReply({ content: "❌ This selection belongs to another user or server. Run /mass-whitelist again.", components: [] }).catch(() => {});
-            return true;
-          }
-          const pendKey = `${interaction.guildId}:${interaction.user.id}`;
-          const ids = massWhitelistPending.get(pendKey);
-          massWhitelistPending.delete(pendKey);
-          if (!Array.isArray(ids) || ids.length === 0) {
-            await interaction.editReply({ content: "❌ The user list for this selection expired. Run /mass-whitelist again.", components: [] }).catch(() => {});
-            return true;
-          }
-          const scriptId = interaction.values[0];
-          await runMassWhitelist(interaction, ids, days, scriptId);
-          return true;
-        } catch (err) {
-          console.error("masswhitelist_pick error:", err);
-          await interaction.editReply({ content: "❌ Failed to run the mass whitelist.", components: [] }).catch(() => {});
-          return true;
-        }
       }
     } catch (err) {
       console.error("❌ valutmor-extras error:", err);
@@ -1238,6 +1087,41 @@ const extras = createExtras({
   generateKey, parseDuration, formatDuration, describeAxiosError
 });
 
+const ADDITIONAL_UTILITY_COMMANDS = new Set(["myscripts", "mypanels", "websitefaq"]);
+
+async function handleAdditionalUtilityCommand(interaction, commandName) {
+  if (!ADDITIONAL_UTILITY_COMMANDS.has(commandName)) return false;
+  await interaction.deferReply({ ephemeral: true }).catch(() => {});
+  const clean = value => String(value || "Unnamed script").replace(/[@`*_~|]/g, "").slice(0, 100);
+  try {
+    if (commandName === "myscripts") {
+      const scripts = await getScriptsByOwner(interaction.user.id, { bypassCache: true });
+      if (scripts.length === 0) return interaction.editReply({ content: `No scripts found on your website account. Upload one at ${CONFIG.apiBase}/dashboard` }).catch(() => {}), true;
+      const lines = scripts.slice(0, 25).map(script => `• **${clean(script.name)}** — ID: \`${String(script.id).slice(0, 80)}\`${script.enabled === false ? " (disabled)" : ""}`);
+      return interaction.editReply({ content: `**Your website scripts**\n${lines.join("\n")}${scripts.length > 25 ? `\n…and ${scripts.length - 25} more.` : ""}`.slice(0, 1950) }).catch(() => {}), true;
+    }
+
+    if (commandName === "mypanels") {
+      const info = await checkPanelLimit(interaction.user.id);
+      const limitLabel = Number(info.max) >= 999999 ? "Unlimited" : String(info.max);
+      return interaction.editReply({ content: `**Your website panel usage**\nPlan: **${info.plan || "free"}**\nPanels: **${info.count}/${limitLabel}**\nRemaining: **${Number(info.max) >= 999999 ? "Unlimited" : info.remaining}**` }).catch(() => {}), true;
+    }
+
+    if (commandName === "websitefaq") {
+      const row = new ActionRowBuilder().addComponents(
+        new ButtonBuilder().setLabel("Dashboard").setStyle(ButtonStyle.Link).setURL(`${CONFIG.apiBase}/dashboard`),
+        new ButtonBuilder().setLabel("Redeem key").setStyle(ButtonStyle.Link).setURL(`${CONFIG.apiBase}/redeem`)
+      );
+      return interaction.editReply({ content: `**Website FAQ**\n• Upload or manage a script from the dashboard.\n• The uploader runs /setpanel in this server to create its access panel.\n• An Administrator uses /setwhitelistrole to select the whitelist-manager role.\n• That role (and Administrators) can grant access with /whitelist to a user or role.\n• Premium/Ultra script owners can use /freemode to choose a 1-hour to 30-day free window and get one shared loader for everyone.\n• Free mode expires automatically; while enabled, anyone with the loader can access the script.\n• Script source is stored by the website; a panel is needed before the bot can grant access.`, components: [row] }).catch(() => {}), true;
+    }
+
+  } catch (err) {
+    console.error(`${commandName} utility failed:`, err);
+    await interaction.editReply({ content: `❌ Could not complete /${commandName}. Check the website connection and try again.` }).catch(() => {});
+    return true;
+  }
+  return true;
+}
 
 /** Same grant as doWhitelist's "user" branch, but with NO permission gate —
  * used for cookie-drop claims, where the right to grant was already established
@@ -1299,78 +1183,76 @@ async function grantCookieWhitelist(interaction, { targetId, scriptId, days }) {
 
 const commands = [
   new SlashCommandBuilder()
-    .setName("whitelist")
-    .setDescription("Adds a user or role to the whitelist for a project")
-    .addIntegerOption(o => o.setName("days").setDescription("Duration in days (0=lifetime)").setRequired(true))
-    .addUserOption(o => o.setName("user").setDescription("User to whitelist").setRequired(false))
-    .addRoleOption(o => o.setName("role").setDescription("Role to whitelist").setRequired(false))
-    .addStringOption(o => o.setName("key").setDescription("Optional: assign one of your unclaimed keys to this user").setRequired(false))
-    .setDMPermission(false),
+    .setName("websitehelp")
+    .setDescription("Show the website upload and whitelist setup steps"),
+  new SlashCommandBuilder().setName("mypanels").setDescription("Check your website panel usage and remaining limit"),
   new SlashCommandBuilder()
-    .setName("unwhitelist")
-    .setDescription("Removes a user's or role's whitelist from a project")
-    .addUserOption(o => o.setName("user").setDescription("User to un-whitelist").setRequired(false))
-    .addRoleOption(o => o.setName("role").setDescription("Role to un-whitelist").setRequired(false))
-    .setDMPermission(false),
-  new SlashCommandBuilder()
-    .setName("mass-whitelist")
-    .setDescription("Whitelists multiple users at once")
-    .addStringOption(o => o.setName("ids").setDescription("Discord IDs or @mentions, separated by spaces or commas").setRequired(true))
+    .setName("massgenkey")
+    .setDescription("Generate multiple keys and download them as a TXT file")
     .addIntegerOption(o => o.setName("days").setDescription("Duration in days (0=lifetime)").setRequired(true))
-    .setDMPermission(false),
+    .addIntegerOption(o => o.setName("amount").setDescription("Number of keys (1-500)").setMinValue(1).setMaxValue(500).setRequired(true)),
+  new SlashCommandBuilder()
+    .setName("keydrop")
+    .setDescription("Post script-access keys to a channel")
+    .addStringOption(o => o.setName("type").setDescription("Kind of key to drop").setRequired(true).addChoices({ name: "Script Access", value: "script" }))
+    .addIntegerOption(o => o.setName("amount").setDescription("Number of keys (1-50)").setMinValue(1).setMaxValue(50).setRequired(true))
+    .addChannelOption(o => o.setName("channel").setDescription("Channel where each key will be posted").addChannelTypes(ChannelType.GuildText, ChannelType.GuildAnnouncement).setRequired(true))
+    .addIntegerOption(o => o.setName("days").setDescription("Validity in days (0 = lifetime; default 0)").setMinValue(0).setMaxValue(3650).setRequired(false)),
+  new SlashCommandBuilder()
+    .setName("setbuyerrole")
+    .setDescription("Set the buyer role for your script")
+    .addRoleOption(o => o.setName("role").setDescription("Role given to users with a key").setRequired(true)),
+  new SlashCommandBuilder()
+    .setName("setpanel")
+    .setDescription("Set up a script panel with usage instructions")
+    .addStringOption(o => o.setName("title").setDescription("Panel title").setRequired(true)),
+  new SlashCommandBuilder()
+    .setName("resethwid")
+    .setDescription("Reset HWID for a user or an entire role")
+    .addUserOption(o => o.setName("user").setDescription("User whose HWID should be reset").setRequired(false))
+    .addRoleOption(o => o.setName("role").setDescription("Role whose members' HWIDs should be reset").setRequired(false)),
   new SlashCommandBuilder()
     .setName("blacklist")
-    .setDescription("Blocks a user from a project and records the reason")
+    .setDescription("Blacklist a user from your script")
     .addUserOption(o => o.setName("user").setDescription("User to blacklist").setRequired(true))
-    .addStringOption(o => o.setName("reason").setDescription("Reason").setRequired(false))
-    .setDMPermission(false),
+    .addStringOption(o => o.setName("reason").setDescription("Reason").setRequired(false)),
   new SlashCommandBuilder()
     .setName("unblacklist")
     .setDescription("Remove a user or role from this server's script blacklists")
     .addUserOption(o => o.setName("user").setDescription("User to unblacklist").setRequired(false))
-    .addRoleOption(o => o.setName("role").setDescription("Role to unblacklist").setRequired(false))
-    .setDMPermission(false),
+    .addRoleOption(o => o.setName("role").setDescription("Role to unblacklist").setRequired(false)),
   new SlashCommandBuilder()
-    .setName("projects")
-    .setDescription("Displays all projects available in this server")
-    .setDMPermission(false),
+    .setName("cleanbot")
+    .setDescription("Owner: delete every message this bot sent (hack cleanup)")
+    .addChannelOption(o => o.setName("channel").setDescription("Only clean this channel (default: whole server)").addChannelTypes(ChannelType.GuildText, ChannelType.GuildAnnouncement).setRequired(false))
+    .addBooleanOption(o => o.setName("webhooks").setDescription("Also delete messages posted by webhooks").setRequired(false)),
+  new SlashCommandBuilder().setName("engines").setDescription("List every VALUTMOR obfuscation engine"),
+  new SlashCommandBuilder().setName("randomengine").setDescription("Roll a random VALUTMOR engine with details"),
   new SlashCommandBuilder()
-    .setName("free-mode")
-    .setDescription("Enables or disables free access to a selected project")
-    .setDMPermission(false),
+    .setName("setwhitelistchannel")
+    .setDescription("Choose the channel used for whitelist activity")
+    .addChannelOption(o => o.setName("channel").setDescription("Channel to use").setRequired(true)),
   new SlashCommandBuilder()
-    .setName("keydrop")
-    .setDescription("Generates a key drop for a project and posts or sends the keys")
-    .addIntegerOption(o => o.setName("amount").setDescription("Number of keys (1-50)").setMinValue(1).setMaxValue(50).setRequired(true))
-    .addIntegerOption(o => o.setName("days").setDescription("Validity in days (0 = lifetime; default 0)").setMinValue(0).setMaxValue(3650).setRequired(false))
-    .addUserOption(o => o.setName("user").setDescription("Send the keys to this user's DMs instead of posting them").setRequired(false))
-    .setDMPermission(false),
+    .setName("setwhitelistrole")
+    .setDescription("Choose the role allowed to use /whitelist")
+    .addRoleOption(o => o.setName("role").setDescription("Role allowed to whitelist users").setRequired(true)),
   new SlashCommandBuilder()
-    .setName("mass-keydrop")
-    .setDescription("Generates multiple keys and sends them to multiple users")
-    .addStringOption(o => o.setName("ids").setDescription("Discord IDs or @mentions, separated by spaces or commas").setRequired(true))
-    .addIntegerOption(o => o.setName("days").setDescription("Validity in days (0 = lifetime; default 0)").setMinValue(0).setMaxValue(3650).setRequired(false))
-    .addIntegerOption(o => o.setName("per-user").setDescription("Keys per user (1-5, default 1)").setMinValue(1).setMaxValue(5).setRequired(false))
-    .setDMPermission(false),
+    .setName("changeprofilepic")
+    .setDescription("Change the bot profile picture (Premium only)")
+    .addAttachmentOption(o => o.setName("image").setDescription("New bot profile picture").setRequired(true)),
   new SlashCommandBuilder()
-    .setName("change-profile")
-    .setDescription("Changes the bot's profile picture")
-    .addAttachmentOption(o => o.setName("image").setDescription("New bot profile picture").setRequired(true))
-    .setDMPermission(false),
+    .setName("changename")
+    .setDescription("Change the bot name (Premium only)")
+    .addStringOption(o => o.setName("name").setDescription("New bot name").setMinLength(2).setMaxLength(32).setRequired(true)),
   new SlashCommandBuilder()
-    .setName("change-name")
-    .setDescription("Changes the bot's name in this server")
-    .addStringOption(o => o.setName("name").setDescription("New bot name").setMinLength(2).setMaxLength(32).setRequired(true))
-    .setDMPermission(false),
+    .setName("whitelist")
+    .setDescription("Whitelist a user or role for a script configured in this server")
+    .addIntegerOption(o => o.setName("days").setDescription("Duration in days (0=lifetime)").setRequired(true))
+    .addUserOption(o => o.setName("user").setDescription("User to whitelist").setRequired(false))
+    .addRoleOption(o => o.setName("role").setDescription("Role to whitelist").setRequired(false)),
   new SlashCommandBuilder()
-    .setName("whitelist-channel")
-    .setDescription("Sets the channel where whitelist notifications are sent")
-    .addChannelOption(o => o.setName("channel").setDescription("Channel to use").setRequired(true))
-    .setDMPermission(false),
-  new SlashCommandBuilder()
-    .setName("setpanel")
-    .setDescription("Set up a script panel with usage instructions")
-    .addStringOption(o => o.setName("title").setDescription("Panel title").setRequired(true))
+    .setName("freemode")
+    .setDescription("Enable timed keyless access and get a shared loader")
     .setDMPermission(false),
 ].map(c => c.toJSON()).concat(extras.commands);
 
@@ -1595,98 +1477,20 @@ async function makeSupportInvite(client) {
 
 // ==================== INTERACTION HANDLER ====================
 // Shared interaction handler (akan di-attach ke setiap bot)
-const massKeyDropPending = new Map(); // "guild:admin" -> array of user ids awaiting a project pick
-
-/** Remove every whitelist entry (key rows) a user or role has for one script. */
-async function doUnwhitelist(interaction, targetType, targetId, script) {
-  const keys = readKeys();
-  let userIds = [String(targetId)];
-  if (targetType === "role") {
-    let allMembers;
-    try {
-      allMembers = await interaction.guild.members.fetch();
-    } catch {
-      return "❌ I couldn't fetch the member list, so no one was un-whitelisted. An Administrator needs to enable the Server Members Intent for the bot.";
-    }
-    userIds = [...allMembers.filter(m => !m.user.bot && m.roles.cache.has(String(targetId))).keys()];
-  }
-  let removed = 0;
-  const remaining = keys.filter(k => {
-    const hit = String(k.scriptId) === String(script.id) && userIds.includes(String(k.userId));
-    if (hit) removed++;
-    return !hit;
-  });
-  const who = targetType === "user" ? `<@${targetId}>` : `<@&${targetId}>`;
-  if (removed === 0) return `ℹ️ ${who} has no whitelist entry for **${script.name}**.`;
+async function handleInteraction(interaction) {
   try {
-    await persistKeys(remaining);
-  } catch {
-    return "❌ The change could not be saved to the website database. Nothing was removed; please try again.";
-  }
-  return `✅ ${who}'s whitelist for **${script.name}** has been removed. ${removed} access entr${removed === 1 ? "y" : "ies"} revoked.`;
-}
-
-/** Generate per-user keys for a /mass-keydrop and DM each user. Returns the editReply payload. */
-async function runMassKeyDrop(interaction, ids, days, perUser, script) {
-  const panelInfo = findPanelForScript(script.id, interaction.guildId);
-  if (!panelInfo?.channelId) {
-    return { content: `❌ **${script.name}** has no access panel in this server. Run /setpanel first.`, components: [] };
-  }
-  const existingKeys = readKeys().slice();
-  const knownKeys = new Set(existingKeys.map(k => String(k.key || "").toLowerCase()));
-  const expiry = days === 0 ? null : new Date(Date.now() + days * 86400000).toISOString();
-  const createdAt = new Date().toISOString();
-  const byUser = new Map();
-  const allKeys = [];
-  for (const id of ids) {
-    const list = [];
-    for (let i = 0; i < perUser; i++) {
-      let key;
-      do { key = generateKey(); } while (knownKeys.has(key.toLowerCase()));
-      knownKeys.add(key.toLowerCase());
-      list.push(key);
-      existingKeys.push({
-        key,
-        hwid: null,
-        userId: null,
-        username: null,
-        scriptId: script.id,
-        redeemedAt: null,
-        expiry,
-        createdAt,
-        createdBy: interaction.user.id,
-        keyDrop: { channelId: `dm:${id}`, guildId: String(interaction.guildId), scriptName: String(script.name) }
-      });
+    // Server disabled for this bot: block everyone, owners included, so the block is real.
+    // The only exception is an owner running /enableserver, so the bot can always be turned back on.
+    const ownerReenabling = interaction.isChatInputCommand?.() && interaction.commandName === "enableserver" && isOwnerId(interaction.user?.id);
+    if (interaction.guildId && !ownerReenabling && isBotDisabledInGuild(interaction.guildId, interaction.applicationId)) {
+      if (interaction.isRepliable?.() && !interaction.replied && !interaction.deferred) {
+        await interaction.reply({
+        embeds: [new EmbedBuilder().setColor(0xED4245).setDescription("The application did not respond")],
+        ephemeral: true,
+      }).catch(() => {});
+      }
+      return;
     }
-    byUser.set(id, list);
-    allKeys.push(...list);
-  }
-  try {
-    await persistKeys(existingKeys);
-  } catch {
-    return { content: "❌ The keys could not be saved to the website database. Nothing was generated; please try again.", components: [] };
-  }
-  const durationLabel = days === 0 ? "Lifetime" : `${days} day(s)`;
-  const delivered = [];
-  const failedDm = [];
-  for (const [id, list] of byUser) {
-    let target = null;
-    try { target = await interaction.client.users.fetch(id); } catch {}
-    if (!target) { failedDm.push(`<@${id}>`); continue; }
-    try {
-      await target.send(`🎁 You received **${list.length}** key(s) for **${script.name}** (from ${interaction.user.username})\nKey${list.length === 1 ? "" : "s"}:\n${list.map(k => `\`${k}\``).join("\n")}\nDuration: ${durationLabel}\nRedeem in <#${panelInfo.channelId}>.`);
-      delivered.push(`<@${id}>`);
-    } catch {
-      failedDm.push(`<@${id}>`);
-    }
-    await new Promise(r => setTimeout(r, 400));
-  }
-  let content = `✅ **${allKeys.length}** key(s) generated for **${script.name}**. Delivered to **${delivered.length}/${ids.length}** user(s) by DM.`;
-  if (failedDm.length) content += `\n⚠️ Couldn't DM: ${failedDm.join(", ")} (their DMs are likely closed) — their keys are in the attached file.`;
-  const file = new AttachmentBuilder(Buffer.from(allKeys.join("\n") + "\n", "utf8"), { name: `mass-keydrop-${script.id}.txt` });
-  return { content: content.slice(0, 1900), files: [file] };
-}async function handleInteraction(interaction) {
-  try {
     if (interaction.isButton() || interaction.isStringSelectMenu() || interaction.isModalSubmit()) {
       console.log(`[interaction] ${interaction.constructor.name} id=${interaction.customId} user=${interaction.user?.id} guild=${interaction.guildId} app=${interaction.applicationId}`);
     }
@@ -2126,6 +1930,43 @@ ${loader.code}
 
     // ==================== SELECT MENUS ====================
     if (interaction.isStringSelectMenu()) {
+      if (interaction.customId === "deletescript_select") {
+        await interaction.deferReply({ ephemeral: true }).catch(() => {});
+        try {
+          const scriptId = interaction.values[0];
+          await axios.delete(`${CONFIG.apiBase}/api/scripts/internal/${scriptId}`, {
+            headers: { ...internalHeaders, "x-owner-id": interaction.user.id }, timeout: 8000
+          });
+          const keys = readKeys();
+          await persistKeys(keys.filter(k => k.scriptId !== scriptId));
+          // Clear any guild panels that pointed at this script (fixes stuck panel slots)
+          const cfg = readConfig();
+          let panelsCleared = 0;
+          for (const gid of Object.keys(cfg)) {
+            const g = cfg[gid];
+            if (!g) continue;
+            if (g.panels && g.panels[scriptId]) {
+              delete g.panels[scriptId];
+              panelsCleared++;
+            }
+            if (g.panelScriptId === scriptId) {
+              delete g.panelScriptId;
+              delete g.panelOwnerId;
+              delete g.panelChannelId;
+              panelsCleared++;
+            }
+          }
+          if (panelsCleared > 0) writeConfig(cfg);
+          clearCache(interaction.user.id);
+          return interaction.editReply({
+            content: `✅ Script and all its keys have been permanently deleted!` +
+              (panelsCleared ? `\n🧹 Cleared **${panelsCleared}** panel slot(s) that used this script.` : "")
+          }).catch(() => {});
+        } catch (err) {
+          console.error(`❌ deletescript failed: ${describeAxiosError(err)}`);
+          return interaction.editReply({ content: "❌ Failed to delete script." }).catch(() => {});
+        }
+      }
 
       if (interaction.customId === "freemode_mode_select") {
         await interaction.deferUpdate().catch(() => {});
@@ -2277,7 +2118,51 @@ ${sharedLoader}
         }
       }
 
+      if (interaction.customId === "cooldownhwid_select") {
+        await interaction.deferReply({ ephemeral: true }).catch(() => {});
+        try {
+          const scriptId = interaction.values[0];
+          const temp = cooldownTempData.get(interaction.user.id);
+          if (!temp) return interaction.editReply({ content: "❌ Session expired. Run /cooldownhwid again." }).catch(() => {});
+          cooldownTempData.delete(interaction.user.id);
 
+          await axios.post(`${CONFIG.apiBase}/api/cooldown/set`,
+            { scriptId, userId: interaction.user.id, cooldownMs: temp.ms },
+            { headers: internalHeaders, timeout: 8000 }
+          );
+
+          const myScripts = (await getPanelScriptsForGuild(interaction.guild)).map((e) => e.script);
+          const s = myScripts.find(x => String(x.id) === String(scriptId));
+          return interaction.editReply({
+            content: `✅ HWID reset cooldown for **${s?.name || scriptId}** set to **${formatDuration(temp.ms)}**.`
+          }).catch(() => {});
+        } catch (err) {
+          console.error(`❌ cooldownhwid_select failed: ${describeAxiosError(err)}`);
+          return interaction.editReply({ content: "❌ Failed to set cooldown." }).catch(() => {});
+        }
+      }
+
+      if (interaction.customId === "resethwiduser_select") {
+        await interaction.deferReply({ ephemeral: true }).catch(() => {});
+        try {
+          const scriptId = interaction.values[0];
+          const temp = resetHwidUserTempData.get(interaction.user.id);
+          if (!temp) return interaction.editReply({ content: "❌ Session expired. Run /resethwiduser again." }).catch(() => {});
+          resetHwidUserTempData.delete(interaction.user.id);
+
+          await axios.post(`${CONFIG.apiBase}/api/hwid/reset`,
+            { userId: temp.targetUserId, scriptId },
+            { headers: internalHeaders, timeout: 8000 }
+          );
+
+          return interaction.editReply({
+            content: `✅ HWID reset for <@${temp.targetUserId}>.`
+          }).catch(() => {});
+        } catch (err) {
+          console.error(`❌ resethwiduser_select failed: ${describeAxiosError(err)}`);
+          return interaction.editReply({ content: "❌ Failed to reset HWID." }).catch(() => {});
+        }
+      }
 
       
 
@@ -2335,6 +2220,56 @@ ${sharedLoader}
         }
       }
 
+      if (interaction.customId.startsWith("blacklistrole_select:")) {
+        await interaction.deferReply({ ephemeral: false }).catch(() => {});
+        try {
+          if (!interaction.guild || !hasPermission(interaction.member, interaction.guildId)) {
+            return interaction.editReply({ content: "❌ No permission.", components: [] }).catch(() => {});
+          }
+          const parts = interaction.customId.split(":");
+          const roleId = parts[1];
+          let reason = "No reason provided";
+          try { reason = Buffer.from(parts[2] || "", "base64url").toString("utf8") || reason; } catch {}
+          const guildId = parts[3] || "";
+          if (String(guildId) !== String(interaction.guildId)) {
+            return interaction.editReply({ content: "❌ This blacklist selection belongs to another server. Run /blacklistrole again here.", components: [] }).catch(() => {});
+          }
+          const role = await interaction.guild.roles.fetch(roleId).catch(() => null);
+          if (!role || role.managed || String(role.id) === String(interaction.guildId)) {
+            return interaction.editReply({ content: "❌ That role is not valid in this server.", components: [] }).catch(() => {});
+          }
+
+          const scriptId = interaction.values[0];
+          const guildScripts = await getPanelScriptsForGuild(interaction.guild);
+          const scriptInfo = guildScripts.find(entry => String(entry.script.id) === String(scriptId))?.script;
+          if (!scriptInfo) {
+            return interaction.editReply({ content: "❌ That script is not configured in this server.", components: [] }).catch(() => {});
+          }
+
+          const bl = readBlacklist();
+          if (bl.some(b => b.type === "role" && String(b.roleId) === String(roleId) && String(b.scriptId || "") === String(scriptId))) {
+            return interaction.editReply({ content: "❌ This role is already blacklisted!" }).catch(() => {});
+          }
+
+          bl.push({
+            type: "role",
+            roleId: String(roleId),
+            scriptId: String(scriptId),
+            reason,
+            blacklistedBy: interaction.user.id,
+            blacklistedAt: new Date().toISOString()
+          });
+          await writeBlacklist(bl);
+          const revoked = await revokeRoleScriptKeys(interaction.guild, roleId, scriptId);
+
+          return interaction.editReply({
+            content: `🚫 **<@&${roleId}> has been blacklisted from script **${scriptInfo.name}**!**\n${revoked.removed} existing key(s) revoked for ${revoked.members} member(s) with this role.${revoked.fetchFailed ? " Full member fetch failed; only cached members were checked. Enable Server Members Intent for complete revocation." : ""}`
+          }).catch(() => {});
+        } catch (err) {
+          console.error("blacklistrole_select error:", err);
+          return interaction.editReply({ content: "❌ Failed to blacklist role." }).catch(() => {});
+        }
+      }
 
       if (interaction.customId === "setpanel_select") {
         await interaction.deferReply({ ephemeral: true }).catch(() => {});
@@ -2368,14 +2303,90 @@ ${sharedLoader}
         }
       }
 
+      if (interaction.customId === "setbuyerrole_select") {
+        await interaction.deferReply({ ephemeral: true }).catch(() => {});
+        try {
+          const scriptId = interaction.values[0];
+          const tempData = buyerRoleTempData.get(interaction.user.id);
+          if (!tempData) return interaction.editReply({ content: "❌ Session expired." }).catch(() => {});
+          const { roleId } = tempData;
+          buyerRoleTempData.delete(interaction.user.id);
 
+          const cfg = readConfig();
+          if (!cfg[interaction.guildId]) cfg[interaction.guildId] = {};
+          if (!cfg[interaction.guildId].buyerRoles) cfg[interaction.guildId].buyerRoles = {};
+          cfg[interaction.guildId].buyerRoles[scriptId] = roleId;
+          writeConfig(cfg);
 
+          return interaction.editReply({ content: `✅ Buyer role <@&${roleId}> has been set!` }).catch(() => {});
+        } catch {
+          return interaction.editReply({ content: "❌ Failed to set buyer role." }).catch(() => {});
+        }
+      }
+
+      if (interaction.customId === "setwebhook_select") {
+        await interaction.deferReply({ ephemeral: true }).catch(() => {});
+        try {
+          const scriptId = interaction.values[0];
+          const tempData = webhookTempData.get(interaction.user.id);
+          if (!tempData) return interaction.editReply({ content: "❌ Session expired. Run /setwebhook again." }).catch(() => {});
+          webhookTempData.delete(interaction.user.id);
+
+          const myScripts = (await getPanelScriptsForGuild(interaction.guild)).map((e) => e.script);
+          const selectedScript = myScripts.find(s => String(s.id) === String(scriptId));
+          if (!selectedScript) return interaction.editReply({ content: "❌ This script is not panelled in this server." }).catch(() => {});
+
+          await axios.post(`${CONFIG.apiBase}/api/webhook/set`,
+            { scriptId, url: tempData.url },
+            { headers: internalHeaders, timeout: 8000 }
+          );
+
+          return interaction.editReply({
+            content: `✅ Webhook set for script **${selectedScript.name}**!\nYou will receive a notification every time the script is executed.`
+          }).catch(() => {});
+        } catch (err) {
+          console.error(`❌ setwebhook_select failed: ${describeAxiosError(err)}`);
+          return interaction.editReply({ content: "❌ Failed to set webhook." }).catch(() => {});
+        }
+      }
+
+      if (interaction.customId.startsWith("massgenkey_select:")) {
+        await interaction.deferReply({ ephemeral: true }).catch(() => {});
+        try {
+          const parts = interaction.customId.split(":");
+          const days = parseInt(parts[1]);
+          const amount = parseInt(parts[2]);
+          const adminId = parts[3];
+          const guildId = parts[4] || "";
+          const scriptId = interaction.values[0];
+          if (!interaction.guild || String(adminId) !== String(interaction.user.id) || String(guildId) !== String(interaction.guildId)) {
+            return interaction.editReply({ content: "❌ This key-generation selection belongs to another user or server.", components: [] }).catch(() => {});
+          }
+          const myScripts = (await getPanelScriptsForGuild(interaction.guild)).map((e) => e.script);
+          const owned = myScripts.find(s => String(s.id) === String(scriptId));
+          if (!owned) return interaction.editReply({ content: "❌ This script is not panelled in this server." }).catch(() => {});
+          const keys = readKeys().slice();
+          const generated = [];
+          const expiry = days === 0 ? null : new Date(Date.now() + days * 86400000).toISOString();
+          for (let i = 0; i < amount; i++) {
+            const key = generateKey();
+            keys.push({ key, hwid: null, userId: null, username: null, scriptId, redeemedAt: null, expiry, createdAt: new Date().toISOString(), createdBy: adminId });
+            generated.push(key);
+          }
+          await persistKeys(keys);
+          const file = new AttachmentBuilder(Buffer.from(generated.join("\n") + "\n", "utf8"), { name: `the-lab-${amount}-keys.txt` });
+          return interaction.editReply({ content: `✅ **${amount} key(s)** generated for **${owned.name}**. Your TXT file is attached below.`, files: [file] }).catch(() => {});
+        } catch (err) {
+          console.error("massgenkey_select failed:", err);
+          return interaction.editReply({ content: "❌ Failed to generate keys." }).catch(() => {});
+        }
+      }
 
 
       if (interaction.customId.startsWith("keydrop_pick:")) {
         await interaction.deferReply({ ephemeral: true }).catch(() => {});
         try {
-          const [, amountText, daysText, recipientId, ownerId, guildId] = interaction.customId.split(":");
+          const [, amountText, daysText, channelId, ownerId, guildId] = interaction.customId.split(":");
           const amount = Number(amountText);
           const days = Number(daysText);
           if (!interaction.guild || String(ownerId) !== String(interaction.user.id) || String(guildId) !== String(interaction.guildId) || !hasPermission(interaction.member, interaction.guildId)) {
@@ -2384,14 +2395,24 @@ ${sharedLoader}
           if (!Number.isInteger(amount) || amount < 1 || amount > 50 || !Number.isInteger(days) || days < 0 || days > 3650) {
             return interaction.editReply({ content: "❌ This key-drop request is invalid. Run `/keydrop` again.", components: [] }).catch(() => {});
           }
+
+          const selectedChannel = await interaction.guild.channels.fetch(channelId).catch(() => null);
+          const channelError = await validateKeyDropChannel(interaction, selectedChannel);
+          if (channelError) return interaction.editReply({ content: channelError, components: [] }).catch(() => {});
+
           const guildScripts = await getPanelScriptsForGuild(interaction.guild);
           const scriptId = interaction.values[0];
           const selectedEntry = guildScripts.find(entry => String(entry.script.id) === String(scriptId));
           const script = selectedEntry?.script;
-          if (!script) return interaction.editReply({ content: "❌ That project is not configured in this server anymore. Run `/keydrop` again.", components: [] }).catch(() => {});
+          if (!script) return interaction.editReply({ content: "❌ That script is not configured in this server anymore. Run /keydrop again.", components: [] }).catch(() => {});
+
           const panelInfo = findPanelForScript(script.id, interaction.guildId);
           if (!panelInfo?.channelId) {
-            return interaction.editReply({ content: `❌ **${script.name}** has no access panel in this server. Run /setpanel first.`, components: [] }).catch(() => {});
+            return interaction.editReply({ content: `❌ **${script.name}** has no access panel in this server. Run \/setpanel first.`, components: [] }).catch(() => {});
+          }
+          const panelChannel = await interaction.guild.channels.fetch(String(panelInfo.channelId)).catch(() => null);
+          if (!panelChannel || String(panelChannel.guildId) !== String(interaction.guildId)) {
+            return interaction.editReply({ content: `❌ The panel for **${script.name}** is missing from this server. Run \/setpanel again.`, components: [] }).catch(() => {});
           }
 
           const existingKeys = readKeys().slice();
@@ -2413,33 +2434,19 @@ ${sharedLoader}
               expiry,
               createdAt,
               createdBy: ownerId,
-              keyDrop: { channelId: recipientId !== "0" ? `dm:${recipientId}` : String(interaction.channelId), guildId: String(interaction.guildId), scriptName: String(script.name) }
+              keyDrop: { channelId: String(selectedChannel.id), guildId: String(interaction.guildId), scriptName: String(script.name) }
             });
             generated.push(key);
           }
           await persistKeys(existingKeys);
+
           const durationLabel = days === 0 ? "Lifetime" : `${days} day(s)`;
-
-          if (recipientId !== "0") {
-            let target = null;
-            try { target = await interaction.client.users.fetch(recipientId); } catch {}
-            if (target) {
-              const dmMsg = `🎁 You received **${amount}** key(s) for **${script.name}** (from ${interaction.user.username})\nKey${amount === 1 ? "" : "s"}:\n${generated.map(k => `\`${key}\``).join("\n")}\nDuration: ${durationLabel}\nRedeem in <#${panelInfo.channelId}>.`;
-              try {
-                await target.send(dmMsg);
-                return interaction.editReply({ content: `✅ **${amount}** key(s) for **${script.name}** generated and sent to ${target}'s DMs.`, components: [] }).catch(() => {});
-              } catch {}
-            }
-            const file = new AttachmentBuilder(Buffer.from(generated.join("\n") + "\n", "utf8"), { name: `keydrop-undelivered-${script.id}.txt` });
-            return interaction.editReply({ content: `⚠️ Couldn't DM the keys (their DMs are likely closed). The **${amount}** valid, unused key(s) for **${script.name}** are attached privately so you can deliver them yourself.`, files: [file], components: [] }).catch(() => {});
-          }
-
           return publishKeyDrop(interaction, {
-            channel: interaction.channel,
+            channel: selectedChannel,
             keys: generated,
             label: `Script Access for ${script.name}`,
             fileName: `keydrop-unsent-${script.id}.txt`,
-            messageForKey: key => `🎁 Key drop for **${script.name}**\nKey: \`${key}\`\nDuration: ${durationLabel}\nRedeem in <#${panelInfo.channelId}>.`
+            messageForKey: key => `🎁 Key drop for **${script.name}**\nScript ID: \`${script.id}\`\nKey: \`${key}\`\nDuration: ${durationLabel}\nRedeem in <#${panelInfo.channelId}>.`
           });
         } catch (err) {
           console.error("keydrop selection failed:", describeAxiosError(err));
@@ -2447,74 +2454,1257 @@ ${sharedLoader}
         }
       }
 
-      if (interaction.isStringSelectMenu() && interaction.customId.startsWith("unwhitelist_pick:")) {
-        await interaction.deferUpdate().catch(() => {});
-        try {
-          if (!interaction.guild || !hasPermission(interaction.member, interaction.guildId)) {
-            return interaction.editReply({ content: "❌ No permission.", components: [] }).catch(() => {});
-          }
-          const parts = interaction.customId.split(":");
-          const targetType = parts[1];
-          const targetId = parts[2];
-          const guildId = parts[3] || "";
-          if (String(guildId) !== String(interaction.guildId)) {
-            return interaction.editReply({ content: "❌ This selection belongs to another server. Run /unwhitelist again here.", components: [] }).catch(() => {});
-          }
-          const scriptId = interaction.values[0];
-          const guildScripts = await getPanelScriptsForGuild(interaction.guild);
-          const script = guildScripts.find(entry => String(entry.script.id) === String(scriptId))?.script;
-          if (!script) {
-            return interaction.editReply({ content: "❌ That project is not panelled in this server anymore. Run /unwhitelist again.", components: [] }).catch(() => {});
-          }
-          const msg = await doUnwhitelist(interaction, targetType, targetId, script);
-          return interaction.editReply({ content: msg, components: [] }).catch(() => {});
-        } catch (err) {
-          console.error("unwhitelist_pick error:", err);
-          return interaction.editReply({ content: "❌ Failed to remove the whitelist.", components: [] }).catch(() => {});
-        }
-      }
-
-      if (interaction.isStringSelectMenu() && interaction.customId.startsWith("masskeydrop_pick:")) {
+      if (interaction.customId.startsWith("genkey_select:")) {
         await interaction.deferReply({ ephemeral: true }).catch(() => {});
         try {
-          const [, daysText, perUserText, ownerId, guildId] = interaction.customId.split(":");
-          const days = Number(daysText);
-          const perUser = Number(perUserText);
-          if (!interaction.guild || String(ownerId) !== String(interaction.user.id) || String(guildId) !== String(interaction.guildId) || !hasPermission(interaction.member, interaction.guildId)) {
-            return interaction.editReply({ content: "❌ This selection is not yours or you no longer have permission.", components: [] }).catch(() => {});
-          }
-          const pendKey = `${interaction.guildId}:${interaction.user.id}`;
-          const ids = massKeyDropPending.get(pendKey);
-          massKeyDropPending.delete(pendKey);
-          if (!Array.isArray(ids) || ids.length === 0) {
-            return interaction.editReply({ content: "❌ The user list for this selection expired. Run /mass-keydrop again.", components: [] }).catch(() => {});
-          }
-          const guildScripts = await getPanelScriptsForGuild(interaction.guild);
+          const parts = interaction.customId.split(":");
+          const days = parseInt(parts[1]);
+          const amount = parseInt(parts[2]);
+          const adminId = parts[3];
+          const guildId = parts[4] || "";
           const scriptId = interaction.values[0];
-          const script = guildScripts.find(entry => String(entry.script.id) === String(scriptId))?.script;
-          if (!script) {
-            return interaction.editReply({ content: "❌ That project is not configured in this server anymore. Run /mass-keydrop again.", components: [] }).catch(() => {});
+          if (!interaction.guild || String(adminId) !== String(interaction.user.id) || String(guildId) !== String(interaction.guildId)) {
+            return interaction.editReply({ content: "❌ This key-generation selection belongs to another user or server.", components: [] }).catch(() => {});
           }
-          const reply = await runMassKeyDrop(interaction, ids, days, perUser, script);
-          return interaction.editReply({ ...reply, components: [] }).catch(() => {});
-        } catch (err) {
-          console.error("masskeydrop_pick error:", err);
-          return interaction.editReply({ content: "❌ Failed to run the mass key drop.", components: [] }).catch(() => {});
+          const myScripts = (await getPanelScriptsForGuild(interaction.guild)).map((e) => e.script);
+          const owned = myScripts.find(s => String(s.id) === String(scriptId));
+          if (!owned) return interaction.editReply({ content: "❌ This script is not panelled in this server." }).catch(() => {});
+
+          const keys = readKeys().slice();
+          const generated = [];
+          const expiry = days === 0 ? null : new Date(Date.now() + days * 86400000).toISOString();
+
+          for (let i = 0; i < amount; i++) {
+            const key = generateKey();
+            keys.push({
+              key, hwid: null, userId: null, username: null, scriptId,
+              redeemedAt: null, expiry,
+              createdAt: new Date().toISOString(), createdBy: adminId
+            });
+            generated.push(key);
+          }
+          await persistKeys(keys);
+
+          const keyList = generated.map(k => `\`${k}\``).join("\n");
+          return interaction.editReply({
+            content: `✅ **${amount} key(s)** generated for script **${owned.name}**!\n\n${keyList}`
+          }).catch(() => {});
+        } catch {
+          return interaction.editReply({ content: "❌ Failed to generate keys." }).catch(() => {});
         }
       }
-
     }
 
     // ==================== SLASH COMMANDS ====================
     if (interaction.isChatInputCommand()) {
       const commandName = interaction.commandName;
+      if (commandName === "joinserver") {
+        const joinUrl = await makeSupportInvite(interaction.client);
+        const joinEmbed = new EmbedBuilder().setColor(0x9B59B6).setDescription("Instant invite to the **VALUTMOR** Discord server (valid 24 hours):");
+        const joinRow = new ActionRowBuilder().addComponents(
+          new ButtonBuilder().setLabel("Join the VALUTMOR server").setStyle(ButtonStyle.Link).setURL(joinUrl)
+        );
+        return interaction.reply({ embeds: [joinEmbed], components: [joinRow], ephemeral: true }).catch(() => {});
+      }
+      if (await handleAdditionalUtilityCommand(interaction, commandName)) return;
+
+      if (commandName === "disableserver" || commandName === "enableserver") {
+        if (!isOwnerId(interaction.user.id)) {
+          return interaction.reply({ content: "❌ This command is restricted to the bot owners.", ephemeral: true }).catch(() => {});
+        }
+        await interaction.deferReply({ ephemeral: true }).catch(() => {});
+        try {
+          const disable = commandName === "disableserver";
+          const guildId = String(interaction.options.getString("server_id") || interaction.guildId || "").trim();
+          if (!/^\d{15,25}$/.test(guildId)) {
+            return interaction.editReply({ content: "❌ Provide a valid server ID (or run this inside a server)." }).catch(() => {});
+          }
+          const already = isBotDisabledInGuild(guildId, interaction.applicationId);
+          if (disable === already) {
+            return interaction.editReply({ content: disable ? `⚠️ This bot is already disabled in server \`${guildId}\`.` : `⚠️ This bot is not disabled in server \`${guildId}\`.` }).catch(() => {});
+          }
+          const saved = await setBotDisabledInGuild(guildId, interaction.applicationId, disable);
+          if (!saved) return interaction.editReply({ content: "❌ Could not save the change. Please try again." }).catch(() => {});
+          const guildName = interaction.client.guilds.cache.get(guildId)?.name;
+          const label = guildName ? `**${guildName}** (\`${guildId}\`)` : `\`${guildId}\``;
+          return interaction.editReply({ content: disable ? `🔕 This bot will no longer respond in ${label}. Use \`/enableserver\` to turn it back on (owners can run that one there).` : `🔔 This bot will respond again in ${label}.` }).catch(() => {});
+        } catch (err) {
+          console.error(`${commandName} failed:`, err);
+          return interaction.editReply({ content: "❌ Something went wrong." }).catch(() => {});
+        }
+      }
+
+      if (commandName === "sources") {
+        if (!isOwnerId(interaction.user.id)) {
+          return interaction.reply({ content: "❌ This command is restricted to the bot owners.", ephemeral: true }).catch(() => {});
+        }
+        await interaction.deferReply({ ephemeral: true }).catch(() => {});
+        try {
+          // Collect every script ID in use: panels (all servers) + issued keys.
+          const usage = new Map(); // scriptId -> Set(guildId)
+          const note = (sid, gid) => {
+            if (!sid) return;
+            const k = String(sid);
+            if (!usage.has(k)) usage.set(k, new Set());
+            if (gid) usage.get(k).add(String(gid));
+          };
+          const cfg = readConfig();
+          for (const [gid, g] of Object.entries(cfg)) {
+            if (!g || typeof g !== "object") continue;
+            if (g.panels && typeof g.panels === "object") for (const sid of Object.keys(g.panels)) note(sid, gid);
+            if (g.panelScriptId) note(g.panelScriptId, gid);
+          }
+          for (const k of readKeys()) note(k.scriptId, null);
+
+          if (usage.size === 0) {
+            return interaction.editReply({ content: "ℹ️ No scripts are currently in use." }).catch(() => {});
+          }
+
+          const safe = v => String(v ?? "").replace(/[^\w.-]+/g, "_").slice(0, 60) || "script";
+          const SOURCE_FIELDS = ["source", "code", "content", "script", "lua", "body", "text"];
+          const files = [];
+          const summary = [];
+          let failed = 0;
+          for (const [sid, guildSet] of usage) {
+            const info = await fetchScriptById(sid);
+            if (!info) { failed++; summary.push(`• \`${sid}\` — ❌ could not fetch`); continue; }
+            const name = info.name || "Unnamed script";
+            let sourceBody = null;
+            try {
+              const src = await axios.get(`${CONFIG.apiBase}/api/scripts/internal/${encodeURIComponent(sid)}/source`, { headers: internalHeaders, timeout: 15000 });
+              if (src.data && typeof src.data.source === "string" && src.data.source.length > 0) sourceBody = src.data.source;
+            } catch (err) { sourceBody = null; }
+            const body = sourceBody != null ? sourceBody : `-- No source file stored for this script.\n${JSON.stringify(info, null, 2)}`;
+            files.push(new AttachmentBuilder(Buffer.from(body, "utf8"), { name: `${safe(name)}_${safe(sid)}.lua` }));
+            summary.push(`• **${String(name).replace(/[@`*_~|]/g, "")}** — \`${sid}\` · ${guildSet.size} server(s)${sourceBody != null ? "" : " · ⚠️ no source file"}`);
+          }
+
+          if (files.length === 0) {
+            return interaction.editReply({ content: `❌ Could not fetch any script sources (${failed} failed).` }).catch(() => {});
+          }
+
+          let dmOk = true;
+          try {
+            const dm = await interaction.user.createDM();
+            await dm.send({ content: `📦 **Script sources in use** (${files.length})` });
+            for (let i = 0; i < files.length; i += 10) {
+              await dm.send({ files: files.slice(i, i + 10) });
+            }
+          } catch (err) {
+            dmOk = false;
+            console.error("sources DM failed:", err.message);
+          }
+
+          const list = summary.join("\n").slice(0, 1800);
+          return interaction.editReply({
+            content: (dmOk ? `✅ Sent **${files.length}** source file(s) to your DMs.` : "❌ I couldn't DM you. Open your DMs for this bot and try again.") + `\n\n${list}`
+          }).catch(() => {});
+        } catch (err) {
+          console.error("sources failed:", err);
+          return interaction.editReply({ content: "❌ Failed to collect script sources." }).catch(() => {});
+        }
+      }
+
+      if (commandName === "serverscripts") {
+        if (!interaction.guildId) {
+          return interaction.reply({ content: "❌ Use this inside a server.", ephemeral: true }).catch(() => {});
+        }
+        await interaction.deferReply({ ephemeral: true }).catch(() => {});
+        try {
+          const res = await axios.get(`${CONFIG.apiBase}/api/scripts/internal`, { headers: internalHeaders, timeout: 8000 });
+          const here = (Array.isArray(res.data) ? res.data : []).filter(sc =>
+            scriptAllowedInGuild(sc, interaction.guildId)
+          );
+          if (here.length === 0) {
+            return interaction.editReply({ content: "ℹ️ No scripts are registered for this server yet. On the website, open a script's menu → **Panel servers** and tick this server." }).catch(() => {});
+          }
+          const lines = here.slice(0, 25).map(sc =>
+            `• **${String(sc.name || "Unnamed").replace(/[@`*_~|]/g, "")}** — \`${sc.id}\` · by ${sc.ownerUsername ? String(sc.ownerUsername).replace(/[@`*_~|]/g, "") : "unknown"}`
+          );
+          const embed = new EmbedBuilder()
+            .setTitle("📜 Scripts for this server")
+            .setDescription(lines.join("\n") + (here.length > 25 ? `\n…and ${here.length - 25} more` : ""))
+            .setColor(0xD39834);
+          return interaction.editReply({ embeds: [embed] }).catch(() => {});
+        } catch (err) {
+          console.error(`serverscripts failed: ${describeAxiosError(err)}`);
+          return interaction.editReply({ content: "❌ Could not load this server's scripts." }).catch(() => {});
+        }
+      }
+
+      if (commandName === "owners") {
+        await interaction.deferReply({ ephemeral: false }).catch(() => {});
+        try {
+          const ids = [...OWNER_IDS];
+          if (ids.length === 0) {
+            return interaction.editReply({ content: "❌ No bot owners are configured." }).catch(() => {});
+          }
+          const lines = await Promise.all(ids.map(async id => {
+            const user = await interaction.client.users.fetch(id).catch(() => null);
+            return user ? `• <@${id}> (**${user.username}**)` : `• <@${id}> (\`${id}\`)`;
+          }));
+          const embed = new EmbedBuilder()
+            .setTitle("👑 Bot Owners")
+            .setDescription(lines.join("\n"))
+            .setColor(0x3B82F6);
+          return interaction.editReply({ embeds: [embed], allowedMentions: { parse: [] } }).catch(() => {});
+        } catch (err) {
+          console.error("owners failed:", err);
+          return interaction.editReply({ content: "❌ Could not load the owners list." }).catch(() => {});
+        }
+      }
+
+      if (commandName === "website") {
+        const row = new ActionRowBuilder().addComponents(
+          new ButtonBuilder().setLabel("Website home").setStyle(ButtonStyle.Link).setURL(CONFIG.apiBase),
+          new ButtonBuilder().setLabel("Dashboard").setStyle(ButtonStyle.Link).setURL(`${CONFIG.apiBase}/dashboard`),
+          new ButtonBuilder().setLabel("Redeem key").setStyle(ButtonStyle.Link).setURL(`${CONFIG.apiBase}/redeem`),
+          new ButtonBuilder().setLabel("Plans").setStyle(ButtonStyle.Link).setURL(`${CONFIG.apiBase}/pricing`)
+        );
+        return interaction.reply({
+          content: `**LABMOUR website links**\n${CONFIG.apiBase}`,
+          components: [row],
+          ephemeral: true
+        }).catch(() => {});
+      }
+
+      if (commandName === "panelscripts") {
+        if (!canWhitelist(interaction.member, interaction.guildId)) {
+          return interaction.reply({ content: "❌ You need the configured whitelist role or Administrator permission.", ephemeral: true }).catch(() => {});
+        }
+        await interaction.deferReply({ ephemeral: true }).catch(() => {});
+        try {
+          const entries = await getPanelScriptsForGuild(interaction.guild);
+          if (entries.length === 0) {
+            return interaction.editReply({ content: "No active website scripts with panels are configured in this server yet. The script uploader can run /setpanel here." }).catch(() => {});
+          }
+          const lines = entries.map(({ script, panel }) => {
+            const name = String(script.name || "Unnamed script").replace(/[@`*_~|]/g, "").slice(0, 100);
+            return `• **${name}** — panel <#${panel.channelId}>`;
+          });
+          return interaction.editReply({ content: `**Scripts configured for ${interaction.guild.name}**\n${lines.join("\n")}`.slice(0, 1950) }).catch(() => {});
+        } catch (err) {
+          console.error("panelscripts failed:", err);
+          return interaction.editReply({ content: "❌ Could not load this server's panel scripts. Check the bot-to-website connection and try again." }).catch(() => {});
+        }
+      }
+
+      if (commandName === "websitehelp") {
+        const row = new ActionRowBuilder().addComponents(
+          new ButtonBuilder().setLabel("Open dashboard").setStyle(ButtonStyle.Link).setURL(`${CONFIG.apiBase}/dashboard`),
+          new ButtonBuilder().setLabel("Redeem key").setStyle(ButtonStyle.Link).setURL(`${CONFIG.apiBase}/redeem`),
+          new ButtonBuilder().setLabel("Plans").setStyle(ButtonStyle.Link).setURL(`${CONFIG.apiBase}/pricing`)
+        );
+        return interaction.reply({
+          content: `**Website and whitelist quick start**\n1. Upload/manage scripts from the dashboard.\n2. The uploader runs /setpanel in this server.\n3. An Administrator runs /setwhitelistrole; members with that role can use /whitelist.\nWebsite: /website, /myscripts, /mypanels.\nPanels: /panelscripts, /setpanel.\nAccess: /whitelist; configure access with /setwhitelistrole and /setwhitelistchannel.\nFree mode: /freemode asks for a 1-hour to 30-day duration and returns one shared loader.\nMore help: /websitefaq and /list.`,
+          components: [row],
+          ephemeral: true
+        }).catch(() => {});
+      }
+
+      if (commandName === "engines") {
+        let engines = [];
+        try {
+          const res = await axios.get(`${CONFIG.apiBase}/api/engines`, { timeout: 8000 });
+          engines = Array.isArray(res.data && res.data.engines) ? res.data.engines : [];
+        } catch (e) { engines = []; }
+        if (!engines.length) {
+          return interaction.reply({ content: "\u274c Couldn't fetch the engine list right now. Try again shortly.", ephemeral: true }).catch(() => {});
+        }
+        const lines = engines.map((e) => `\u2022 **${e.name}** (${e.id})`).join("\n");
+        const extra = "\n\nRun /randomengine for a random pick with details. All engines are free in the Protection Lab on the website.";
+        return interaction.reply({ content: `**VALUTMOR engines (${engines.length}) \u2014 all free:**\n${lines}${extra}`.slice(0, 1990), ephemeral: true }).catch(() => {});
+      }
+
+      if (commandName === "randomengine") {
+        let engines = [];
+        try {
+          const res = await axios.get(`${CONFIG.apiBase}/api/engines`, { timeout: 8000 });
+          engines = Array.isArray(res.data && res.data.engines) ? res.data.engines : [];
+        } catch (e) { engines = []; }
+        if (!engines.length) {
+          return interaction.reply({ content: "\u274c Couldn't fetch the engine list right now. Try again shortly.", ephemeral: true }).catch(() => {});
+        }
+        const pick = engines[Math.floor(Math.random() * engines.length)];
+        return interaction.reply({ content: `\uD83C\uDFB2 **${pick.name}** (${pick.id})\n${pick.desc || ""}\n\nAll engines are free in the Protection Lab on the website.`.slice(0, 1990), ephemeral: true }).catch(() => {});
+      }
+
+      if (commandName === "setwhitelistchannel") {
+        if (!hasPermission(interaction.member, interaction.guildId)) return interaction.reply({ content: "❌ No permission.", ephemeral: true }).catch(() => {});
+        const channel = interaction.options.getChannel("channel");
+        if (!channel || !channel.isTextBased()) return interaction.reply({ content: "❌ Choose a text-based channel.", ephemeral: true }).catch(() => {});
+        const cfg = readConfig();
+        if (!cfg[interaction.guildId]) cfg[interaction.guildId] = {};
+        cfg[interaction.guildId].whitelistChannelId = String(channel.id);
+        writeConfig(cfg);
+        return interaction.reply({ content: `✅ Whitelist channel set to <#${channel.id}>.`, ephemeral: true }).catch(() => {});
+      }
+
+      if (commandName === "changeprofilepic" || commandName === "changename") {
+        if (!hasPermission(interaction.member, interaction.guildId)) return interaction.reply({ content: "❌ No permission.", ephemeral: true }).catch(() => {});
+        await interaction.deferReply({ ephemeral: true }).catch(() => {});
+        try {
+          if (!interaction.guild) {
+            return interaction.editReply({ content: "❌ This command can only be used inside a server." }).catch(() => {});
+          }
+          if (commandName === "changeprofilepic") {
+            const image = interaction.options.getAttachment("image");
+            const imageType = String(image?.contentType || "").toLowerCase();
+            const imageName = String(image?.name || image?.url || "").toLowerCase();
+            const validImage = /^image\/(png|jpe?g|gif|webp)$/.test(imageType) || /\.(png|jpe?g|gif|webp)(?:\?|$)/i.test(imageName);
+            if (!image || !validImage) {
+              return interaction.editReply({ content: "❌ Upload a PNG, JPG, GIF, or WEBP image." }).catch(() => {});
+            }
+            const imageResponse = await axios.get(image.url, {
+              responseType: "arraybuffer",
+              timeout: 20000,
+              maxContentLength: 10 * 1024 * 1024,
+              maxBodyLength: 10 * 1024 * 1024
+            });
+            const avatarBuffer = Buffer.from(imageResponse.data);
+            if (!avatarBuffer.length) throw new Error("The uploaded image was empty.");
+            await interaction.guild.members.editMe({ avatar: avatarBuffer });
+            return interaction.editReply({ content: `✅ Bot profile picture updated for **${interaction.guild.name}** only.` }).catch(() => {});
+          }
+          const name = interaction.options.getString("name", true).trim();
+          // Discord account usernames are global. A guild nickname is the only server-specific name.
+          await interaction.guild.members.editMe({ nick: name });
+          return interaction.editReply({
+            content: `✅ Bot display name changed to **${name}** in **${interaction.guild.name}** only.`
+          }).catch(() => {});
+        } catch (err) {
+          console.error(`${commandName} failed:`, err);
+          return interaction.editReply({ content: "❌ Discord rejected the change or rate-limited the bot. Try again later." }).catch(() => {});
+        }
+      }
+
+      if (commandName === "premiuminfo") {
+        await interaction.deferReply({ ephemeral: true }).catch(() => {});
+        const premium = await checkPremium(interaction.user.id);
+        const statusText = premium ? "✅ **You are Premium!**" : "🆓 You are currently on the Free plan.";
+
+        const embed = new EmbedBuilder()
+          .setTitle("👑 VALUTMOR — everything free")
+          .setDescription(
+            `${statusText}\n\n` +
+            `**Everything is free now.**\n` +
+            `• 📜 **Unlimited scripts**\n` +
+            `• 🎛\ufe0f \`/setpanel\` — **unlimited panels**\n` +
+            `• 🎮 \`/freemode\` — Timed free access (1h–30d) + shared loader\n` +
+            `• 🚫 \`/blacklistrole\` — Blacklist roles from using your scripts\n` +
+            `• 🔓 \`/unblacklist role\` — Unblacklist roles\n` +
+            `• ⏱\ufe0f \`/cooldownhwid\` — Set custom HWID reset cooldown (default is 1 day)\n` +
+            `• 🔄 \`/resethwiduser\` — Reset HWID for any user on any of your scripts\n\n` +
+            `No keys, no tickets, no paying anyone. Just use it.`
+          )
+.setColor(0xFFD700)
+          .setFooter({ text: "VALUTMOR ✦" })
+          .setTimestamp();
+
+        const row = new ActionRowBuilder().addComponents(
+          new ButtonBuilder()
+            .setLabel("🌐 Join the Discord")
+            .setStyle(ButtonStyle.Link)
+            .setURL(PREMIUM_INFO.discord),
+          new ButtonBuilder()
+            .setLabel("🔑 Redeem Key")
+            .setStyle(ButtonStyle.Link)
+            .setURL(`${CONFIG.apiBase}/redeem`)
+        );
+
+        return interaction.editReply({ embeds: [embed], components: [row] }).catch(() => {});
+      }
+
+      if (commandName === "clearcache") {
+        if (!interaction.member.permissions.has(PermissionFlagsBits.Administrator)) {
+          return interaction.reply({ content: "❌ Admin only.", ephemeral: true }).catch(() => {});
+        }
+        clearCache();
+        return interaction.reply({ content: "✅ Cache cleared successfully!", ephemeral: true }).catch(() => {});
+      }
+
+      if (commandName === "checkconnection") {
+        if (!interaction.member.permissions.has(PermissionFlagsBits.Administrator)) {
+          return interaction.reply({ content: "❌ Admin only.", ephemeral: true }).catch(() => {});
+        }
+        await interaction.deferReply({ ephemeral: true }).catch(() => {});
+        try {
+          const start = Date.now();
+          await axios.get(`${CONFIG.apiBase}/health`, { timeout: 8000 });
+          const ms = Date.now() - start;
+
+          let secretStatus = "❓ Not checked";
+          try {
+            await axios.get(`${CONFIG.apiBase}/api/scripts/internal`, {
+              headers: internalHeaders, params: { ownerId: interaction.user.id }, timeout: 8000
+            });
+            secretStatus = "✅ API_SECRET matches";
+          } catch (err) {
+            secretStatus = err.response?.status === 403
+              ? "❌ API_SECRET MISMATCH between bot and web"
+              : `❌ Check failed: ${describeAxiosError(err)}`;
+          }
+
+          return interaction.editReply({
+            content: `🔗 **Connection Check**\n\n• API_BASE: \`${CONFIG.apiBase}\`\n• Health check: ✅ OK (${ms}ms)\n• Secret check: ${secretStatus}`
+          }).catch(() => {});
+        } catch (err) {
+          return interaction.editReply({
+            content: `🔗 **Connection Check**\n\n• API_BASE: \`${CONFIG.apiBase}\`\n• Health check: ❌ FAILED — ${describeAxiosError(err)}`
+          }).catch(() => {});
+        }
+      }
+
+      if (commandName === "setwhitelistrole") {
+        if (!interaction.member.permissions.has(PermissionFlagsBits.Administrator)) {
+          return interaction.reply({ content: "❌ Administrator permission required to set the whitelist role.", ephemeral: true }).catch(() => {});
+        }
+        const rawRole = interaction.options.getRole("role");
+        const checked = validateRoleOption(interaction, rawRole);
+        if (!checked.ok) {
+          return interaction.reply({ content: checked.error, ephemeral: true }).catch(() => {});
+        }
+        const cfg = readConfig();
+        if (!cfg[interaction.guildId]) cfg[interaction.guildId] = {};
+        cfg[interaction.guildId].whitelistManagerRole = String(checked.role.id);
+        await writeConfig(cfg);
+        return interaction.reply({
+          content: `✅ **${checked.role.name}** can now use /whitelist in this server.`,
+          ephemeral: true
+        }).catch(() => {});
+      }
+
+      if (commandName === "whitelistrole") {
+        if (!interaction.member.permissions.has(PermissionFlagsBits.Administrator)) {
+          return interaction.reply({ content: "❌ Admin only.", ephemeral: true }).catch(() => {});
+        }
+        const rawRole = interaction.options.getRole("role");
+        const checked = validateRoleOption(interaction, rawRole);
+        if (!checked.ok) {
+          return interaction.reply({ content: checked.error, ephemeral: true }).catch(() => {});
+        }
+        const role = checked.role;
+        const cfg = readConfig();
+        if (!cfg[interaction.guildId]) cfg[interaction.guildId] = {};
+        cfg[interaction.guildId].whitelistRole = String(role.id);
+        writeConfig(cfg);
+        return interaction.reply({
+          content: `✅ Role **${role.name}** is now the bot admin role.`,
+          ephemeral: true
+        }).catch(() => {});
+      }
+
+      if (commandName === "setbuyerrole") {
+        if (!interaction.member.permissions.has(PermissionFlagsBits.Administrator)) {
+          return interaction.reply({ content: "❌ Admin only.", ephemeral: true }).catch(() => {});
+        }
+        await interaction.deferReply({ ephemeral: true }).catch(() => {});
+        try {
+          const rawRole = interaction.options.getRole("role");
+          const checked = validateRoleOption(interaction, rawRole);
+          if (!checked.ok) {
+            return interaction.editReply({ content: checked.error }).catch(() => {});
+          }
+          const role = checked.role;
+
+          const myScripts = (await getPanelScriptsForGuild(interaction.guild)).map((e) => e.script);
+          if (myScripts.length === 0) return interaction.editReply({ content: "❌ This server has no active script panels. A script owner must run /setpanel here first." }).catch(() => {});
+
+          if (myScripts.length === 1) {
+            const cfg = readConfig();
+            if (!cfg[interaction.guildId]) cfg[interaction.guildId] = {};
+            if (!cfg[interaction.guildId].buyerRoles) cfg[interaction.guildId].buyerRoles = {};
+            cfg[interaction.guildId].buyerRoles[myScripts[0].id] = String(role.id);
+            writeConfig(cfg);
+            return interaction.editReply({
+              content: `✅ Buyer role **${role.name}** (<@&${role.id}>) has been set for **${myScripts[0].name}**!`
+            }).catch(() => interaction.editReply({
+              content: `✅ Buyer role **${role.name}** has been set for **${myScripts[0].name}**!`
+            }).catch(() => {}));
+          }
+
+          buyerRoleTempData.set(interaction.user.id, { roleId: String(role.id), roleName: role.name });
+          const select = new StringSelectMenuBuilder()
+            .setCustomId("setbuyerrole_select").setPlaceholder("Select a script...").addOptions(scriptSelectOptions(myScripts));
+
+          return interaction.editReply({
+            content: `Select a script to assign buyer role **${role.name}**:`,
+            components: [new ActionRowBuilder().addComponents(select)]
+          }).catch(() => {});
+        } catch (err) {
+          console.error("setbuyerrole error:", err);
+          return interaction.editReply({ content: "❌ Failed to set buyer role. Make sure you picked a real server role." }).catch(() => {});
+        }
+      }
+
+      if (commandName === "setpanel") {
+        if (!hasPermission(interaction.member, interaction.guildId)) {
+          return interaction.reply({ content: "❌ No permission.", ephemeral: true }).catch(() => {});
+        }
+        await interaction.deferReply({ ephemeral: true }).catch(() => {});
+
+        const limitInfo = await checkPanelLimit(interaction.user.id, interaction.guildId);
+        if (!limitInfo.canCreate) {
+          return interaction.editReply({
+            content:
+              `❌ **Panel limit reached!**\n\n` +
+              `You currently have **${limitInfo.count}/${limitInfo.max}** panels.\n` +
+              `Your tier: **${limitInfo.ultra ? "⚡ Ultra" : limitInfo.premium ? "👑 Premium" : "🆓 Free"}**\n\n` +
+              (limitInfo.ultra
+                ? `Ultra is unlimited. Try replacing an existing panel for this script.`
+                : limitInfo.premium
+                  ? `Premium users can create up to **${limitInfo.max} panels**. Re-run \`/setpanel\` for a script that already has a panel to replace it.`
+                  : `Free users can create up to **${limitInfo.max} panels**.\nUpgrade to Premium (10) or Ultra (unlimited).`),
+            components: limitInfo.premium ? [] : [new ActionRowBuilder().addComponents(
+              new ButtonBuilder().setLabel("💎 Buy Premium / Ultra").setStyle(ButtonStyle.Link).setURL(PREMIUM_INFO.discord)
+            )]
+          }).catch(() => {});
+        }
+
+        try {
+          const title = interaction.options.getString("title");
+          const ownedScripts = await getScriptsByOwner(interaction.user.id, { bypassCache: true });
+          if (ownedScripts.length === 0) return interaction.editReply({ content: "❌ You don't have any scripts yet." }).catch(() => {});
+          const myScripts = ownedScripts.filter(sc => scriptAllowedInGuild(sc, interaction.guildId));
+          if (myScripts.length === 0) {
+            return interaction.editReply({ content: "❌ None of your scripts are available for this server. If you restricted a script in **Panel servers**, add this server or clear the server selections." }).catch(() => {});
+          }
+
+          if (myScripts.length === 1) {
+            await sendPanelEmbed(interaction.channel, title, myScripts[0].id, myScripts[0].name, interaction.user.id, interaction.guildId);
+            const used0 = limitInfo.replacing ? limitInfo.count : Math.min(limitInfo.count + 1, limitInfo.max);
+            return interaction.editReply({
+              content: `✅ Panel ${limitInfo.replacing ? "updated" : "created"} with script: **${myScripts[0].name}**!\nPanel usage: **${used0}/${limitInfo.max}**`
+            }).catch(() => {});
+          }
+
+          panelTempData.set(interaction.user.id, { title });
+          setTimeout(() => panelTempData.delete(interaction.user.id), 5 * 60 * 1000);
+
+          const select = new StringSelectMenuBuilder()
+            .setCustomId("setpanel_select").setPlaceholder("Select a script for this panel...").addOptions(scriptSelectOptions(myScripts));
+
+          return interaction.editReply({
+            content: `Select which script you want to use for this panel:\n_Panel usage: **${limitInfo.count}/${limitInfo.max}**_`,
+            components: [new ActionRowBuilder().addComponents(select)]
+          }).catch(() => {});
+        } catch {
+          return interaction.editReply({ content: "❌ Failed to create panel." }).catch(() => {});
+        }
+      }
+
+      if (commandName === "deletescript") {
+        if (!hasPermission(interaction.member, interaction.guildId)) {
+          return interaction.reply({ content: "❌ No permission.", ephemeral: true }).catch(() => {});
+        }
+        await interaction.deferReply({ ephemeral: true }).catch(() => {});
+        try {
+          const myScripts = await getScriptsByOwner(interaction.user.id);
+          if (myScripts.length === 0) return interaction.editReply({ content: "❌ You don't have any scripts yet." }).catch(() => {});
+
+          const select = new StringSelectMenuBuilder()
+            .setCustomId("deletescript_select").setPlaceholder("Select a script to delete...").addOptions(scriptSelectOptions(myScripts));
+
+          return interaction.editReply({
+            content: "Select the script to delete permanently:",
+            components: [new ActionRowBuilder().addComponents(select)]
+          }).catch(() => {});
+        } catch {
+          return interaction.editReply({ content: "❌ Failed to load scripts." }).catch(() => {});
+        }
+      }
+
+      if (commandName === "freemode") {
+        if (!hasPermission(interaction.member, interaction.guildId)) {
+          return interaction.reply({ content: "❌ No permission.", ephemeral: true }).catch(() => {});
+        }
+
+        await interaction.deferReply({ ephemeral: true }).catch(() => {});
+        try {
+          const options = [
+            new StringSelectMenuOptionBuilder()
+              .setLabel("Enable Free Mode").setDescription("Allow all users to use the script without a key")
+              .setValue("enable").setEmoji("✅"),
+            new StringSelectMenuOptionBuilder()
+              .setLabel("Disable Free Mode").setDescription("Require a key to use the script")
+              .setValue("disable").setEmoji("❌"),
+          ];
+          const select = new StringSelectMenuBuilder()
+            .setCustomId("freemode_mode_select").setPlaceholder("Select mode...").addOptions(options);
+
+          return interaction.editReply({
+            content: "Select whether to enable or disable free mode:",
+            components: [new ActionRowBuilder().addComponents(select)]
+          }).catch(() => {});
+        } catch {
+          return interaction.editReply({ content: "❌ Failed to open free mode menu." }).catch(() => {});
+        }
+      }
+
+      if (commandName === "setwebhook") {
+        if (!hasPermission(interaction.member, interaction.guildId)) {
+          return interaction.reply({ content: "❌ No permission.", ephemeral: true }).catch(() => {});
+        }
+        await interaction.deferReply({ ephemeral: true }).catch(() => {});
+        try {
+          const url = interaction.options.getString("url");
+
+          if (!url.startsWith("https://discord.com/api/webhooks/") && !url.startsWith("https://discordapp.com/api/webhooks/")) {
+            return interaction.editReply({
+              content: "❌ Invalid URL! Must be a Discord webhook URL.\nExample: `https://discord.com/api/webhooks/123456/token...`"
+            }).catch(() => {});
+          }
+
+          const myScripts = (await getPanelScriptsForGuild(interaction.guild)).map((e) => e.script);
+          if (myScripts.length === 0) return interaction.editReply({ content: "❌ This server has no active script panels. A script owner must run /setpanel here first." }).catch(() => {});
+
+          if (myScripts.length === 1) {
+            await axios.post(`${CONFIG.apiBase}/api/webhook/set`,
+              { scriptId: myScripts[0].id, url },
+              { headers: internalHeaders, timeout: 8000 }
+            );
+            return interaction.editReply({
+              content: `✅ Webhook set for script **${myScripts[0].name}**!\nYou will receive a notification every time the script is executed.`
+            }).catch(() => {});
+          }
+
+          webhookTempData.set(interaction.user.id, { url });
+          setTimeout(() => webhookTempData.delete(interaction.user.id), 5 * 60 * 1000);
+
+          const select = new StringSelectMenuBuilder()
+            .setCustomId("setwebhook_select").setPlaceholder("Select a script...").addOptions(scriptSelectOptions(myScripts));
+
+          return interaction.editReply({
+            content: "Select the script to attach this webhook to:",
+            components: [new ActionRowBuilder().addComponents(select)]
+          }).catch(() => {});
+        } catch (err) {
+          console.error(`❌ setwebhook failed: ${describeAxiosError(err)}`);
+          return interaction.editReply({ content: "❌ Failed to set webhook." }).catch(() => {});
+        }
+      }
+
+      if (commandName === "cooldownhwid") {
+        if (!hasPermission(interaction.member, interaction.guildId)) {
+          return interaction.reply({ content: "❌ No permission.", ephemeral: true }).catch(() => {});
+        }
+        await interaction.deferReply({ ephemeral: true }).catch(() => {});
+        try {
+          const input = interaction.options.getString("cooldown").trim().toLowerCase();
+          const ms = parseDuration(input);
+          if (!ms || ms < 60 * 1000) {
+            return interaction.editReply({
+              content: "❌ Invalid duration. Use format like `30m`, `1h`, `6h`, `1d`, `3d`, `1w`. Minimum 1 minute."
+            }).catch(() => {});
+          }
+
+          const myScripts = (await getPanelScriptsForGuild(interaction.guild)).map((e) => e.script);
+          if (myScripts.length === 0) {
+            return interaction.editReply({ content: "❌ This server has no active script panels. A script owner must run /setpanel here first." }).catch(() => {});
+          }
+
+          if (myScripts.length === 1) {
+            await axios.post(`${CONFIG.apiBase}/api/cooldown/set`,
+              { scriptId: myScripts[0].id, userId: interaction.user.id, cooldownMs: ms },
+              { headers: internalHeaders, timeout: 8000 }
+            );
+            return interaction.editReply({
+              content: `✅ HWID reset cooldown for **${myScripts[0].name}** set to **${formatDuration(ms)}**.`
+            }).catch(() => {});
+          }
+
+          cooldownTempData.set(interaction.user.id, { ms });
+          setTimeout(() => cooldownTempData.delete(interaction.user.id), 5 * 60 * 1000);
+
+          const select = new StringSelectMenuBuilder()
+            .setCustomId("cooldownhwid_select").setPlaceholder("Select a script...").addOptions(scriptSelectOptions(myScripts));
+
+          return interaction.editReply({
+            content: `Select a script to set cooldown **${formatDuration(ms)}**:`,
+            components: [new ActionRowBuilder().addComponents(select)]
+          }).catch(() => {});
+        } catch (err) {
+          console.error(`❌ cooldownhwid failed: ${describeAxiosError(err)}`);
+          return interaction.editReply({ content: "❌ Failed to set cooldown." }).catch(() => {});
+        }
+      }
+
+      if (commandName === "resethwiduser") {
+        if (!hasPermission(interaction.member, interaction.guildId)) {
+          return interaction.reply({ content: "❌ No permission.", ephemeral: true }).catch(() => {});
+        }
+        await interaction.deferReply({ ephemeral: true }).catch(() => {});
+        try {
+          const targetUser = interaction.options.getUser("user");
+          const myScripts = (await getPanelScriptsForGuild(interaction.guild)).map((e) => e.script);
+          if (myScripts.length === 0) {
+            return interaction.editReply({ content: "❌ This server has no active script panels. A script owner must run /setpanel here first." }).catch(() => {});
+          }
+
+          const keys = readKeys();
+          const myScriptIds = myScripts.map(s => s.id);
+          const targetKeys = keys.filter(k =>
+            String(k.userId) === String(targetUser.id) &&
+            myScriptIds.includes(k.scriptId) &&
+            k.hwid
+          );
+
+          if (targetKeys.length === 0) {
+            return interaction.editReply({
+              content: `❌ <@${targetUser.id}> doesn't have any HWID-bound keys for this server's scripts.`
+            }).catch(() => {});
+          }
+
+          if (targetKeys.length === 1) {
+            const tk = targetKeys[0];
+            const scriptName = myScripts.find(s => s.id === tk.scriptId)?.name || tk.scriptId;
+            await axios.post(`${CONFIG.apiBase}/api/hwid/reset`,
+              { userId: targetUser.id, scriptId: tk.scriptId },
+              { headers: internalHeaders, timeout: 8000 }
+            );
+            return interaction.editReply({
+              content: `✅ HWID reset for <@${targetUser.id}> on script **${scriptName}**.`
+            }).catch(() => {});
+          }
+
+          resetHwidUserTempData.set(interaction.user.id, { targetUserId: targetUser.id });
+          setTimeout(() => resetHwidUserTempData.delete(interaction.user.id), 5 * 60 * 1000);
+
+          const options = targetKeys.slice(0, 25).map(k => {
+            const scriptName = myScripts.find(s => s.id === k.scriptId)?.name || k.scriptId;
+            return new StringSelectMenuOptionBuilder()
+              .setLabel(scriptName.length > 50 ? scriptName.slice(0, 47) + "..." : scriptName)
+              .setValue(k.scriptId);
+          });
+          const select = new StringSelectMenuBuilder()
+            .setCustomId("resethwiduser_select").setPlaceholder("Select a script...").addOptions(options);
+
+          return interaction.editReply({
+            content: `Select which script's HWID to reset for <@${targetUser.id}>:`,
+            components: [new ActionRowBuilder().addComponents(select)]
+          }).catch(() => {});
+        } catch (err) {
+          console.error(`❌ resethwiduser failed: ${describeAxiosError(err)}`);
+          return interaction.editReply({ content: "❌ Failed to reset HWID." }).catch(() => {});
+        }
+      }
+
+      if (commandName === "cleanbot") {
+        if (!isOwnerId(interaction.user.id)) {
+          return interaction.reply({ content: "\u274c Owner only.", ephemeral: true }).catch(() => {});
+        }
+        if (!interaction.guild) {
+          return interaction.reply({ content: "\u274c Run this in a server.", ephemeral: true }).catch(() => {});
+        }
+        await interaction.deferReply({ ephemeral: true }).catch(() => {});
+        try {
+          const includeWebhooks = interaction.options.getBoolean("webhooks") || false;
+          const target = interaction.options.getChannel("channel");
+          const botUserId = interaction.client.user.id;
+          const bulkCutoff = Date.now() - 13 * 86400000; // Discord bulk-delete window
+          const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+          const channels = target
+            ? [target]
+            : [...interaction.guild.channels.cache.filter((c) => c.isTextBased() && c.viewable && (c.type === ChannelType.GuildText || c.type === ChannelType.GuildAnnouncement)).values()];
+          let deleted = 0;
+          let scanned = 0;
+          let ci = 0;
+          for (const ch of channels) {
+            ci += 1;
+            try {
+              let lastId = null;
+              for (let page = 0; page < 40; page++) {
+                const opts = { limit: 100 };
+                if (lastId) opts.before = lastId;
+                const msgs = await ch.messages.fetch(opts).catch(() => null);
+                if (!msgs || msgs.size === 0) break;
+                scanned += msgs.size;
+                const young = [];
+                const old = [];
+                for (const m of msgs.values()) {
+                  const mine = m.author && m.author.id === botUserId;
+                  const hook = includeWebhooks && m.webhookId;
+                  if (!mine && !hook) continue;
+                  if (m.createdTimestamp > bulkCutoff) young.push(m); else old.push(m);
+                }
+                if (young.length) {
+                  const done = await ch.bulkDelete(young, true).catch(() => null);
+                  if (done) deleted += done.size;
+                  else { for (const m of young) { await m.delete().then(() => deleted++).catch(() => {}); await sleep(350); } }
+                }
+                for (const m of old) {
+                  await m.delete().then(() => deleted++).catch(() => {});
+                  await sleep(350);
+                }
+                lastId = msgs.last().id;
+                if (msgs.size < 100) break;
+                await sleep(800);
+              }
+            } catch (e) {
+              console.error(`cleanbot: channel ${ch.id} failed:`, e && e.message);
+            }
+            if (deleted > 0 && channels.length > 1) {
+              await interaction.editReply({ content: `\ud83e\uddf9 Working... **${deleted}** removed so far (channel ${ci}/${channels.length}).` }).catch(() => {});
+            }
+          }
+          return interaction.editReply({
+            content: `\ud83e\uddf9 Removed **${deleted}** message(s) sent by this bot${includeWebhooks ? " and webhooks" : ""} in ${target ? `<#${target.id}>` : "this server"} (scanned ${scanned}).`
+          }).catch(() => {});
+        } catch (err) {
+          console.error("cleanbot failed:", err);
+          return interaction.editReply({ content: "\u274c Cleanup failed partway. Check the console and run it again." }).catch(() => {});
+        }
+      }
+
+      if (commandName === "blacklist") {
+        if (!hasPermission(interaction.member, interaction.guildId)) {
+          return interaction.reply({ content: "❌ No permission.", ephemeral: true }).catch(() => {});
+        }
+        await interaction.deferReply({ ephemeral: true }).catch(() => {});
+        try {
+          const targetUser = interaction.options.getUser("user");
+          const reason = interaction.options.getString("reason") || "No reason provided";
+          if (!targetUser) {
+            return interaction.editReply({ content: "❌ Select a user to blacklist." }).catch(() => {});
+          }
+
+          const guildScripts = await getPanelScriptsForGuild(interaction.guild);
+          const myScripts = guildScripts.map(entry => entry.script);
+          if (myScripts.length === 0) {
+            return interaction.editReply({ content: "❌ This server has no active script panels to blacklist users from." }).catch(() => {});
+          }
+
+          async function applyBlacklist(scriptId, scriptName) {
+            const bl = readBlacklist();
+            if (bl.some(b => b.type !== "role" && String(b.userId) === String(targetUser.id) && String(b.scriptId || "") === String(scriptId))) {
+              return `❌ <@${targetUser.id}> is already blacklisted from **${scriptName}**.`;
+            }
+            bl.push({
+              type: "user",
+              userId: String(targetUser.id),
+              username: targetUser.username,
+              scriptId: String(scriptId),
+              reason,
+              blacklistedBy: interaction.user.id,
+              blacklistedAt: new Date().toISOString()
+            });
+            await writeBlacklist(bl);
+            // Revoke keys only for this script
+            await persistKeys(readKeys().filter(k =>
+              !(String(k.userId) === String(targetUser.id) && String(k.scriptId) === String(scriptId))
+            ));
+            return `🚫 **<@${targetUser.id}>** has been blacklisted from **${scriptName}**.\nAccess to this script only has been revoked.`;
+          }
+
+          if (myScripts.length === 1) {
+            const msg = await applyBlacklist(myScripts[0].id, myScripts[0].name);
+            const posted = await postConfiguredGuildMessage(interaction, msg);
+            return interaction.editReply({
+              content: posted ? "✅ Blacklist complete. The notice was sent to the configured whitelist channel." : msg
+            }).catch(() => {});
+          }
+
+          // Private dropdown to pick which script
+          const select = new StringSelectMenuBuilder()
+            .setCustomId(`blacklist_pick:${targetUser.id}:${Buffer.from(reason).toString("base64url").slice(0, 45)}:${interaction.guildId}`)
+            .setPlaceholder("Select a script to blacklist from...")
+            .addOptions(scriptSelectOptions(myScripts));
+
+          return interaction.editReply({
+            content: `Select which script to blacklist <@${targetUser.id}> from:`,
+            components: [new ActionRowBuilder().addComponents(select)]
+          }).catch(() => {});
+        } catch (err) {
+          console.error("blacklist error:", err);
+          return interaction.editReply({ content: "❌ Failed to blacklist user." }).catch(() => {});
+        }
+      }
+
+      if (commandName === "blacklistrole") {
+        if (!hasPermission(interaction.member, interaction.guildId)) {
+          return interaction.reply({ content: "❌ No permission.", ephemeral: true }).catch(() => {});
+        }
+        await interaction.deferReply({ ephemeral: true }).catch(() => {});
+        try {
+          const role = interaction.options.getRole("role");
+          const checkedRole = validateRoleOption(interaction, role);
+          if (!checkedRole.ok) return interaction.editReply({ content: checkedRole.error }).catch(() => {});
+          const reason = interaction.options.getString("reason") || "No reason provided";
+
+          const guildScripts = await getPanelScriptsForGuild(interaction.guild);
+          const myScripts = guildScripts.map(entry => entry.script);
+          if (myScripts.length === 0) {
+            return interaction.editReply({ content: "❌ This server has no active script panels. A script owner must run /setpanel here first." }).catch(() => {});
+          }
+
+          if (myScripts.length === 1) {
+            const scriptId = myScripts[0].id;
+            const bl = readBlacklist();
+            if (bl.some(b => b.type === "role" && String(b.roleId) === String(role.id) && String(b.scriptId || "") === String(scriptId))) {
+              return interaction.editReply({ content: "❌ This role is already blacklisted!" }).catch(() => {});
+            }
+            bl.push({
+              type: "role",
+              roleId: String(role.id),
+              scriptId: String(scriptId),
+              reason,
+              blacklistedBy: interaction.user.id,
+              blacklistedAt: new Date().toISOString()
+            });
+            await writeBlacklist(bl);
+            const revoked = await revokeRoleScriptKeys(interaction.guild, role.id, scriptId);
+            return interaction.editReply({
+              content: `🚫 **<@&${role.id}> has been blacklisted from script **${myScripts[0].name}**!**\n${revoked.removed} existing key(s) revoked for ${revoked.members} member(s) with this role.${revoked.fetchFailed ? " Full member fetch failed; only cached members were checked. Enable Server Members Intent for complete revocation." : ""}`
+            }).catch(() => {});
+          }
+
+          const select = new StringSelectMenuBuilder()
+            .setCustomId(`blacklistrole_select:${role.id}:${Buffer.from(reason).toString("base64url").slice(0, 35)}:${interaction.guildId}`)
+            .setPlaceholder("Select a script...")
+            .addOptions(scriptSelectOptions(myScripts));
+
+          return interaction.editReply({
+            content: `Select a script to blacklist role <@&${role.id}> from:`,
+            components: [new ActionRowBuilder().addComponents(select)]
+          }).catch(() => {});
+        } catch (err) {
+          console.error("blacklistrole error:", err);
+          return interaction.editReply({ content: "❌ Failed to blacklist role." }).catch(() => {});
+        }
+      }
+
+      if (commandName === "unblacklist") {
+        if (!interaction.guild) return interaction.reply({ content: "❌ Use this command in a server.", ephemeral: true }).catch(() => {});
+        if (!hasPermission(interaction.member, interaction.guildId)) {
+          return interaction.reply({ content: "❌ No permission.", ephemeral: true }).catch(() => {});
+        }
+        await interaction.deferReply({ ephemeral: true }).catch(() => {});
+        try {
+          const targetUser = interaction.options.getUser("user");
+          const targetRole = interaction.options.getRole("role");
+          if (!!targetUser === !!targetRole) {
+            return interaction.editReply({ content: "❌ Select exactly one user or role to unblacklist." }).catch(() => {});
+          }
+          if (targetRole) {
+            const checked = validateRoleOption(interaction, targetRole);
+            if (!checked.ok) return interaction.editReply({ content: checked.error }).catch(() => {});
+          }
+          const guildScripts = await getPanelScriptsForGuild(interaction.guild);
+          const currentGuildScriptIds = new Set(guildScripts.map(entry => String(entry.script.id)));
+          if (currentGuildScriptIds.size === 0) {
+            return interaction.editReply({ content: "❌ This server has no active script panels." }).catch(() => {});
+          }
+
+          const blacklist = readBlacklist();
+          const matches = entry => {
+            if (!entry.scriptId || !currentGuildScriptIds.has(String(entry.scriptId))) return false;
+            if (targetUser) return entry.type !== "role" && String(entry.userId) === String(targetUser.id);
+            return entry.type === "role" && String(entry.roleId) === String(targetRole.id);
+          };
+          const removed = blacklist.filter(matches).length;
+          if (removed === 0) {
+            const subject = targetUser ? `<@${targetUser.id}>` : `<@&${targetRole.id}>`;
+            return interaction.editReply({ content: `ℹ️ ${subject} is not blacklisted from this server's scripts.` }).catch(() => {});
+          }
+
+          await writeBlacklist(blacklist.filter(entry => !matches(entry)));
+          const subject = targetUser ? `<@${targetUser.id}>` : `<@&${targetRole.id}>`;
+          return interaction.editReply({
+            content: `✅ ${subject} has been unblacklisted from this server's scripts. (${removed} blacklist entr${removed === 1 ? "y" : "ies"} removed)`
+          }).catch(() => {});
+        } catch (err) {
+          console.error("unblacklist error:", err);
+          return interaction.editReply({ content: "❌ Failed to unblacklist the user." }).catch(() => {});
+        }
+      }
 
 
+      if (commandName === "keydrop") {
+        if (!interaction.guild) return interaction.reply({ content: "❌ Use this command in a server.", ephemeral: true }).catch(() => {});
+        const type = interaction.options.getString("type", true);
+        if (type !== "script") {
+          return interaction.reply({ content: "❌ Only Script Access key drops are available here. Premium and Ultra keys come from the redeem page.", ephemeral: true }).catch(() => {});
+        }
+        const authorized = type === "script"
+          ? hasPermission(interaction.member, interaction.guildId)
+          : isOwnerId(interaction.user.id);
+        if (!authorized) {
+          return interaction.reply({ content: "❌ No permission.", ephemeral: true }).catch(() => {});
+        }
+        await interaction.deferReply({ ephemeral: true }).catch(() => {});
+        try {
+          const amount = interaction.options.getInteger("amount", true);
+          const days = interaction.options.getInteger("days") ?? 0;
+          const channel = interaction.options.getChannel("channel", true);
+          if (!Number.isInteger(amount) || amount < 1 || amount > 50 || !Number.isInteger(days) || days < 0 || days > 3650) {
+            return interaction.editReply({ content: "❌ Choose 1–50 keys and a duration from 0–3650 days." }).catch(() => {});
+          }
+          const channelError = await validateKeyDropChannel(interaction, channel);
+          if (channelError) return interaction.editReply({ content: channelError }).catch(() => {});
 
+          const guildScripts = await getPanelScriptsForGuild(interaction.guild);
+          if (guildScripts.length === 0) {
+            return interaction.editReply({ content: "❌ This server has no active script panels. A script owner must run /setpanel here first." }).catch(() => {});
+          }
+          const availableScripts = guildScripts.map(entry => entry.script);
+          const select = new StringSelectMenuBuilder()
+            .setCustomId(`keydrop_pick:${amount}:${days}:${channel.id}:${interaction.user.id}:${interaction.guildId}`)
+            .setPlaceholder("Select a script configured in this server...")
+            .addOptions(scriptSelectOptions(availableScripts));
+          return interaction.editReply({
+            content: `Select a script for **${amount}** access key(s). They will be posted publicly in <#${channel.id}>, one every 5 seconds. Duration: **${days === 0 ? "Lifetime" : `${days} day(s)}`}**.`,
+            components: [new ActionRowBuilder().addComponents(select)]
+          }).catch(() => {});
+        } catch (err) {
+          console.error("keydrop setup failed:", describeAxiosError(err));
+          return interaction.editReply({ content: "❌ Failed to prepare the key drop." }).catch(() => {});
+        }
+      }
 
+      if (commandName === "massgenkey") {
+        if (!hasPermission(interaction.member, interaction.guildId)) {
+          return interaction.reply({ content: "❌ No permission.", ephemeral: true }).catch(() => {});
+        }
+        await interaction.deferReply({ ephemeral: true }).catch(() => {});
+        try {
+          const days = interaction.options.getInteger("days");
+          const amount = interaction.options.getInteger("amount");
+          if (!Number.isInteger(amount) || amount < 1 || amount > 500) {
+            return interaction.editReply({ content: "❌ Choose between 1 and 500 keys." }).catch(() => {});
+          }
+          const myScripts = (await getPanelScriptsForGuild(interaction.guild)).map((e) => e.script);
+          if (myScripts.length === 0) return interaction.editReply({ content: "❌ This server has no active script panels." }).catch(() => {});
+          if (myScripts.length === 1) {
+            const scriptId = myScripts[0].id;
+            const keys = readKeys().slice();
+            const generated = [];
+            const expiry = days === 0 ? null : new Date(Date.now() + days * 86400000).toISOString();
+            for (let i = 0; i < amount; i++) {
+              const key = generateKey();
+              keys.push({ key, hwid: null, userId: null, username: null, scriptId, redeemedAt: null, expiry, createdAt: new Date().toISOString(), createdBy: interaction.user.id });
+              generated.push(key);
+            }
+            await persistKeys(keys);
+            const file = new AttachmentBuilder(Buffer.from(generated.join("\n") + "\n", "utf8"), { name: `the-lab-${amount}-keys.txt` });
+            return interaction.editReply({ content: `✅ **${amount} key(s)** generated for **${myScripts[0].name}**. Your TXT file is attached below.`, files: [file] }).catch(() => {});
+          }
+          const select = new StringSelectMenuBuilder()
+            .setCustomId(`massgenkey_select:${days}:${amount}:${interaction.user.id}:${interaction.guildId}`)
+            .setPlaceholder("Select a script...").addOptions(scriptSelectOptions(myScripts));
+          return interaction.editReply({ content: `Select a script to generate ${amount} key(s) for:`, components: [new ActionRowBuilder().addComponents(select)] }).catch(() => {});
+        } catch (err) {
+          console.error("massgenkey failed:", err);
+          return interaction.editReply({ content: "❌ Failed to generate keys." }).catch(() => {});
+        }
+      }
 
+      if (commandName === "genkey") {
+        if (!hasPermission(interaction.member, interaction.guildId)) {
+          return interaction.reply({ content: "❌ No permission.", ephemeral: true }).catch(() => {});
+        }
+        await interaction.deferReply({ ephemeral: true }).catch(() => {});
+        try {
+          const days = interaction.options.getInteger("days");
+          const amount = interaction.options.getInteger("amount") || 1;
+          if (amount > 50) return interaction.editReply({ content: "❌ Maximum 50 keys per generation." }).catch(() => {});
 
+          const myScripts = (await getPanelScriptsForGuild(interaction.guild)).map((e) => e.script);
+          if (myScripts.length === 0) return interaction.editReply({ content: "❌ This server has no active script panels." }).catch(() => {});
 
+          if (myScripts.length === 1) {
+            const scriptId = myScripts[0].id;
+            const keys = readKeys().slice();
+            const generated = [];
+            const expiry = days === 0 ? null : new Date(Date.now() + days * 86400000).toISOString();
+            for (let i = 0; i < amount; i++) {
+              const key = generateKey();
+              keys.push({ key, hwid: null, userId: null, username: null, scriptId, redeemedAt: null, expiry, createdAt: new Date().toISOString(), createdBy: interaction.user.id });
+              generated.push(key);
+            }
+            await persistKeys(keys);
+            return interaction.editReply({
+              content: `✅ **${amount} key(s)** generated for **${myScripts[0].name}**!\n\n${generated.map(k => `\`${k}\``).join("\n")}`
+            }).catch(() => {});
+          }
+
+          const select = new StringSelectMenuBuilder()
+            .setCustomId(`genkey_select:${days}:${amount}:${interaction.user.id}:${interaction.guildId}`)
+            .setPlaceholder("Select a script...").addOptions(scriptSelectOptions(myScripts));
+
+          return interaction.editReply({
+            content: `Select a script to generate ${amount} key(s) for:`,
+            components: [new ActionRowBuilder().addComponents(select)]
+          }).catch(() => {});
+        } catch {
+          return interaction.editReply({ content: "❌ Failed to generate keys." }).catch(() => {});
+        }
+      }
+
+      if (commandName === "revoke") {
+        if (!hasPermission(interaction.member, interaction.guildId)) {
+          return interaction.reply({ content: "❌ No permission.", ephemeral: true }).catch(() => {});
+        }
+        await interaction.deferReply({ ephemeral: true }).catch(() => {});
+        try {
+          const key = interaction.options.getString("key");
+          const targetUser = interaction.options.getUser("user");
+          if (!key && !targetUser) return interaction.editReply({ content: "❌ Provide a key or user to revoke!" }).catch(() => {});
+
+          const guildEntries = await getPanelScriptsForGuild(interaction.guild);
+          const guildScriptIds = new Set(guildEntries.map(entry => String(entry.script.id)));
+          if (guildScriptIds.size === 0) return interaction.editReply({ content: "❌ This server has no active script panels." }).catch(() => {});
+          const keys = readKeys();
+          let removed = 0;
+
+          if (key) {
+            const matching = keys.find(k => String(k.key || "").toLowerCase() === key.toLowerCase().trim());
+            if (!matching || !guildScriptIds.has(String(matching.scriptId))) {
+              return interaction.editReply({ content: "❌ Key not found among this server's scripts." }).catch(() => {});
+            }
+            const newKeys = keys.filter(k => k !== matching);
+            removed = keys.length - newKeys.length;
+            await persistKeys(newKeys);
+          } else {
+            const newKeys = keys.filter(k => !(String(k.userId) === String(targetUser.id) && guildScriptIds.has(String(k.scriptId))));
+            removed = keys.length - newKeys.length;
+            await persistKeys(newKeys);
+          }
+
+          return interaction.editReply({ content: `✅ Successfully revoked ${removed} key(s)!` }).catch(() => {});
+        } catch {
+          return interaction.editReply({ content: "❌ Failed to revoke." }).catch(() => {});
+        }
+      }
+
+      if (commandName === "resethwid") {
+        if (!hasPermission(interaction.member, interaction.guildId)) {
+          return interaction.reply({ content: "❌ No permission.", ephemeral: true }).catch(() => {});
+        }
+        await interaction.deferReply({ ephemeral: true }).catch(() => {});
+        try {
+          const targetUser = interaction.options.getUser("user");
+          const rawRole = interaction.options.getRole("role");
+          if ((targetUser && rawRole) || (!targetUser && !rawRole)) {
+            return interaction.editReply({ content: "❌ Select either a user or a role, not both." }).catch(() => {});
+          }
+
+          let targetIds = new Set();
+          let targetLabel = "the selected users";
+          if (targetUser) {
+            targetIds.add(String(targetUser.id));
+            targetLabel = `<@${targetUser.id}>`;
+          } else {
+            const checked = validateRoleOption(interaction, rawRole);
+            if (!checked.ok) return interaction.editReply({ content: checked.error }).catch(() => {});
+            await interaction.guild.members.fetch().catch(() => {});
+            for (const member of checked.role.members.values()) {
+              if (!member.user.bot) targetIds.add(String(member.id));
+            }
+            targetLabel = `members of **${checked.role.name}**`;
+          }
+
+          const keys = readKeys();
+          let matchingKeys = 0;
+          let resetCount = 0;
+          const updatedKeys = keys.map(k => {
+            if (targetIds.has(String(k.userId))) {
+              matchingKeys++;
+              if (k.hwid) {
+                resetCount++;
+                return { ...k, hwid: null, lastHwidReset: new Date().toISOString() };
+              }
+            }
+            return k;
+          });
+
+          if (matchingKeys === 0) return interaction.editReply({ content: `❌ No keys were found for ${targetLabel}.` }).catch(() => {});
+          if (resetCount === 0) return interaction.editReply({ content: `ℹ️ No HWIDs are currently registered for ${targetLabel}.` }).catch(() => {});
+          await persistKeys(updatedKeys);
+          return interaction.editReply({ content: `✅ HWID reset for ${targetLabel}! (${resetCount} key(s), ${targetIds.size} member(s) checked)` }).catch(() => {});
+        } catch (err) {
+          console.error("resethwid failed:", err);
+          return interaction.editReply({ content: "❌ Failed to reset HWID." }).catch(() => {});
+        }
+      }
+
+      if (commandName === "listkeys") {
+        if (!hasPermission(interaction.member, interaction.guildId)) {
+          return interaction.reply({ content: "❌ No permission.", ephemeral: true }).catch(() => {});
+        }
+        await interaction.deferReply({ ephemeral: true }).catch(() => {});
+        try {
+          const keys = readKeys();
+          const myScripts = await getScriptsByOwner(interaction.user.id);
+          const guildPanelScripts = await getPanelScriptsForGuild(interaction.guild).catch(() => []);
+          const scriptMap = {};
+          myScripts.forEach(s => { scriptMap[s.id] = s.name; });
+          guildPanelScripts.forEach(entry => { if (entry && entry.script) scriptMap[entry.script.id] = entry.script.name; });
+
+          const myKeys = keys.filter(k => k.createdBy === interaction.user.id);
+          if (myKeys.length === 0) return interaction.editReply({ content: "📭 You haven't generated any keys yet." }).catch(() => {});
+
+          let list = "🔑 **YOUR GENERATED KEYS**\n\n";
+          let used = 0, unused = 0;
+
+          myKeys.sort((a, b) => (scriptMap[a.scriptId] || "").localeCompare(scriptMap[b.scriptId] || ""))
+            .slice(0, 25).forEach(k => {
+              const scriptName = scriptMap[k.scriptId] || "❓ Script deleted";
+              if (k.userId) used++; else unused++;
+              list += `**${scriptName}**\n`;
+              list += `  • Key: \`${k.key}\`\n`;
+              list += `  • Status: ${k.userId ? `✅ Used by <@${k.userId}>` : "⏳ Unused"}\n`;
+              list += `  • HWID: ${k.hwid ? "🔒 Bound" : "🔓 Free"}\n`;
+              list += `  • Expiry: ${k.expiry ? new Date(k.expiry).toLocaleDateString() : "♾️ Lifetime"}\n\n`;
+            });
+
+          list += `📊 **Total**: ${myKeys.length} | Used: ${used} | Unused: ${unused}`;
+          if (list.length > 2000) list = list.slice(0, 1990) + "\n... (truncated)";
+
+          return interaction.editReply({ content: list }).catch(() => {});
+        } catch {
+          return interaction.editReply({ content: "❌ Failed to list keys." }).catch(() => {});
+        }
+      }
+
+      if (commandName === "userinfo") {
+        if (!hasPermission(interaction.member, interaction.guildId)) {
+          return interaction.reply({ content: "❌ No permission.", ephemeral: true }).catch(() => {});
+        }
+        await interaction.deferReply({ ephemeral: true }).catch(() => {});
+        try {
+          const targetUser = interaction.options.getUser("user");
+          const member = await interaction.guild.members.fetch(targetUser.id);
+          const keys = readKeys();
+          const userKeys = keys.filter(k => String(k.userId) === String(targetUser.id));
+          const cfg = readConfig()[interaction.guildId] || {};
+          const hasBuyerRole = member.roles.cache.some(r => {
+            const buyerRoles = Object.values(cfg.buyerRoles || {});
+            return buyerRoles.includes(r.id) || r.id === cfg.buyerRole;
+          });
+
+          const userIsPrem = await checkPremium(targetUser.id);
+
+          const embed = new EmbedBuilder()
+            .setTitle(`👤 User Info: ${targetUser.username}`)
+            .setThumbnail(targetUser.displayAvatarURL())
+            .setColor(0xFFD700)
+            .addFields(
+              { name: "📛 User", value: `<@${targetUser.id}>`, inline: true },
+              { name: "🆔 ID", value: targetUser.id, inline: true },
+              { name: "🚫 Blacklist", value: isBlacklisted(targetUser.id) ? "❌ Yes" : "✅ No", inline: true },
+              { name: "👑 Premium", value: userIsPrem ? "✅ Yes" : "🆓 Free", inline: true },
+              { name: "🎭 Buyer Role", value: hasBuyerRole ? "✅ Has" : "❌ Doesn't have", inline: true },
+              { name: "🔑 Key Count", value: String(userKeys.length), inline: true },
+              { name: "🖥️ HWID", value: userKeys.some(k => k.hwid) ? "🔒 Bound" : "🔓 Not bound", inline: true }
+            )
+            .setFooter({ text: "VALUTMOR ✦" })
+            .setTimestamp();
+
+          return interaction.editReply({ embeds: [embed] }).catch(() => {});
+        } catch {
+          return interaction.editReply({ content: "❌ Failed to get user info." }).catch(() => {});
+        }
+      }
     }
 
     // Safety net: a panel button that matched nothing above must never fail silently
