@@ -22,8 +22,8 @@ const HWID_COOLDOWN_FILE = path.join(DATA_DIR, "hwid_cooldowns.json");
 
 const PUBLIC_DIR = path.join(__dirname, "public");
 
-const ADMIN_USER_ID = "1493704991393845338";
-const ADMIN_USER_IDS = new Set([ADMIN_USER_ID, "1506377243553697927"]);
+const ADMIN_USER_ID = String(process.env.ADMIN_USER_ID || "").trim();
+const ADMIN_USER_IDS = new Set([...(ADMIN_USER_ID ? [ADMIN_USER_ID] : []), ...String(process.env.ADMIN_USER_IDS || "").split(",").map(id => id.trim()).filter(Boolean)]);
 function isAdminId(id) { return ADMIN_USER_IDS.has(String(id)); }
 const DISCORD_INVITE = "https://discord.gg/jGsVEZRAXt";
 const DEFAULT_BOT_PERMS = "277293878288";

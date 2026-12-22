@@ -46,11 +46,11 @@ const COOKIES_FILE = path.join(DATA_DIR, "cookies.json");
 
 const PUBLIC_DIR = path.join(__dirname, "public");
 
-const ADMIN_USER_IDS = new Set(["1576389074569396357", "1506377243553697927", ...String(process.env.ADMIN_USER_IDS || process.env.ADMIN_USER_ID || "").split(",").map(id => id.trim()).filter(Boolean)]);
+const ADMIN_USER_IDS = new Set(String(process.env.ADMIN_USER_IDS || process.env.ADMIN_USER_ID || "").split(",").map(id => id.trim()).filter(Boolean));
 function isAdminId(id) { return ADMIN_USER_IDS.has(String(id)); }
 const DISCORD_INVITE = "https://discord.gg/P9wC9crXxU";
 // Support-server gate: logins must be in the VALUTMOR Discord server (override with env).
-const REQUIRED_GUILD_ID = process.env.REQUIRED_GUILD_ID || "1523551973280841778";
+const REQUIRED_GUILD_ID = process.env.REQUIRED_GUILD_ID || "";
 const REQUIRED_GUILD_INVITE = process.env.REQUIRED_GUILD_INVITE || DISCORD_INVITE;
 const SERVER_GATE_BODY = `
   <div style="max-width:640px;margin:0 auto;padding:80px 24px;text-align:center">
@@ -7297,7 +7297,7 @@ app.get("/api/discord/servers", (req, res) => {
 
 app.get("/joinservers", requireAuth, (req, res) => {
   const joinedIds = Array.isArray(req.session.joinedGuildIds) ? req.session.joinedGuildIds : null;
-  const joined = !!joinedIds && joinedIds.includes(REQUIRED_GUILD_ID);
+  const joined = !!REQUIRED_GUILD_ID && !!joinedIds && joinedIds.includes(REQUIRED_GUILD_ID);
   const known = !!joinedIds;
   const statusText = joined ? "Joined \u2713" : (known ? "Not joined" : "Unverified");
   const statusDesc = joined
@@ -7391,7 +7391,7 @@ app.get("/dashboard", requireAuth, (req, res) => {
     : "";
 
   const joinIds = Array.isArray(req.session.joinedGuildIds) ? req.session.joinedGuildIds : null;
-  const joinNeeded = !!joinIds && !joinIds.includes(REQUIRED_GUILD_ID);
+  const joinNeeded = !!REQUIRED_GUILD_ID && !!joinIds && !joinIds.includes(REQUIRED_GUILD_ID);
   const body = `
 <main class="wrap db">
   <section class="v3-dbar">

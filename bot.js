@@ -82,11 +82,11 @@ CONFIG.apiBase = CONFIG.apiBase.replace(/\/+$/, "");
 console.log(`🚀 Multi-bot mode: ${BOTS.length} bot(s) akan dijalankan`);
 
 // Comma-separated Discord user IDs authorized for owner-only bot commands.
-const OWNER_IDS = new Set(String(process.env.OWNER_IDS || process.env.OWNER_ID || "1576389074569396357,1506377243553697927").split(",").map(id => id.trim()).filter(Boolean));
+const OWNER_IDS = new Set(String(process.env.OWNER_IDS || process.env.OWNER_ID || "").split(",").map(id => id.trim()).filter(Boolean));
 function isOwnerId(id) { return OWNER_IDS.has(String(id)); }
 
 // Support-server gate: slash-command users must be in the VALUTMOR Discord server (override with env).
-const SUPPORT_GUILD_ID = process.env.REQUIRED_GUILD_ID || "1523551973280841778";
+const SUPPORT_GUILD_ID = process.env.REQUIRED_GUILD_ID || "";
 const SUPPORT_INVITE = process.env.REQUIRED_GUILD_INVITE || "https://discord.gg/P9wC9crXxU";
 async function isInSupportServer(client, userId) {
   if (!SUPPORT_GUILD_ID || !userId) return true;
