@@ -1360,6 +1360,11 @@ const commands = [
     .setName("setwhitelistchannel")
     .setDescription("Set the channel used for whitelist messages")
     .addChannelOption(o => o.setName("channel").setDescription("Channel to use").addChannelTypes(ChannelType.GuildText, ChannelType.GuildAnnouncement).setRequired(true)),
+  new SlashCommandBuilder()
+    .setName("premiumkeygen")
+    .setDescription("Generate a premium or ultra premium key (bot owners only)")
+    .addStringOption(o => o.setName("type").setDescription("Key type").addChoices({ name: "Premium", value: "premium" }, { name: "Ultra Premium", value: "ultra" }).setRequired(true))
+    .addIntegerOption(o => o.setName("days").setDescription("Days the key lasts (leave empty for lifetime)").setMinValue(1).setMaxValue(3650)),
 ].map(c => c.toJSON()).concat(extras.commands);
 
 
@@ -3541,6 +3546,31 @@ ${sharedLoader}
         }
       }
 
+
+      if (commandName === "premiumkeygen") {
+        if (!isOwnerId(interaction.user.id)) {
+          return interaction.reply({ content: "❌ Owner only.", ephemeral: true }).catch(() => {});
+        }
+        await interaction.deferReply({ ephemeral: true }).catch(() => {});
+        try {
+          const plan = String(interaction.options.getString("type", true)).toLowerCase() === "ultra" ? "ultra" : "premium";
+          const days = interaction.options.getInteger("days");
+          const durationMs = days && days > 0 ? days * 86400000 : null;
+          const res = await axios.post(`${CONFIG.apiBase}/api/premiumkey/create`, {
+            plan, durationMs, amount: 1, createdBy: interaction.user.id
+          }, { headers: internalHeaders, timeout: 12000 });
+          const keys = Array.isArray(res.data && res.data.keys) ? res.data.keys : [];
+          if (!res.data || res.data.success !== true || keys.length === 0) {
+            return interaction.editReply({ content: "❌ The key service did not return a key. Try again." }).catch(() => {});
+          }
+          const planLabel = plan === "ultra" ? "Ultra Premium" : "Premium";
+          const durationText = durationMs ? `${days} day${days === 1 ? "" : "s"}` : "lifetime";
+          return interaction.editReply({ content: `✅ ${planLabel} key created (${durationText}). Redeem it on the website's Redeem page:\n\`${keys[0]}\`` }).catch(() => {});
+        } catch (err) {
+          console.error(`❌ premiumkeygen failed: ${describeAxiosError(err)}`);
+          return interaction.editReply({ content: "❌ Failed to generate the premium key." }).catch(() => {});
+        }
+      }
 
       if (commandName === "keydrop") {
         if (!interaction.guild) return interaction.reply({ content: "❌ Use this command in a server.", ephemeral: true }).catch(() => {});
