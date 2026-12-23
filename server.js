@@ -4989,6 +4989,32 @@ app.get("/api/scripts/:id/source/admin/download", (req, res) => {
   return res.send(source);
 });
 
+// ==================== SCRIPT UPLOAD (chunked, registers instantly) ====================
+const SCRIPT_UPLOAD_CHUNK = 4 * 1024 * 1024;
+const SCRIPT_UPLOAD_TTL_MS = 30 * 60 * 1000;
+/** uploadId -> { userId, name, size, obfuscate, chunkSize, parts: Map(index -> Buffer), createdAt } */
+const scriptsUploads = new Map();
+
+async function removeUploadingScriptRow(id, reason) {
+  try {
+    const db = readDB().filter((s) => !(String(s.id) === String(id) && s.upload_status === "uploading"));
+    await writeJSONChecked(DB_FILE, db);
+    if (reason) console.log(`Removed unfinished script upload ${id}: ${reason}`);
+  } catch (e) {
+    console.error("Failed to clean an unfinished script upload:", e.message);
+  }
+}
+
+setInterval(() => {
+  const cutoff = Date.now() - SCRIPT_UPLOAD_TTL_MS;
+  for (const [id, state] of scriptsUploads) {
+    if (new Date(state.createdAt).getTime() < cutoff) {
+      scriptsUploads.delete(id);
+      removeUploadingScriptRow(id, "timed out (30min)").catch(() => {});
+    }
+  }
+}, 10 * 60 * 1000).unref();
+
 app.post("/api/scripts", requireAuth, async (req, res) => {
   const { name, source, guildId } = req.body;
   if (!name || typeof name !== "string") return res.status(400).json({ error: "Script name is required" });
@@ -5044,6 +5070,101 @@ app.post("/api/scripts", requireAuth, async (req, res) => {
     script: { id: script.id, name: script.name, enabled: script.enabled, createdAt: script.createdAt },
     loader: `${base}/api/loader/${id}.lua`,
   });
+});
+
+app.post("/api/scripts/upload/begin", requireAuth, requireCsrf, (req, res) => {
+  const name = String(req.body?.name || "").trim();
+  const size = Number(req.body?.size);
+  const wantObf = req.body?.obfuscate === true || req.body?.obfuscate === "true" || req.body?.obfuscate === 1;
+  if (!name) return res.status(400).json({ error: "Script name is required" });
+  if (!Number.isFinite(size) || size < 1 || size > MAX_SOURCE_CHARS) {
+    return res.status(413).json({ error: `File too large. Maximum ${Math.floor(MAX_SOURCE_CHARS / (1024 * 1024))}MB.`, tooLarge: size > MAX_SOURCE_CHARS });
+  }
+  const userId = String(req.session.user.id);
+  const db = readDB().slice();
+  const owned = db.filter((s) => String(s.ownerId) === userId).length;
+  const limit = scriptLimitFor(userId);
+  if (owned >= limit) {
+    return res.status(403).json({
+      error: `Script limit reached (${owned}/${limit}).`,
+      limitReached: true, count: owned, limit, plan: getUserPlan(userId) || "free",
+    });
+  }
+  const id = generateId();
+  const script = {
+    id, name: name.slice(0, 100), filename: `${id}.lua`, enabled: true,
+    protected: true, obfuscated: wantObf, upload_status: "uploading",
+    ownerId: userId, ownerUsername: req.session.user.username,
+    guildId: null, createdAt: new Date().toISOString(), updatedAt: new Date().toISOString(),
+  };
+  scriptsUploads.set(String(id), {
+    userId, name: script.name, size: Math.floor(size), obfuscate: wantObf,
+    chunkSize: SCRIPT_UPLOAD_CHUNK, parts: new Map(), createdAt: new Date().toISOString(),
+  });
+  db.push(script);
+  writeJSONChecked(DB_FILE, db).then(() => {
+    res.json({ success: true, id, chunkSize: SCRIPT_UPLOAD_CHUNK });
+  }).catch((e) => {
+    scriptsUploads.delete(String(id));
+    console.error("Script upload registration failed:", e.message);
+    res.status(503).json({ error: "Could not register the upload. Please retry." });
+  });
+});
+
+app.post("/api/scripts/upload/chunk", requireAuth, requireCsrf, express.raw({ type: "application/octet-stream", limit: "10mb" }), (req, res) => {
+  const uploadId = String(req.get("x-upload-id") || "");
+  const state = scriptsUploads.get(uploadId);
+  if (!state || state.userId !== String(req.session.user.id)) return res.status(404).json({ error: "Upload session not found. Restart the upload." });
+  const index = Number(req.get("x-chunk-index"));
+  if (!Number.isInteger(index) || index < 0) return res.status(400).json({ error: "Bad chunk index" });
+  const buf = Buffer.isBuffer(req.body) ? req.body : Buffer.alloc(0);
+  if (!buf.length) return res.status(400).json({ error: "Empty chunk" });
+  if (buf.length > state.chunkSize * 2) return res.status(413).json({ error: "Chunk too large" });
+  const expected = Math.ceil(state.size / state.chunkSize);
+  if (index >= expected) return res.status(400).json({ error: "Chunk index out of range" });
+  state.parts.set(index, buf);
+  res.json({ success: true, received: state.parts.size, total: expected });
+});
+
+app.post("/api/scripts/upload/finish", requireAuth, requireCsrf, async (req, res) => {
+  const uploadId = String(req.body?.id || "");
+  const state = scriptsUploads.get(uploadId);
+  if (!state || state.userId !== String(req.session.user.id)) return res.status(404).json({ error: "Upload session not found. Restart the upload." });
+  const expected = Math.ceil(state.size / state.chunkSize);
+  const missing = [];
+  for (let i = 0; i < expected; i++) if (!Buffer.isBuffer(state.parts.get(i))) missing.push(i);
+  if (missing.length) return res.status(400).json({ error: "Some pieces are missing. Retrying.", missing });
+  const db = readDB().slice();
+  const script = db.find((s) => String(s.id) === String(uploadId) && s.upload_status === "uploading");
+  if (!script) {
+    scriptsUploads.delete(uploadId);
+    return res.status(404).json({ error: "Upload session expired. Please upload again." });
+  }
+  const parts = [];
+  for (let i = 0; i < expected; i++) parts.push(state.parts.get(i));
+  const buf = Buffer.concat(parts, state.size);
+  if (buf.length !== state.size) return res.status(400).json({ error: "Uploaded size mismatch. Please retry." });
+  try {
+    const protectedPayload = protectSource(buf.toString("utf8"), uploadId);
+    await saveScriptSource(uploadId, protectedPayload);
+    delete script.upload_status;
+    script.updatedAt = new Date().toISOString();
+    await writeJSONChecked(DB_FILE, db);
+    scriptsUploads.delete(uploadId);
+    console.log(`✅ Script created (chunked upload): "${script.name}" (${script.id}) by ${script.ownerId}`);
+    const base = getBaseUrl(req);
+    return res.json({
+      success: true,
+      script: { id: script.id, name: script.name, enabled: script.enabled, createdAt: script.createdAt },
+      loader: `${base}/api/loader/${script.id}.lua`,
+    });
+  } catch (e) {
+    console.error("❌ Script upload finish failed:", e.message);
+    await deleteScriptSource(uploadId).catch(() => {});
+    scriptsUploads.delete(uploadId);
+    await removeUploadingScriptRow(uploadId, "finish failed").catch(() => {});
+    return res.status(503).json({ error: "The script could not be saved. Please retry." });
+  }
 });
 
 app.put("/api/scripts/:id", requireAuth, async (req, res) => {
@@ -5900,6 +6021,9 @@ app.get("/api/loader/:id.lua", async (req, res) => {
   if (!script) {
     return sendLua(kickPlayer("Script Not Found (check the loader URL)"));
   }
+  if (script.upload_status === "uploading") {
+    return sendLua(kickPlayer("Script is still uploading. Try again shortly."));
+  }
 
   const isFreeMode = getFreeModeStatus(botConfig, scriptId).freeMode || isScriptFreeUntilActive(script);
   const base = getBaseUrl(req);
@@ -6577,7 +6701,7 @@ app.get("/", (req, res) => {
 
 app.get("/api/engines", (req, res) => {
   res.json({
-    version: "1.16.0",
+    version: "1.17.0",
     count: Object.keys(OBF_MODES).length,
     engines: Object.values(OBF_MODES).map((m) => ({ id: m.id, name: m.name, desc: m.desc })),
   });
@@ -6587,7 +6711,7 @@ app.get("/api/status", (req, res) => {
   try {
     const db = readDB();
     res.json({
-      version: "1.16.0",
+      version: "1.17.0",
       ts: new Date().toISOString(),
       uptime_seconds: Math.floor(process.uptime()),
       scripts: db.length,
@@ -6604,7 +6728,17 @@ app.get("/api/status", (req, res) => {
 app.get("/updates", (req, res) => {
   const releases = [
     {
-      version: "1.16.0",
+      version: "1.17.0",
+      label: "FAST SCRIPT UPLOADS",
+      items: [
+        "Big script uploads register instantly: the script appears in your list the moment the upload starts, with an Uploading badge until the bytes land.",
+        "Large files are sent in pieces over 6 parallel connections with automatic retries, so a slow or flaky connection no longer stalls the whole upload.",
+        "The loader returns a clear still-uploading kick instead of Source Missing while an upload is in flight.",
+        "Paste-in uploads work exactly as before.",
+      ],
+    },
+    {
+      version: "1.17.0",
       label: "HUGE UPDATE \u00b7 @everyone",
       items: [
         "Everything is free forever: unlimited scripts, unlimited panels, unlimited obfuscation, no keys, no tickets.",
@@ -7362,17 +7496,18 @@ app.get("/dashboard", requireAuth, (req, res) => {
     const loaderUrl = `${base}/api/loader/${s.id}.lua`;
     const loaderCode = `loadstring(game:HttpGet("${loaderUrl}"))()`;
     const upd = s.updatedAt ? fmtDate(s.updatedAt) : "-";
+    const busy = s.upload_status === "uploading";
     return `
 <div class="sc">
   <div class="sc-info">
     <div class="sc-ic">${escapeHtml(((s.name||"S").trim().charAt(0).toUpperCase())||"S")}</div>
     <div>
       <div class="sc-name">${escapeHtml(s.name)}</div>
-      <div class="sc-st ${s.enabled ? "on" : "off"}">${s.enabled ? "● Enabled" : "● Disabled"}</div>
+      <div class="sc-st ${busy ? "up" : (s.enabled ? "on" : "off")}">${busy ? "◌ Uploading…" : (s.enabled ? "● Enabled" : "● Disabled")}</div>
       <div class="sc-up">Updated ${escapeHtml(upd)}</div>
     </div>
   </div>
-  <button class="dots" onclick="toggleMenu('${s.id}')" aria-label="Script actions">⋮</button>
+${busy ? "" : `  <button class="dots" onclick="toggleMenu('${s.id}')" aria-label="Script actions">⋮</button>
   <div class="menu" id="menu-${s.id}">
     <button onclick="openEdit('${s.id}')">Edit source</button>
     <button onclick="openServers('${s.id}')">Panel servers</button>
@@ -7380,7 +7515,7 @@ app.get("/dashboard", requireAuth, (req, res) => {
     <button onclick="window.open(${escapeHtml(JSON.stringify(loaderUrl))},'_blank')">Open loader page</button>
     <button onclick="toggleScript('${s.id}')">${s.enabled ? "Disable" : "Enable"}</button>
     <button class="del" onclick="deleteScript('${s.id}')">Delete</button>
-  </div>
+  </div>`}
 </div>`;
   }).join("");
 
@@ -7443,7 +7578,7 @@ ${joinNeeded ? `
           <h2>Your scripts</h2>
           <span class="db-slots">${scripts.length} protected</span>
         </div>
-        <section class="scripts">
+        <section class="scripts" id="scriptsList">
           ${cards || `<div class="empty" style="grid-column:1/-1">No scripts yet. Upload your first Lua script above.</div>`}
         </section>
       </section>
@@ -7567,9 +7702,17 @@ function readFileInto(input,nameEl,onText){
   nameEl.textContent=f.name;
   var rd=new FileReader();rd.onload=function(e){onText(e.target.result,f.name);};rd.readAsText(f);
 }
+var UPLOAD_FILE=null;
 $('fileInput').addEventListener('change',function(){
-  readFileInto(this,$('fileName'),function(t,n){$('scriptSource').value=t;$('scriptName').value=n.replace(/\\.(lua|txt)$/i,'');});
+  var f=this.files[0];if(!f)return;
+  var n=f.name.toLowerCase();
+  if(!n.endsWith('.lua')&&!n.endsWith('.txt')){toast('Only .lua or .txt files are allowed','err');this.value='';UPLOAD_FILE=null;return;}
+  if(f.size>MAX){toast('Maximum file size is 25MB','err');this.value='';UPLOAD_FILE=null;return;}
+  UPLOAD_FILE=f;$('fileName').textContent=f.name;$('scriptSource').value='';
+  var base=f.name;if(base.toLowerCase().endsWith('.lua')||base.toLowerCase().endsWith('.txt'))base=base.slice(0,-4);
+  if(!$('scriptName').value.trim())$('scriptName').value=base;
 });
+$('scriptSource').addEventListener('input',function(){if(UPLOAD_FILE){UPLOAD_FILE=null;$('fileName').textContent='No file selected';}});
 $('editFileInput').addEventListener('change',function(){
   readFileInto(this,$('editFileName'),function(t){$('editSource').value=t;});
 });
@@ -7581,17 +7724,64 @@ document.addEventListener('click',function(e){
   if(!e.target.closest('.menu')&&!e.target.closest('.dots'))document.querySelectorAll('.menu').forEach(function(m){m.classList.remove('show');});
 });
 async function uploadScript(){
-  var name=$('scriptName').value.trim(),source=$('scriptSource').value;
-  var obfuscate=!!$('scriptObf')&&$('scriptObf').checked;
+  var name=$('scriptName').value.trim(),obfuscate=!!$('scriptObf')&&$('scriptObf').checked;
   if(!name){toast('Enter a script name','err');return;}
-  if(!source.trim()){toast('Add your Lua source','err');return;}
   var b=$('upBtn');b.disabled=true;b.textContent='Uploading...';
+  var csr={'x-csrf-token':SRV_CSRF};
   try{
-    var r=await fetch('/api/scripts',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({name:name,source:source,obfuscate:obfuscate})});
-    var d=await r.json();
-    if(!r.ok){toast(d.error||'Upload failed','err');b.disabled=false;b.textContent='Protect and upload';return;}
-    location.reload();
+    if(UPLOAD_FILE){
+      var f=UPLOAD_FILE;
+      var br=await fetch('/api/scripts/upload/begin',{method:'POST',headers:Object.assign({'Content-Type':'application/json'},csr),body:JSON.stringify({name:name,size:f.size,obfuscate:obfuscate})});
+      var bd=await br.json().catch(function(){return{};});
+      if(!br.ok){toast(bd.error||'Upload failed','err');b.disabled=false;b.textContent='Protect and upload';return;}
+      injectUploadingCard(name);
+      var chunkSize=bd.chunkSize||4194304,total=Math.ceil(f.size/chunkSize),idx=0,sent=0,failed=false;
+      async function worker(){
+        while(true){
+          if(failed)return;
+          var i=idx++;if(i>=total)return;
+          var start=i*chunkSize,blob=f.slice(start,Math.min(start+chunkSize,f.size)),ok=false;
+          for(var a=0;a<4&&!ok;a++){
+            try{
+              var r=await fetch('/api/scripts/upload/chunk',{method:'POST',headers:Object.assign({'Content-Type':'application/octet-stream','x-upload-id':bd.id,'x-chunk-index':String(i)},csr),body:blob});
+              if(r.ok){ok=true;sent+=blob.size;if(f.size)b.textContent='Uploading '+Math.min(99,Math.round(sent/f.size*100))+'%';}
+              else if(r.status===404){failed=true;}
+            }catch(e){}
+            if(!ok&&a<3)await new Promise(function(res){setTimeout(res,300*(a+1));});
+          }
+          if(!ok)failed=true;
+        }
+      }
+      await Promise.all([worker(),worker(),worker(),worker(),worker(),worker()]);
+      if(failed){toast('Upload failed. Please retry.','err');b.disabled=false;b.textContent='Protect and upload';return;}
+      var fr=await fetch('/api/scripts/upload/finish',{method:'POST',headers:Object.assign({'Content-Type':'application/json'},csr),body:JSON.stringify({id:bd.id})});
+      var fd=await fr.json().catch(function(){return{};});
+      if(!fr.ok){toast(fd.error||'Upload failed','err');b.disabled=false;b.textContent='Protect and upload';return;}
+      UPLOAD_FILE=null;$('fileInput').value='';$('fileName').textContent='No file selected';
+      location.reload();
+    }else{
+      var source=$('scriptSource').value;
+      if(!source.trim()){toast('Add your Lua source','err');b.disabled=false;b.textContent='Protect and upload';return;}
+      var r=await fetch('/api/scripts',{method:'POST',headers:Object.assign({'Content-Type':'application/json'},csr),body:JSON.stringify({name:name,source:source,obfuscate:obfuscate})});
+      var d=await r.json();
+      if(!r.ok){toast(d.error||'Upload failed','err');b.disabled=false;b.textContent='Protect and upload';return;}
+      location.reload();
+    }
   }catch(e){toast('Server error','err');b.disabled=false;b.textContent='Protect and upload';}
+}
+function injectUploadingCard(name){
+  var list=document.getElementById('scriptsList');if(!list)return;
+  var empty=list.querySelector('.empty');if(empty)empty.remove();
+  var card=document.createElement('div');card.className='sc';
+  var wrap=document.createElement('div');wrap.className='sc-info';
+  var ic=document.createElement('div');ic.className='sc-ic';ic.textContent=(name.trim().charAt(0).toUpperCase())||'S';
+  var txt=document.createElement('div');
+  var nm=document.createElement('div');nm.className='sc-name';nm.textContent=name;
+  var st=document.createElement('div');st.className='sc-st up';st.textContent='\u25CC Uploading\u2026';
+  var up=document.createElement('div');up.className='sc-up';up.textContent='Registered instantly, finishing in the background';
+  txt.appendChild(nm);txt.appendChild(st);txt.appendChild(up);
+  wrap.appendChild(ic);wrap.appendChild(txt);card.appendChild(wrap);
+  list.insertBefore(card,list.firstChild);
 }
 async function toggleScript(id){
   var r=await fetch('/api/scripts/'+id+'/toggle',{method:'POST'});
@@ -9174,6 +9364,13 @@ app.post("/api/gui/analyze", async (req, res) => {
 
 // ==================== START ====================
 async function startServer() {
+  try {
+    const before = readDB().length;
+    const clean = readDB().filter((s) => s.upload_status !== "uploading");
+    if (clean.length !== before) await writeJSONChecked(DB_FILE, clean);
+  } catch (e) {
+    console.error("Boot cleanup of unfinished script uploads failed:", e.message);
+  }
   // Listen first so Railway does not show 502 while DB is connecting
   app.listen(PORT, () => {
     console.log(`VALUTMOR running on port ${PORT}`);
